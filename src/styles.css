@@ -349,7 +349,7 @@ button { font: inherit; cursor: pointer; }
 }
 .season-sel:hover, .season-sel:focus { border-color: var(--pink); }
 .theme-sel { margin-left: 0; font-size: 12px; }
-/* 站内页面导航:桌面是页头里的文字标签,手机固定到屏幕底部(见文件末尾的手机段) */
+/* 站内页面导航:页头里的文字标签,手机上自己占一行 */
 .page-nav { display: inline-flex; gap: 2px; margin-left: 6px; align-self: center; }
 .page-nav button {
   background: none; border: none; border-radius: 5px; padding: 4px 11px; color: var(--text-soft); font-size: 13px;
@@ -357,7 +357,6 @@ button { font: inherit; cursor: pointer; }
 }
 .page-nav button:hover { color: var(--pink-strong); }
 .page-nav button.on { background: var(--pink-soft); color: var(--pink-strong); }
-.page-nav svg { display: none; }
 .site-header .stats { color: var(--text-soft); }
 .site-header .stats b { color: var(--pink-strong); font-weight: normal; }
 .site-header .domains { display: inline-flex; gap: 10px; }
@@ -906,43 +905,28 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 /* ── 移动端 ───────────────────────────────────── */
 
 @media (max-width: 720px) {
-  :root { --tab-h: calc(50px + env(safe-area-inset-bottom)); }
-  .container { padding: 8px 10px var(--tab-h); }
+  .container { padding: 8px 10px calc(24px + env(safe-area-inset-bottom)); }
 
-  /* 页头一行:名字 + 季度 + 关于 */
-  .site-header { flex-wrap: nowrap; gap: 8px; padding-bottom: 7px; margin-bottom: 8px; }
+  /* 页头两行:名字 + 季度 + 关于 / 设置;下面一行是页面入口 */
+  .site-header { gap: 8px; padding-bottom: 7px; margin-bottom: 8px; }
   .site-header h1 { font-size: 17px; white-space: nowrap; }
   .site-header .stats { display: none; }
 
-  /* 底部标签栏 */
-  .page-nav {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0; gap: 0;
-    height: var(--tab-h); padding-bottom: env(safe-area-inset-bottom);
-    background: var(--card); border-top: 1px solid var(--border);
-  }
-  .page-nav button {
-    flex: 1; border-radius: 0; padding: 5px 0 3px; font-size: 11px;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  }
-  .page-nav button.on { background: none; }
-  .page-nav svg {
-    display: block; width: 22px; height: 22px; fill: none; stroke: currentColor;
-    stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
-  }
+  .page-nav { order: 1; width: 100%; margin-left: 0; }
+  .page-nav button { min-height: 34px; }
 
   /* 工具条一行 */
-  .toolbar { gap: 6px; margin-bottom: 8px; }
+  .toolbar { position: relative; gap: 6px; margin-bottom: 8px; }
   .toolbar .chip, .toolbar .seg button { min-height: 34px; padding: 4px 11px; }
   .site-header .iconbtn, .site-header .season-sel, .month-nav .iconbtn { min-height: 32px; }
   .search { order: 9; width: 100%; font-size: 16px; padding: 6px 10px; } /* 小于 16px 时 iOS 会在聚焦时放大整页 */
-  .filter-pop { position: fixed; left: 10px; right: 10px; top: auto; bottom: calc(var(--tab-h) + 8px); width: auto; max-height: 70dvh; overflow-y: auto; }
+  .adv-wrap { position: static; } /* 筛选面板改按整条工具条定位,不会从右边伸出屏幕 */
+  .filter-pop { right: 0; width: auto; max-height: 70dvh; overflow-y: auto; }
   .filter-pop .chip, .filter-pop .seg button { min-height: 32px; }
 
   .month-nav { gap: 6px; }
   .month-nav .m-title { font-size: 15px; width: auto; flex: 1; }
   .month-nav .reset-slot { width: auto; }
-
-  .st-back { display: none; } /* 底栏就能回课表 */
 
   /* 月历 */
   .mg-cell { min-height: 64px; padding: 2px 2px 4px; }

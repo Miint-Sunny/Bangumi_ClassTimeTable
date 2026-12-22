@@ -835,10 +835,9 @@ export default function App() {
     return subPage(<JoinPage code={joinCodeOfHash()} shows={previewShows} onSubjectInfo={applySubjectInfo} onClose={() => gotoPage('timetable')} />)
   }
 
-  const navItems: NavKey[] = ['timetable', ...(upcoming ? (['preview', 'discuss'] as const) : []), 'stats', ...(phone ? (['settings'] as const) : [])]
+  const navItems: NavKey[] = ['timetable', ...(upcoming ? (['preview', 'discuss'] as const) : []), 'stats']
   const navCurrent: NavKey = page === 'timetable' ? (upcomingSel ? 'preview' : 'timetable') : page
   const goNav = (k: NavKey) => {
-    if (k === 'settings') return setShowSettings(true)
     if (k === 'stats' || k === 'discuss') return gotoPage(k)
     gotoPage('timetable')
     if (k === 'preview' && upcoming) withViewTransition(() => setSeasonSel(upcoming.season))
@@ -931,11 +930,9 @@ export default function App() {
         <button className="iconbtn" onClick={() => setShowAbout(true)}>
           {t('关于')}
         </button>
-        {!phone && (
-          <button className="iconbtn" onClick={() => setShowSettings(true)}>
-            {t('设置')}
-          </button>
-        )}
+        <button className="iconbtn" onClick={() => setShowSettings(true)}>
+          {t('设置')}
+        </button>
       </header>
 
       {page === 'timetable' && (
