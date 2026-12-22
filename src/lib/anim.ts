@@ -12,7 +12,7 @@ let active = false
  */
 export function withViewTransition(update: () => void) {
   const doc = document as Document & {
-    startViewTransition?: (cb: () => void) => { finished: Promise<void> }
+    startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> }
   }
   if (!doc.startViewTransition || active || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     update()
@@ -20,8 +20,10 @@ export function withViewTransition(update: () => void) {
   }
   active = true
   const t = doc.startViewTransition(() => flushSync(update))
+  // 页面不可见或连续触发时过渡会被中止(InvalidStateError),DOM 已更新,不是错误
+  t.ready.catch(() => {})
   t.finished
-    .catch(() => {}) // 页面不可见或连续触发时过渡会被中止(InvalidStateError),DOM 已更新,不是错误
+    .catch(() => {})
     .finally(() => {
       active = false
     })

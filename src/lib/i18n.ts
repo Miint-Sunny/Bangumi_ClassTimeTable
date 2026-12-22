@@ -305,6 +305,7 @@ const DICT: Record<string, [string, string, string]> = {
   讨论会: ['討論會', '座談会', 'Discuss'],
   搜索: ['搜尋', '検索', 'Search'],
   页面: ['頁面', 'ページ', 'Pages'],
+  '载入中…': ['載入中…', '読み込み中…', 'Loading…'],
   显示哪些番: ['顯示哪些番', '表示する作品', 'Which shows'],
   看这一天: ['看這一天', 'この日を見る', 'Open this day'],
   '{n} 部撞档': ['{n} 部撞檔', '{n} 作品かぶり', '{n} clash'],

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AirFix, BgmAccount, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from './types'
 import { cachedSubject, fetchCalendar, fetchSubject, fetchUserWatching, type CalItem, type SubjectInfo } from './lib/api'
 import {
@@ -18,10 +18,6 @@ import {
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, refreshIfNeeded, type OauthConf } from './lib/oauth'
 import { withViewTransition } from './lib/anim'
 import { LANGS, setLang, t, type Lang } from './lib/i18n'
-import AboutModal from './components/AboutModal'
-import StatsPage from './components/StatsPage'
-import DiscussPage from './components/DiscussPage'
-import JoinPage from './components/JoinPage'
 import Dropdown from './components/Dropdown'
 import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
@@ -40,6 +36,12 @@ import MonthView, { type MonthCursor } from './components/MonthView'
 import DetailModal from './components/DetailModal'
 import SidePanel from './components/SidePanel'
 import SettingsPanel, { BGM_DOMAINS } from './components/SettingsPanel'
+
+// 课表以外的页面点到才下载
+const StatsPage = lazy(() => import('./components/StatsPage'))
+const DiscussPage = lazy(() => import('./components/DiscussPage'))
+const JoinPage = lazy(() => import('./components/JoinPage'))
+const AboutModal = lazy(() => import('./components/AboutModal'))
 
 const WIDE = '(min-width: 1000px)' // 详情走右侧常驻面板而非弹窗
 const PHONE = '(max-width: 720px)' // 与 styles.css 的手机断点一致
@@ -391,13 +393,14 @@ export default function App() {
     }
   }, [seasonSel, packs, upcoming?.season])
 
-  // ── 背景补全:每日数据包里没有封面/集数的(刚上放送表的、数据包缺失时),懒拉 bgm 条目 ──
+  // ── 背景补全:每日数据包里没有的(刚上放送表、数据包缺失),懒拉 bgm 条目 ──
+  // 集数只替在追的问:下季番大多还没写集数,逐条去问也是白问
   const enriched = useRef(new Set<number>())
   useEffect(() => {
     if (!shows) return
     const mine = (s: Show) => isTracked(tracking, s.id)
     const targets = shows
-      .filter((s) => (mine(s) || !s.fromCalendar) && (!s.epsTotal || !s.image) && !enriched.current.has(s.id))
+      .filter((s) => (!s.image || (!s.epsTotal && mine(s))) && !enriched.current.has(s.id))
       .sort((a, b) => Number(mine(b)) - Number(mine(a))) // 在追的先补
     if (targets.length === 0) return
     let alive = true
@@ -802,9 +805,15 @@ export default function App() {
   const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
+  const pageLoading = <div className="loading">{t('载入中…')}</div>
+
   // 参会者的手机投票页:独立一屏,不带课表的页头与工具栏
   if (page === 'join') {
-    return <JoinPage code={joinCodeOfHash()} shows={previewShows} onSubjectInfo={applySubjectInfo} onClose={() => gotoPage('timetable')} />
+    return (
+      <Suspense fallback={pageLoading}>
+        <JoinPage code={joinCodeOfHash()} shows={previewShows} onSubjectInfo={applySubjectInfo} onClose={() => gotoPage('timetable')} />
+      </Suspense>
+    )
   }
 
   const navItems: NavKey[] = ['timetable', ...(upcoming ? (['preview', 'discuss'] as const) : []), 'stats', ...(phone ? (['settings'] as const) : [])]
@@ -1084,35 +1093,39 @@ export default function App() {
       {page === 'stats' ? (
         <div className="content-row">
           <div className="view-area">
-            <StatsPage
-              account={account}
-              tracking={tracking}
-              shows={shows}
-              seasonList={seasonList}
-              friends={settings.friends}
-              onOpenSeason={(s) => {
-                gotoPage('timetable')
-                withViewTransition(() => setSeasonSel(s))
-              }}
-              onClose={() => gotoPage('timetable')}
-            />
+            <Suspense fallback={pageLoading}>
+              <StatsPage
+                account={account}
+                tracking={tracking}
+                shows={shows}
+                seasonList={seasonList}
+                friends={settings.friends}
+                onOpenSeason={(s) => {
+                  gotoPage('timetable')
+                  withViewTransition(() => setSeasonSel(s))
+                }}
+                onClose={() => gotoPage('timetable')}
+              />
+            </Suspense>
           </div>
         </div>
       ) : page === 'discuss' && upcoming ? (
         <div className="content-row">
           <div className="view-area">
-            <DiscussPage
-              season={upcoming.season}
-              shows={previewShows}
-              tracking={tracking}
-              settings={settings}
-              friends={settings.friends}
-              hostNick={account?.nickname || account?.username || t('主持人')}
-              now={now}
-              onSetStatus={setStatus}
-              onSubjectInfo={applySubjectInfo}
-              onClose={() => gotoPage('timetable')}
-            />
+            <Suspense fallback={pageLoading}>
+              <DiscussPage
+                season={upcoming.season}
+                shows={previewShows}
+                tracking={tracking}
+                settings={settings}
+                friends={settings.friends}
+                hostNick={account?.nickname || account?.username || t('主持人')}
+                now={now}
+                onSetStatus={setStatus}
+                onSubjectInfo={applySubjectInfo}
+                onClose={() => gotoPage('timetable')}
+              />
+            </Suspense>
           </div>
         </div>
       ) : loadError ? (
@@ -1226,7 +1239,11 @@ export default function App() {
         />
       )}
 
-      {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}
+      {showAbout && (
+        <Suspense>
+          <AboutModal onClose={() => setShowAbout(false)} />
+        </Suspense>
+      )}
 
       {showSettings && (
         <SettingsPanel
