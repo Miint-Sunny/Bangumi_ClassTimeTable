@@ -16,6 +16,13 @@ export interface Occurrence {
 const periodMs = (s: Show) => s.periodDays * DAY_MS
 
 /**
+ * 只放一次:bangumi-data 的 P0D(特别篇、整季同时上架),所有集都在首播那一刻。
+ * 周期是 0,"首播 + (N-1) × 周期"永远停在原地,按集往后推的循环没有尽头,
+ * 所以集数未知时按 1 集算(见 totalEps),保证每个循环都有上界。
+ */
+const isOneOff = (s: Show) => !(s.periodDays > 0)
+
+/**
  * 线性推导的相位对齐:begin 定集数,broadcast 锚点定"周几几点"。
  * 长篇换档后 bangumi-data 会更新 broadcast(柯南 begin=1996 年周一档,
  * 锚点=2009 年周六 18:00),把 begin 相位的推导时刻平移到锚点相位的最近时刻。
@@ -23,6 +30,7 @@ const periodMs = (s: Show) => s.periodDays * DAY_MS
 function alignPhase(t: number, s: Show): number {
   const a = s.broadcastAt
   if (a === undefined) return t
+  if (isOneOff(s)) return a
   const pm = periodMs(s)
   const d = (((a - t) % pm) + pm) % pm // 0..pm
   return d <= pm / 2 ? t + d : t + d - pm
@@ -34,9 +42,9 @@ const parseAt = (iso: string | undefined): number | null => {
   return Number.isNaN(t) ? null : t
 }
 
-/** 总集数(校正优先) */
+/** 总集数(校正优先);只放一次又不知道集数的按 1 集 */
 export function totalEps(s: Show): number | undefined {
-  return s.airFix?.eps ?? s.epsTotal
+  return s.airFix?.eps ?? s.epsTotal ?? (isOneOff(s) ? 1 : undefined)
 }
 
 /** 整批先行的放出时刻(有 advanceEps 时) */
@@ -148,8 +156,8 @@ export function occurrencesBetween(s: Show, lo: number, hi: number): Occurrence[
     const linLo = (f?.advanceEps ?? 0) + 1
     const linHi = f?.anchorEp != null && parseAt(f.anchorAt) !== null ? f.anchorEp - 1 : Infinity
     // 前后各放宽一集:相位对齐(±半周期)可能把边缘集移入窗口,靠下面的窗口过滤收口
-    const e0 = Math.max(linLo, Math.ceil((lo - s.begin) / pm + 1) - 1)
-    const e1 = Math.min(linHi, Math.floor((hi - s.begin) / pm) + 2, total ?? Infinity)
+    const e0 = isOneOff(s) ? linLo : Math.max(linLo, Math.ceil((lo - s.begin) / pm + 1) - 1)
+    const e1 = Math.min(linHi, isOneOff(s) ? Infinity : Math.floor((hi - s.begin) / pm) + 2, total ?? Infinity)
     for (let ep = e0; ep <= e1; ep++) {
       if (covered.has(ep)) continue
       const t = alignPhase(s.begin + (ep - 1) * pm, s)
@@ -163,10 +171,12 @@ export function occurrencesBetween(s: Show, lo: number, hi: number): Occurrence[
   if (f?.anchorEp != null) {
     const at = parseAt(f.anchorAt)
     if (at !== null) {
-      const e0 = Math.max(f.anchorEp, f.anchorEp + Math.ceil((lo - at) / pm))
-      const e1 = Math.min(f.anchorEp + Math.floor((hi - at) / pm), total ?? Infinity)
+      const once = isOneOff(s) // 周期为 0 时不能拿它当除数,整段都在锚点那一刻
+      const e0 = once ? f.anchorEp : Math.max(f.anchorEp, f.anchorEp + Math.ceil((lo - at) / pm))
+      const e1 = Math.min(once ? Infinity : f.anchorEp + Math.floor((hi - at) / pm), total ?? Infinity)
       for (let ep = e0; ep <= e1; ep++) {
-        if (!covered.has(ep)) raw.push({ ep, t: at + (ep - f.anchorEp) * pm })
+        const t = at + (ep - f.anchorEp) * pm
+        if (!covered.has(ep) && t >= lo && t <= hi) raw.push({ ep, t })
       }
     }
   }

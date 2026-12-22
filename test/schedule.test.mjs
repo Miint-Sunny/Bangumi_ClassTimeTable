@@ -1,0 +1,55 @@
+/**
+ * 排期引擎回归测试:npm test
+ *
+ * 用 Vite 自己的模块加载器直接跑 src 里的 TS,不引测试框架。
+ */
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' })
+after(() => vite.close())
+const { airedCount, epTime, hasEnded, nextEpisode, occurrencesBetween } = await vite.ssrLoadModule('/src/lib/schedule.ts')
+
+const at = (iso) => Date.parse(iso)
+const show = (patch) => ({ id: 1, nameCn: '', nameJp: '', sites: [], fromCalendar: true, periodDays: 7, ...patch })
+
+// 2026-10-24 我的幸福婚姻 特别篇:bangumi-data 标 P0D(只播一次),放送表又不给集数。
+// 曾让日/月视图死循环、标签页崩溃,卡片显示"更新至 500"。
+const oneOff = (patch) => show({ periodDays: 0, begin: at('2026-10-24T16:00:00Z'), end: at('2026-10-24T16:00:00Z'), ...patch })
+const OCT = [at('2026-09-30T15:00:00Z'), at('2026-10-31T15:00:00Z')]
+const DEC = [at('2026-11-30T15:00:00Z'), at('2026-12-31T15:00:00Z')]
+
+test('一次性放送、集数未知:只在开播那一刻出现一次', () => {
+  const s = oneOff()
+  assert.deepEqual(occurrencesBetween(s, ...OCT), [{ ep: 1, epEnd: 1, t: s.begin }])
+  assert.deepEqual(occurrencesBetween(s, ...DEC), [])
+  assert.equal(airedCount(s, at('2026-12-22T00:00:00Z')), 1)
+  assert.equal(airedCount(s, at('2026-10-01T00:00:00Z')), 0)
+  assert.equal(nextEpisode(s, at('2026-12-22T00:00:00Z')), null)
+  assert.deepEqual(nextEpisode(s, at('2026-10-01T00:00:00Z')), { ep: 1, epEnd: 1, t: s.begin })
+  assert.equal(hasEnded(s, at('2026-12-22T00:00:00Z')), true)
+})
+
+test('整季一次放出(P0D + 12 集):合成一条 01-12', () => {
+  const s = oneOff({ epsTotal: 12 })
+  assert.deepEqual(occurrencesBetween(s, ...OCT), [{ ep: 1, epEnd: 12, t: s.begin }])
+  assert.equal(airedCount(s, at('2026-12-22T00:00:00Z')), 12)
+  assert.equal(nextEpisode(s, at('2026-12-22T00:00:00Z')), null)
+})
+
+test('一次性放送带 broadcast 锚点:以锚点为准,不产生 NaN', () => {
+  const s = oneOff({ broadcastAt: at('2026-10-25T16:00:00Z'), end: at('2026-10-25T16:00:00Z') })
+  assert.equal(epTime(s, 1), s.broadcastAt)
+  assert.deepEqual(occurrencesBetween(s, ...OCT), [{ ep: 1, epEnd: 1, t: s.broadcastAt }])
+})
+
+test('周更番不受影响', () => {
+  const s = show({ begin: at('2026-10-05T14:00:00Z'), epsTotal: 12 })
+  assert.deepEqual(
+    occurrencesBetween(s, at('2026-10-05T00:00:00Z'), at('2026-10-19T23:59:59Z')).map((o) => o.ep),
+    [1, 2, 3],
+  )
+  assert.equal(airedCount(s, at('2026-10-13T00:00:00Z')), 2)
+  assert.deepEqual(nextEpisode(s, at('2026-10-13T00:00:00Z')), { ep: 3, epEnd: 3, t: at('2026-10-19T14:00:00Z') })
+})
