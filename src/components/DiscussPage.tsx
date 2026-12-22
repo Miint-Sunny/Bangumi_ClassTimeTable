@@ -10,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Settings, Show, Tracking, WatchStatus } from '../types'
 import { fetchSubject, type SubjectInfo } from '../lib/api'
 import { fetchFriendLibrary } from '../lib/friends'
-import type { Upcoming } from '../lib/merge'
 import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, joinUrl, loadHostRoom, RoomError, roomState, saveHostRoom, setCurrent, voteRoom, type HostRoom, type RoomState } from '../lib/room'
 import { QrSvg } from '../lib/qr'
@@ -19,7 +18,7 @@ import { fmtSeason } from '../lib/seasons'
 import { displayName, subName, t, wdFull } from '../lib/i18n'
 
 interface Props {
-  upcoming: Upcoming
+  season: string // 下季 yyyymm
   shows: Show[]
   tracking: Tracking
   settings: Settings
@@ -60,13 +59,13 @@ const isoWeekday = (iso: string) => {
 const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
 const fmtN = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)}w` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
 
-export default function DiscussPage({ upcoming, shows, tracking, settings, friends, hostNick, now, onSetStatus, onSubjectInfo, onClose }: Props) {
-  const season = upcoming.season
+export default function DiscussPage({ season, shows, tracking, settings, friends, hostNick, now, onSetStatus, onSubjectInfo, onClose }: Props) {
   const [sort, setSort] = useState<SortKey>('date')
   const [marks, setMarks] = useState<Record<number, Mark>>(() => readJson(marksKey(season), {}))
   const [curId, setCurId] = useState<number | null>(() => readJson<number | null>(posKey(season), null))
   const [info, setInfo] = useState<SubjectInfo | null>(null)
   const [staff, setStaff] = useState<Map<number, StaffInfo>>(new Map())
+  const [noStaff, setNoStaff] = useState<Set<number>>(new Set()) // 接口没给出来的
   const [friendWish, setFriendWish] = useState<Map<number, string[]>>(new Map())
   const [friendState, setFriendState] = useState<'idle' | 'loading' | 'done'>('idle')
   const curRef = useRef<HTMLButtonElement>(null)
@@ -137,10 +136,12 @@ export default function DiscussPage({ upcoming, shows, tracking, settings, frien
       for (const s of [cur, list[idx + 1], list[idx + 2]].filter(Boolean) as Show[]) {
         if (staff.has(s.id)) continue
         try {
-          const st = await fetchStaff(s.id)
-          if (!alive) return
-          setStaff((m) => new Map(m).set(s.id, st))
-        } catch {}
+          const put = (st: StaffInfo) => alive && setStaff((m) => new Map(m).set(s.id, st))
+          put(await fetchStaff(s.id, put)) // 制作信息先出,声优随后
+        } catch {
+          if (alive) setNoStaff((m) => new Set(m).add(s.id))
+        }
+        if (!alive) return
       }
     })()
     return () => {
@@ -338,7 +339,7 @@ export default function DiscussPage({ upcoming, shows, tracking, settings, frien
         <button className="iconbtn st-back" onClick={onClose}>
           ← {t('返回课表')}
         </button>
-        <h2>🗣 {t('{s} 新番讨论会', { s: fmtSeason(season) })}</h2>
+        <h2>{t('{s} 新番讨论会', { s: fmtSeason(season) })}</h2>
         <span className="sub">
           {t('共 {n} 部', { n: list.length })} · {t('已过 {n} 部', { n: counts.seen })} · {t('想看 {a} · 观望 {b} · 跳过 {c}', { a: counts.wish, b: counts.maybe, c: counts.skip })}
           {daysTo > 0 ? ` · ${t('距开播 {n} 天', { n: daysTo })}` : ''}
@@ -421,7 +422,7 @@ export default function DiscussPage({ upcoming, shows, tracking, settings, frien
                     {cur.ratingTotal ? <span className="v soft"> · {t('{n} 人评分', { n: cur.ratingTotal })}</span> : null}
                   </span>
                 </div>
-                {staffLines(cur.id) ?? <div className="dc-kv soft">{t('制作/声优载入中…')}</div>}
+                {staffLines(cur.id) ?? <div className="dc-kv soft">{t(noStaff.has(cur.id) ? 'bgm.tv 暂时没给出制作信息' : '制作/声优载入中…')}</div>}
                 {(cur.tags?.length || info?.hotTags?.length) ? (
                   <div className="dc-tags">
                     {(cur.tags?.length ? cur.tags : (info?.hotTags ?? []).slice(0, 6)).map((tag) => (
@@ -581,7 +582,7 @@ export default function DiscussPage({ upcoming, shows, tracking, settings, frien
           </div>
         </div>
       )}
-      <p className="pv-foot">{t('名单来自 yuc.wiki 新番表,封面/期待/简介/制作/声优来自 bgm.tv;好友的想看来自其 bgm 公开收藏,每天更新一次。想看会同步到你的 bgm 收藏,观望/跳过只存本机。')}</p>
+      <p className="pv-foot">{t('名单来自 bangumi-data 与 yuc.wiki 新番表,封面/期待/简介/制作/声优来自 bgm.tv;好友的想看来自其 bgm 公开收藏,每天更新一次。想看会同步到你的 bgm 收藏,观望/跳过只存本机。')}</p>
     </div>
   )
 }

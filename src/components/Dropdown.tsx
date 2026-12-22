@@ -109,7 +109,7 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
   return (
     <span ref={root} className={`dd ${className}${open ? ' open' : ''}`} title={title} onKeyDown={onKey}>
       <button type="button" className="dd-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="dd-label">{current?.label ?? value}</span>
+        <span className="dd-label">{(inline && current?.title) || current?.label || value}</span>
         <span className="dd-caret" aria-hidden>
           ▾
         </span>

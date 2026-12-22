@@ -1,8 +1,7 @@
-import { Fragment, useMemo } from 'react'
+import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
 import {
   DAY_MS,
-
   dayOrder,
   displayTz,
   lateNightRef,
@@ -11,11 +10,24 @@ import {
   slotFor,
   startOfWeekInstant,
 } from '../lib/time'
-import { hasEnded, occurrencesBetween } from '../lib/schedule'
+import { epTime, hasEnded, nextEpisode, occurrencesBetween, type Occurrence } from '../lib/schedule'
+import { isTracked } from '../lib/progress'
 import { t, wdFull } from '../lib/i18n'
-import ShowCard from './ShowCard'
+import ShowCard, { MiniCard, epMark, epShort } from './ShowCard'
 
 const REL_WEEK: Record<number, string> = { [-1]: '上周', 0: '本周', 1: '下周' }
+
+/**
+ * 行怎么分:18 点以后按小时一行,每张卡片自己标时刻;18 点以前并成"白天"一行。
+ * 原来是每个不同的分钟占一行(22:00 / 22:15 / 22:25 / 22:30 …),一季五十多行、七成格子是空的,
+ * 一周要翻九屏;打开又停在凌晨,今天要看的在好几屏以下。
+ */
+const DAYTIME_END = 18 * 60
+const DAYTIME = -1
+const UNKNOWN = 99
+const bandOf = (minutes: number) => (minutes < DAYTIME_END ? DAYTIME : Math.floor(minutes / 60))
+/** 白天 / 时刻未定这两行,某天超过几部就把没在追的收成封面墙 */
+const COMPACT_OVER = 3
 
 interface Props {
   shows: Show[]
@@ -23,12 +35,20 @@ interface Props {
   settings: Settings
   now: number
   seasonStart: number
-  archive?: boolean // 历史季度:纯课表,不标已播/本周无/时刻线
-  upcoming?: boolean // 下季前瞻:只有星期没有日期,不显示周导航/日期/今天;没有星期的作品单独列在表下
+  archive?: boolean // 历史季度:纯课表,不标已播/停更/现在
+  upcoming?: boolean // 下季前瞻:不显示周导航/日期/今天;没有星期的作品单独列在表下
   friendsMap: FriendsMap
   weekOffset: number // 由 App 持有,键盘快捷键可翻页
   onWeekOffset: (o: number) => void
   onOpen: (id: number) => void
+  onToggleDense: () => void
+}
+
+interface Cell {
+  show: Show
+  minutes: number // -1 = 时刻未定
+  occ: Occurrence | null
+  aired: boolean
 }
 
 export default function WeekView({
@@ -43,92 +63,170 @@ export default function WeekView({
   weekOffset,
   onWeekOffset,
   onOpen,
+  onToggleDense,
 }: Props) {
   const tz = displayTz(settings)
-  const days = dayOrder(settings.weekStart)
+  const days = useMemo(() => dayOrder(settings.weekStart), [settings.weekStart])
   const isCurrentWeek = weekOffset === 0
   const relWeek = REL_WEEK[weekOffset] // 上周/本周/下周,超出为 undefined
+  const live = !archive && !upcoming
+  const showToday = live && isCurrentWeek
 
-  const { rows, cells, unknownByDay, noDay, dayHeads, todayWd, nowEff } = useMemo(() => {
+  const { rows, off, ended, noDay, dayHeads, todayWd, nowEff } = useMemo(() => {
     // "今天/本周"按深夜表记的参照时刻归属:凌晨 cutoff 前仍算前一天/上一周
     const ref = lateNightRef(now, settings)
     const weekStart = startOfWeekInstant(ref, tz, settings.weekStart) + weekOffset * 7 * DAY_MS
+    const weekEnd = weekStart + 7 * DAY_MS - 1
+    // 站在看的那一周判断有没有完结:翻到下周时,本周播完最终话的就算完结了
+    const asOf = weekOffset === 0 ? now : weekOffset > 0 ? weekStart : weekEnd
     const nowP = partsInZone(now, tz)
-    const todayWd = partsInZone(ref, tz).wd
     // 当前时刻在时间轴上的位置(深夜表记下凌晨折算为 24+)
     let nowEff = nowP.hh * 60 + nowP.mm
     if (nowP.hh < settings.lateNightCutoff) nowEff += 1440
 
-    const slots = shows.map((s) => slotFor(s, settings, archive ? undefined : now))
-    const rowSet = new Set<number>()
-    // cell key `${day}:${minutes}` → slots
-    const cells = new Map<string, ReturnType<typeof mkCell>[]>()
-    const unknownByDay = new Map<number, Show[]>()
+    const bands = new Map<number, Map<number, Cell[]>>()
+    const off: { show: Show; note: string }[] = [] // 本周没有更新:停更、或看完前要补的完结番
+    const ended: Show[] = []
     const noDay: Show[] = [] // 连星期都没有(下季"日期待定")
-
-    function mkCell(show: Show) {
-      if (archive) return { show, airedMark: false, offWeek: false }
-      const thisWeek = occurrencesBetween(show, weekStart, weekStart + 7 * DAY_MS - 1)[0] ?? null
-      const ended = hasEnded(show, now)
-      const offWeek = ended || thisWeek === null
-      const airedMark = !offWeek && thisWeek !== null && thisWeek.t <= now
-      return { show, airedMark, offWeek }
+    const put = (band: number, day: number, cell: Cell) => {
+      const row = bands.get(band) ?? new Map<number, Cell[]>()
+      row.set(day, [...(row.get(day) ?? []), cell])
+      bands.set(band, row)
     }
 
-    for (const slot of slots) {
+    for (const show of shows) {
+      const slot = slotFor(show, settings, archive ? undefined : now)
       if (!slot.known) {
-        if (slot.day >= 1 && slot.day <= 7) {
-          const list = unknownByDay.get(slot.day) ?? []
-          list.push(slot.show)
-          unknownByDay.set(slot.day, list)
-        } else if (upcoming) noDay.push(slot.show)
+        if (slot.day >= 1 && slot.day <= 7) put(UNKNOWN, slot.day, { show, minutes: -1, occ: null, aired: false })
+        else if (upcoming) noDay.push(show)
         continue
       }
-      rowSet.add(slot.minutes)
-      const key = `${slot.day}:${slot.minutes}`
-      const list = cells.get(key) ?? []
-      list.push(mkCell(slot.show))
-      cells.set(key, list)
+      if (!live) {
+        put(bandOf(slot.minutes), slot.day, { show, minutes: slot.minutes, occ: null, aired: false })
+        continue
+      }
+      const occ = occurrencesBetween(show, weekStart, weekEnd)[0] ?? null
+      if (occ) {
+        put(bandOf(slot.minutes), slot.day, { show, minutes: slot.minutes, occ, aired: occ.t <= now })
+        continue
+      }
+      const first = epTime(show, 1)
+      if (first !== null && first > weekEnd) continue // 还没开播,翻到那一周自然会出现
+      if (hasEnded(show, asOf)) {
+        if (isTracked(tracking, show.id)) off.push({ show, note: t('已完结') })
+        else ended.push(show)
+        continue
+      }
+      const nx = nextEpisode(show, Math.max(now, weekEnd))
+      const p = nx && partsInZone(nx.t, tz)
+      off.push({ show, note: p ? t('下次 {d}', { d: `${p.mo}/${p.d}` }) : t('下次时间未定') })
     }
 
-    const rows = [...rowSet].sort((a, b) => a - b)
+    const rows = [...bands.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([band, cells]) => {
+        let untrackedMax = 0
+        for (const list of cells.values()) {
+          list.sort((a, b) => a.minutes - b.minutes || (b.show.watchers ?? 0) - (a.show.watchers ?? 0) || a.show.id - b.show.id)
+          untrackedMax = Math.max(untrackedMax, list.filter((c) => !isTracked(tracking, c.show.id)).length)
+        }
+        const foldable = !upcoming && (band === DAYTIME || band === UNKNOWN) && untrackedMax > COMPACT_OVER
+        return { band, cells, foldable }
+      })
 
     const dayHeads = days.map((wd, i) => {
-      const t = weekStart + i * DAY_MS
-      const p = partsInZone(t + 12 * 3600_000, tz) // 当天正午,避开 DST 边界
+      const p = partsInZone(weekStart + i * DAY_MS + 12 * 3600_000, tz) // 当天正午,避开 DST 边界
       return { wd, label: `${p.mo}/${p.d}` }
     })
 
-    return { rows, cells, unknownByDay, noDay, dayHeads, todayWd, nowEff }
-  }, [shows, settings, now, tz, days, archive, upcoming, weekOffset])
+    ended.sort((a, b) => (b.watchers ?? 0) - (a.watchers ?? 0))
+    return { rows, off, ended, noDay, dayHeads, todayWd: partsInZone(ref, tz).wd, nowEff }
+  }, [shows, tracking, settings, now, tz, days, archive, upcoming, live, weekOffset])
 
-  const fmtRow = (m: number) =>
-    `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  // "现在"落在哪一行:所在小时那行;那个小时没有番就放到下一行开头,都播完了放最后一行末尾
+  const timed = rows.filter((r) => r.band !== UNKNOWN)
+  const nowBand = (timed.find((r) => r.band >= bandOf(nowEff)) ?? timed[timed.length - 1])?.band
 
-  const hasUnknown = unknownByDay.size > 0
-  // 当前时刻线插在第一个晚于现在的时间行之前
-  const nowIdx = (() => {
-    const i = rows.findIndex((m) => m > nowEff)
-    return i === -1 ? rows.length : i
-  })()
-  const nowLabel = `${pad(Math.floor(nowEff / 60))}:${pad(nowEff % 60)}`
+  // 打开本周时把"现在"滚到视野上部,前后都看得见
+  const nowRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!showToday) return
+    const mark = nowRef.current
+    const box = mark?.closest<HTMLElement>('.view-area')
+    if (!mark || !box) return
+    const y = mark.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    box.scrollTop = Math.max(0, y - box.clientHeight * 0.38)
+  }, [showToday])
 
-  const nowRow = (
-    <>
-      <div className="wg-now-time" title={t('当前时刻')}>
-        {nowLabel}
-      </div>
-      {days.map((wd) => (
-        <div key={wd} className="wg-now" />
-      ))}
-    </>
+  const hhmm = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`
+  const card = (c: Cell) => (
+    <ShowCard
+      key={c.show.id}
+      show={c.show}
+      tracking={tracking}
+      now={now}
+      seasonStart={seasonStart}
+      archive={archive}
+      friendsMap={friendsMap}
+      when={c.minutes >= 0 ? hhmm(c.minutes) : undefined}
+      occ={c.occ}
+      aired={c.aired}
+      onOpen={onOpen}
+    />
   )
 
-  const showToday = !archive && !upcoming && isCurrentWeek
+  const cellBody = (list: Cell[], band: number, compact: boolean, wd: number): ReactNode => {
+    const big = compact ? list.filter((c) => isTracked(tracking, c.show.id)) : list
+    const mini = compact ? list.filter((c) => !isTracked(tracking, c.show.id)) : []
+    // 撞档:同一时刻有两部以上在追
+    const clash = new Map<number, number>()
+    for (const c of big) if (c.minutes >= 0 && isTracked(tracking, c.show.id)) clash.set(c.minutes, (clash.get(c.minutes) ?? 0) + 1)
+    const out: ReactNode[] = big.map((c) => {
+      const n = clash.get(c.minutes) ?? 0
+      if (n < 2 || !isTracked(tracking, c.show.id)) return card(c)
+      clash.delete(c.minutes) // 一组只标一次
+      return (
+        <div key={c.show.id} className="clash">
+          <span className="conflict" title={t('{n} 部撞档', { n })}>
+            ⚡<span className="full"> {t('{n} 部撞档', { n })}</span>
+            <span className="short">{n}</span>
+          </span>
+          {card(c)}
+        </div>
+      )
+    })
+    if (mini.length > 0)
+      out.push(
+        <div key="wall" className="mini-wall">
+          {mini.map((c) => (
+            <MiniCard
+              key={c.show.id}
+              show={c.show}
+              tracking={tracking}
+              hint={[c.minutes >= 0 ? hhmm(c.minutes) : '', c.occ ? epShort(c.occ) : ''].filter(Boolean).join(' ')}
+              mark={c.occ && epMark(c.show, c.occ)}
+              dim={c.aired}
+              onOpen={onOpen}
+            />
+          ))}
+        </div>,
+      )
+    if (showToday && wd === todayWd && band === nowBand) {
+      const at = band === bandOf(nowEff) ? big.findIndex((c) => c.minutes > nowEff) : band > bandOf(nowEff) ? 0 : -1
+      out.splice(
+        at === -1 ? out.length : at,
+        0,
+        <div key="now" className="now-mark" ref={nowRef} title={t('当前时刻')}>
+          {hhmm(nowEff)}
+        </div>,
+      )
+    }
+    return out
+  }
 
   return (
     <>
-      {!archive && !upcoming && (
+      {live && (
         <div className="month-nav">
           <button className="iconbtn" onClick={() => onWeekOffset(weekOffset - 1)}>
             ‹ {t('上周')}
@@ -149,142 +247,79 @@ export default function WeekView({
           </span>
         </div>
       )}
-      <div className="week-grid">
-      <div className="wg-corner" />
-      {dayHeads.map((h) => {
-        const isToday = showToday && h.wd === todayWd
-        return (
-          <div key={h.wd} className={`wg-dayhead${isToday ? ' today' : ''}`}>
-            <div className="d1">{wdFull(h.wd)}</div>
-            {!archive && !upcoming && (
-              <div className="d2">
-                {h.label}
-                {isToday && <span className="today-mark"> · {t('今天')}</span>}
+      <div className="week-grid" style={{ '--cols': days.map((wd) => (showToday && wd === todayWd ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' ') } as CSSProperties}>
+        <div className="wg-corner" />
+        {dayHeads.map((h) => {
+          const isToday = showToday && h.wd === todayWd
+          return (
+            <div key={h.wd} className={`wg-dayhead${isToday ? ' today' : ''}`}>
+              <div className="d1">{wdFull(h.wd)}</div>
+              {live && (
+                <div className="d2">
+                  {h.label}
+                  {isToday && <span className="today-mark"> · {t('今天')}</span>}
+                </div>
+              )}
+            </div>
+          )
+        })}
+
+        {rows.map(({ band, cells, foldable }) => {
+          const night = band >= 24 && band !== UNKNOWN
+          const compact = foldable && !settings.fullRows
+          return (
+            <div key={band} className="wg-row">
+              <div className={`wg-time${night ? ' night' : ''}`}>
+                <span className="wg-hh">
+                  {band === DAYTIME ? t('白天') : band === UNKNOWN ? t('时刻未定') : `${band}:00`}
+                  {foldable && (
+                    <button className="wg-fold" onClick={onToggleDense} aria-expanded={!compact}>
+                      {t(compact ? '展开' : '收起')}
+                    </button>
+                  )}
+                </span>
               </div>
-            )}
-          </div>
-        )
-      })}
-
-      {rows.map((m, i) => {
-        const night = m >= 1440 || m < 360
-        return (
-          <Fragment key={m}>
-            {showToday && i === nowIdx && nowRow}
-            <RowFrag
-              minutes={m}
-              night={night}
-              label={fmtRow(m)}
-              days={days}
-              todayWd={showToday ? todayWd : 0}
-              cells={cells}
-              tracking={tracking}
-              now={now}
-              seasonStart={seasonStart}
-              archive={archive}
-              friendsMap={friendsMap}
-              onOpen={onOpen}
-            />
-          </Fragment>
-        )
-      })}
-      {showToday && rows.length > 0 && nowIdx === rows.length && nowRow}
-
-      {hasUnknown && (
-        <>
-          <div className="wg-time" title={t(upcoming ? '放送时刻待 bangumi-data 收录后自动补上' : '未提供精确时间')}>
-            {t(upcoming ? '时刻未定' : '未定')}
-          </div>
-          {days.map((wd) => (
-            <div key={wd} className={`wg-cell${showToday && wd === todayWd ? ' today' : ''}`}>
-              {(unknownByDay.get(wd) ?? []).map((s) => (
-                <ShowCard
-                  key={s.id}
-                  show={s}
-                  tracking={tracking}
-                  now={now}
-                  seasonStart={seasonStart}
-                  archive={archive}
-                  friendsMap={friendsMap}
-                  onOpen={onOpen}
-                />
+              {days.map((wd) => (
+                <div key={wd} className={`wg-cell${night ? ' night' : ''}${showToday && wd === todayWd ? ' today' : ''}`}>
+                  {cellBody(cells.get(wd) ?? [], band, compact, wd)}
+                </div>
               ))}
             </div>
-          ))}
-        </>
-      )}
+          )
+        })}
       </div>
-      {upcoming && noDay.length > 0 && (
-        <div className="week-extra">
-          <div className="week-extra-t">{t('日期待定')}</div>
-          <div className="week-extra-list">
-            {noDay.map((s) => (
-              <ShowCard key={s.id} show={s} tracking={tracking} now={now} seasonStart={seasonStart} friendsMap={friendsMap} onOpen={onOpen} />
-            ))}
-          </div>
-        </div>
+
+      {off.length > 0 && (
+        <Extra title={`${t('本周没有更新')} · ${t('{n} 部', { n: off.length })}`} list="week-extra-list">
+          {off.map(({ show, note }) => (
+            <ShowCard key={show.id} show={show} tracking={tracking} now={now} seasonStart={seasonStart} friendsMap={friendsMap} note={note} onOpen={onOpen} />
+          ))}
+        </Extra>
+      )}
+      {ended.length > 0 && (
+        <Extra title={`${t('本季已完结')} · ${t('{n} 部', { n: ended.length })}`} list="mini-wall">
+          {ended.map((s) => (
+            <MiniCard key={s.id} show={s} tracking={tracking} hint={s.score ? `★${s.score.toFixed(1)}` : ''} onOpen={onOpen} />
+          ))}
+        </Extra>
+      )}
+      {noDay.length > 0 && (
+        <Extra title={t('日期待定')} list="week-extra-list">
+          {noDay.map((s) => (
+            <ShowCard key={s.id} show={s} tracking={tracking} now={now} seasonStart={seasonStart} friendsMap={friendsMap} onOpen={onOpen} />
+          ))}
+        </Extra>
       )}
     </>
   )
 }
 
-interface RowProps {
-  minutes: number
-  night: boolean
-  label: string
-  days: number[]
-  todayWd: number
-  cells: Map<string, { show: Show; airedMark: boolean; offWeek: boolean }[]>
-  tracking: Tracking
-  now: number
-  seasonStart: number
-  archive?: boolean
-  friendsMap: FriendsMap
-  onOpen: (id: number) => void
-}
-
-function RowFrag({
-  minutes,
-  night,
-  label,
-  days,
-  todayWd,
-  cells,
-  tracking,
-  now,
-  seasonStart,
-  archive,
-  friendsMap,
-  onOpen,
-}: RowProps) {
+/** 课表下面的附加清单:本周停更 / 已完结 / 下季日期待定 */
+function Extra({ title, list, children }: { title: string; list: 'week-extra-list' | 'mini-wall'; children: ReactNode }) {
   return (
-    <>
-      <div className={`wg-time${night ? ' night' : ''}`}>{label}</div>
-      {days.map((wd) => {
-        const list = cells.get(`${wd}:${minutes}`) ?? []
-        const trackedHere = list.filter(
-          (c) => tracking.status[c.show.id] === 'watching' || tracking.status[c.show.id] === 'wish',
-        ).length
-        return (
-          <div key={wd} className={`wg-cell${night ? ' night' : ''}${wd === todayWd ? ' today' : ''}`}>
-            {trackedHere >= 2 && <span className="conflict">⚡撞档</span>}
-            {list.map((c) => (
-              <ShowCard
-                key={c.show.id}
-                show={c.show}
-                tracking={tracking}
-                now={now}
-                seasonStart={seasonStart}
-                archive={archive}
-                friendsMap={friendsMap}
-                airedMark={c.airedMark}
-                offWeek={c.offWeek}
-                onOpen={onOpen}
-              />
-            ))}
-          </div>
-        )
-      })}
-    </>
+    <div className="week-extra">
+      <div className="week-extra-t">{title}</div>
+      <div className={list}>{children}</div>
+    </div>
   )
 }

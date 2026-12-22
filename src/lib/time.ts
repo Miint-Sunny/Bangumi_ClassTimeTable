@@ -155,6 +155,13 @@ export function currentSeason(now: number) {
   return { yyyymm: `${p.y}${pad(startMonth)}`, label: seasonLabel(p.y, startMonth) }
 }
 
+/** 下一季的 yyyymm */
+export function nextSeason(now: number): string {
+  const s = currentSeason(now).yyyymm
+  const mo = +s.slice(4) + 3
+  return mo > 12 ? `${+s.slice(0, 4) + 1}01` : `${s.slice(0, 4)}${pad(mo)}`
+}
+
 /** 当季季度起点(JST 当季首月 1 日 0 点)的时刻 */
 export function seasonStartInstant(now: number): number {
   const p = partsInZone(now, JST)

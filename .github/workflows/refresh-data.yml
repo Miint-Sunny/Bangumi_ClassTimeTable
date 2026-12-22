@@ -44,6 +44,9 @@ jobs:
       - name: 产地标注(识别放送表里的国创/欧美条目)
         run: python3 scripts/mark_region.py
 
+      - name: 生成首屏数据包(排期裁剪 + 放送表快照 + 封面/集数)
+        run: python3 scripts/build_live.py
+
       - name: 校验产物
         run: |
           python3 - <<'EOF'
@@ -55,6 +58,10 @@ jobs:
                            if any(k in (e.get('air') or {}) for k in ('advanceEps','anchorEp')))
           print(f'entries={n}, 人工 air 校正={air_manual} (应 >= 3)')
           assert air_manual >= 3, '人工校正疑似被覆盖!'
+          live = json.load(open('public/data/live.json'))
+          sizes = {k: len(live[k]) for k in ('items', 'calendar', 'subjects')}
+          print('live.json', sizes)
+          assert min(sizes.values()) >= 50, f'live.json 数量异常: {sizes}'
           EOF
 
       # 校验已把关(条目数量 + 人工校正保留),直接进 main。
@@ -62,15 +69,15 @@ jobs:
       - name: 提交数据到 main
         id: commit
         run: |
-          if git diff --quiet public/data/enhance.json; then
+          if git diff --quiet public/data; then
             echo "数据无变化,跳过提交"
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/enhance.json
-          git commit -m "data: bgm.wiki 每日同步"
+          git add public/data
+          git commit -m "data: 每日同步"
           git pull --rebase origin main
           git push
           echo "changed=true" >> "$GITHUB_OUTPUT"

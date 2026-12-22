@@ -1,0 +1,4 @@
+# Cloudflare 静态资源响应头(GitHub Pages 镜像不认这个文件,不影响)
+# /assets/ 的文件名带内容哈希,可以永久缓存,回访不用再逐个问一次"变了没"
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

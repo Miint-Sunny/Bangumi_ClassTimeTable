@@ -1,10 +1,15 @@
 /**
- * bangumi-data 数据集(https://github.com/bangumi-data/bangumi-data)。
+ * 排期数据:精确放送时刻(begin + broadcast 周期)、完结时间、播放平台链接。
  *
- * 社区维护的番剧元数据,走 jsDelivr CDN 拉取 —— 完全不产生对 bgm.tv /
- * yuc.wiki 的网页流量。提供:精确放送时刻(begin + broadcast 周期)、
- * 完结时间、播放平台链接。裁剪到近一年窗口后缓存 24 小时。
+ * 平时只读站点自己的 data/live.json:CI 每天把 bangumi-data 全集裁成几十 KB,
+ * 连同放送表快照、封面和集数一起发布(见 scripts/build_live.py)。
+ * 每日任务停摆超过 STALE 时,才退回老办法:浏览器自己从 CDN 下载全集(1.1 MB)再裁剪。
+ * 数据集 https://github.com/bangumi-data/bangumi-data 由社区维护,两条路都不碰 bgm.tv / yuc.wiki 网页。
  */
+
+import type { CalItem } from './api'
+
+const STALE = 5 * 86400_000
 
 const CDN_URLS = [
   'https://cdn.jsdelivr.net/npm/bangumi-data/dist/data.json',
@@ -30,9 +35,19 @@ export interface BdItem {
   sites: { site: string; url: string }[]
 }
 
+/** 课表条目的补充信息(scripts/build_live.py 每日从 bgm 官方 API 取) */
+export interface SubjectLite {
+  e?: number // 总集数(长寿番不给,见 build_live.py MAX_REAL_EPS)
+  i?: string // 封面
+  w?: number // 想看人数
+  g?: string[] // 题材(bgm 官方分类)
+  s?: string // 改编来源
+}
+
 export interface BdBundle {
   byId: Map<number, BdItem>
-  fetchedAt: number
+  subjects: Record<string, SubjectLite>
+  calendar?: CalItem[] // 放送表快照:先拿它出图,实时的到了再换
 }
 
 interface StoredBd {
@@ -125,13 +140,43 @@ function trimDataset(raw: any, now: number): BdItem[] {
   return out
 }
 
+async function fetchLive(): Promise<(BdBundle & { t: number }) | null> {
+  try {
+    const resp = await fetch(`${import.meta.env.BASE_URL}data/live.json`)
+    if (!resp.ok) return null
+    const d = await resp.json()
+    return { ...bundle(d.items), subjects: d.subjects ?? {}, calendar: d.calendar, t: Date.parse(d.generated_at) }
+  } catch {
+    return null
+  }
+}
+
 export async function fetchBangumiData(): Promise<BdBundle> {
   const now = Date.now()
+  const live = await fetchLive()
+  if (live && now - live.t < STALE) {
+    dropOldCache()
+    return live
+  }
+  // 数据包缺失或太旧:封面和集数仍以它为准(变化慢),排期换成 CDN 的最新全集
+  const fresh = await fetchFromCdn(now)
+  return fresh ? { ...bundle(fresh), subjects: live?.subjects ?? {}, calendar: live?.calendar } : (live ?? bundle([]))
+}
+
+/** 改读数据包以后,浏览器里那份 200 KB 的全集裁剪和换键前的条目缓存都不会再被读到 */
+function dropOldCache() {
+  try {
+    for (const k of Object.keys(localStorage))
+      if (k === CACHE_KEY || k.startsWith('btt:cache:subject2:')) localStorage.removeItem(k)
+  } catch {}
+}
+
+async function fetchFromCdn(now: number): Promise<BdItem[] | null> {
   try {
     const raw = localStorage.getItem(CACHE_KEY)
     if (raw) {
       const stored = JSON.parse(raw) as StoredBd
-      if (now - stored.t < TTL) return bundle(stored.items, stored.t)
+      if (now - stored.t < TTL) return stored.items
     }
   } catch {}
 
@@ -144,18 +189,15 @@ export async function fetchBangumiData(): Promise<BdBundle> {
       try {
         localStorage.setItem(CACHE_KEY, JSON.stringify({ t: now, items } satisfies StoredBd))
       } catch {}
-      return bundle(items, now)
+      return items
     } catch (e) {
       lastErr = e
     }
   }
-  // 两个 CDN 都失败:退化为空集(课表仍可用 calendar API 渲染,只是没有精确时间)
   console.warn('bangumi-data 拉取失败,课表将缺少精确时间', lastErr)
-  return bundle([], now)
+  return null
 }
 
-function bundle(items: BdItem[], fetchedAt: number): BdBundle {
-  const byId = new Map<number, BdItem>()
-  for (const it of items) byId.set(it.bgmId, it)
-  return { byId, fetchedAt }
+function bundle(items: BdItem[]): BdBundle {
+  return { byId: new Map(items.map((it) => [it.bgmId, it])), subjects: {} }
 }

@@ -27,6 +27,10 @@ export function continuity(show: Show, seasonStart: number): Continuity {
   return 'carry'
 }
 
+/** 在追 = 在看或想看:课表里始终是大卡片,月历里写出片名 */
+export const isTracked = (tracking: Tracking, id: number): boolean =>
+  tracking.status[id] === 'watching' || tracking.status[id] === 'wish'
+
 /** 落后集数(仅"在看"状态有意义) */
 export function behindCount(show: Show, tracking: Tracking, now: number): number {
   if (tracking.status[show.id] !== 'watching') return 0

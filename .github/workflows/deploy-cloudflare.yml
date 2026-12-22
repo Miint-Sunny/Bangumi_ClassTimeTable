@@ -33,5 +33,6 @@ jobs:
             exit 0
           fi
           npm ci
+          npm test
           npm run build
           npx wrangler deploy

@@ -1,8 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
-import { dayOrder, displayTz, partsInZone, slotFor } from '../lib/time'
-import { epLabel, occurrencesBetween } from '../lib/schedule'
+import { DAY_MS, dayOrder, displayTz, lateNightRef, partsInZone, slotFor, startOfDayInstant } from '../lib/time'
+import { epLabel, occurrencesBetween, type Occurrence } from '../lib/schedule'
+import { isTracked } from '../lib/progress'
 import { displayName, monthTitle, t, wdFull } from '../lib/i18n'
+import { MiniCard, epMark, epShort } from './ShowCard'
 
 export interface MonthCursor {
   y: number
@@ -19,29 +21,44 @@ interface Props {
   cursor: MonthCursor // 由 App 持有,键盘快捷键可翻页
   resetTo: MonthCursor // "回到本月/季首月"的目标
   onCursor: (c: MonthCursor) => void
+  onJumpDay?: (offset: number) => void // 点日期跳日视图;归档季没有日视图
+  phone: boolean
   friendsMap: FriendsMap
   onOpen: (id: number) => void
 }
 
 interface Entry {
   show: Show
-  ep: number
-  epEnd: number
+  occ: Occurrence
   minutes: number
   aired: boolean
 }
 
-/** 月视图:整月日历,每天列出更新的番和集数 —— 同类项目没有的视图 */
-export default function MonthView({ shows, tracking, settings, now, archive, cursor, resetTo, onCursor, onOpen }: Props) {
+interface Cell {
+  y: number
+  mo: number
+  d: number
+  out: boolean
+  entries: Entry[]
+  isToday: boolean
+}
+
+/** 每格先放几张封面(桌面三排、手机两排),放不下的收进 +N,点开就地展开 */
+const TILES = { desktop: 12, phone: 4 }
+
+/** 月视图:封面月历。在追的写出集数和片名,其余是封面墙,整个月一屏看完 */
+export default function MonthView({ shows, tracking, settings, now, archive, cursor, resetTo, onCursor, onJumpDay, phone, onOpen }: Props) {
   const tz = displayTz(settings)
   const nowP = partsInZone(now, tz)
+  const [grown, setGrown] = useState<Set<string>>(new Set())
+  const tiles = phone ? TILES.phone : TILES.desktop
 
   const nav = (delta: number) => {
     const idx = cursor.y * 12 + (cursor.mo - 1) + delta
     onCursor({ y: Math.floor(idx / 12), mo: (idx % 12) + 1 })
   }
 
-  const { weeks, headWds } = useMemo(() => {
+  const { cells, headWds } = useMemo(() => {
     const { y, mo } = cursor
     const daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate()
     const headWds = dayOrder(settings.weekStart)
@@ -49,15 +66,6 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
     // 该月 1 号是周几(取当天正午的 instant 在展示时区下的周几,避开时区日界)
     const firstWd = partsInZone(Date.UTC(y, mo - 1, 1, 12), tz).wd
     const lead = (firstWd - headWds[0] + 7) % 7
-
-    interface Cell {
-      y: number
-      mo: number
-      d: number
-      out: boolean
-      entries: Entry[]
-      isToday: boolean
-    }
     const cells: Cell[] = []
 
     const push = (cy: number, cmo: number, cd: number, out: boolean) => {
@@ -94,25 +102,77 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
     const buckets = new Map<string, Entry[]>()
     for (const s of shows) {
       const minutes = slotFor(s, settings, archive ? undefined : now).minutes
-      for (const o of occurrencesBetween(s, lo, hi)) {
-        const p = partsInZone(o.t, tz)
+      for (const occ of occurrencesBetween(s, lo, hi)) {
+        const p = partsInZone(occ.t, tz)
         const key = `${p.y}-${p.mo}-${p.d}`
         const list = buckets.get(key) ?? []
-        list.push({ show: s, ep: o.ep, epEnd: o.epEnd, minutes, aired: !archive && o.t <= now })
+        list.push({ show: s, occ, minutes, aired: !archive && occ.t <= now })
         buckets.set(key, list)
       }
     }
     for (const c of cells) {
-      if (c.out) continue
-      c.entries = (buckets.get(`${c.y}-${c.mo}-${c.d}`) ?? []).sort(
-        (a, b) => a.minutes - b.minutes || a.show.id - b.show.id,
-      )
+      if (!c.out) c.entries = (buckets.get(keyOf(c)) ?? []).sort((a, b) => a.minutes - b.minutes || a.show.id - b.show.id)
     }
-
-    const weeks: Cell[][] = []
-    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
-    return { weeks, headWds }
+    return { cells, headWds }
   }, [cursor, shows, settings, tz, now, nowP.y, nowP.mo, nowP.d, archive])
+
+  // 日期 → 相对今天的偏移(与日视图同一套深夜日界)
+  const todayStart = startOfDayInstant(lateNightRef(now, settings), tz)
+  const offsetOf = (c: Cell) => {
+    const p = partsInZone(todayStart + 12 * 3600_000, tz)
+    return Math.round((Date.UTC(c.y, c.mo - 1, c.d) - Date.UTC(p.y, p.mo - 1, p.d)) / DAY_MS)
+  }
+
+  const grow = (k: string) => setGrown((g) => new Set(g).add(k))
+
+  const body = (c: Cell) => {
+    const mine = c.entries.filter((e) => isTracked(tracking, e.show.id))
+    const rest = c.entries.filter((e) => !isTracked(tracking, e.show.id))
+    const wall = phone ? [...mine, ...rest] : rest // 手机格子窄,在追的也用封面,排在前面
+    let shown = wall
+    if (wall.length > tiles && !grown.has(keyOf(c))) {
+      // 留下在看人数最多的几部,再按时刻排回去
+      const pop = (e: Entry) => (isTracked(tracking, e.show.id) ? Infinity : (e.show.watchers ?? 0))
+      const keep = new Set([...wall].sort((a, b) => pop(b) - pop(a)).slice(0, tiles - 1))
+      shown = wall.filter((e) => keep.has(e))
+    }
+    return (
+      <>
+        {!phone &&
+          mine.map((e) => (
+            <button
+              key={`${e.show.id}-${e.occ.ep}`}
+              className={`mg-entry st-${tracking.status[e.show.id]}${e.aired ? ' aired' : ''}`}
+              title={`${displayName(e.show)} ${epShort(e.occ)}`}
+              onClick={() => onOpen(e.show.id)}
+            >
+              <span className="ep">{epLabel(e.occ)}</span>
+              <span className="nm">{displayName(e.show)}</span>
+            </button>
+          ))}
+        {shown.length > 0 && (
+          <div className="mini-wall">
+            {shown.map((e) => (
+              <MiniCard
+                key={`${e.show.id}-${e.occ.ep}`}
+                show={e.show}
+                tracking={tracking}
+                hint={epShort(e.occ)}
+                mark={epMark(e.show, e.occ)}
+                dim={e.aired}
+                onOpen={onOpen}
+              />
+            ))}
+            {wall.length > shown.length && (
+              <button className="mini-more" title={t('展开')} onClick={() => grow(keyOf(c))}>
+                +{wall.length - shown.length}
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    )
+  }
 
   return (
     <div>
@@ -139,36 +199,25 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
             {wdFull(wd)}
           </div>
         ))}
-        {weeks.flat().map((c, i) => (
-          <div key={i} className={`mg-cell${c.out ? ' out' : ''}${c.isToday ? ' today' : ''}`}>
+        {cells.map((c) => (
+          <div key={keyOf(c)} className={`mg-cell${c.out ? ' out' : ''}${c.isToday ? ' today' : ''}`}>
             <div className="date">
-              {c.d}
-              {c.isToday && ` · ${t('今天')}`}
+              {onJumpDay && !c.out ? (
+                <button className="mg-day" title={t('看这一天')} onClick={() => onJumpDay(offsetOf(c))}>
+                  {c.d}
+                </button>
+              ) : (
+                <span className="mg-day">{c.d}</span>
+              )}
+              {c.isToday && !phone ? <span className="today-mark">{t('今天')}</span> : null}
+              {c.entries.length > 0 && <span className="mg-n">{c.entries.length}</span>}
             </div>
-            {!c.out && (
-              <div className="mg-entries">
-                {c.entries.map((e) => {
-                  const st = tracking.status[e.show.id] ?? 'none'
-                  const epText = epLabel({ ep: e.ep, epEnd: e.epEnd, t: 0 })
-                  return (
-                    <button
-                      key={`${e.show.id}-${e.ep}`}
-                      className={`mg-entry st-${st}${e.aired ? ' aired' : ''}`}
-                      title={`${displayName(e.show)} ${
-                        e.epEnd > e.ep ? t('第 {a}-{b} 集', { a: e.ep, b: e.epEnd }) : t('第 {n} 集', { n: e.ep })
-                      }`}
-                      onClick={() => onOpen(e.show.id)}
-                    >
-                      <span className="ep">{epText}</span>
-                      <span className="nm">{displayName(e.show)}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+            {!c.out && body(c)}
           </div>
         ))}
       </div>
     </div>
   )
 }
+
+const keyOf = (c: { y: number; mo: number; d: number }) => `${c.y}-${c.mo}-${c.d}`

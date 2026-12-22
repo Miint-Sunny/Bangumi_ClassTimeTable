@@ -2,9 +2,12 @@ import { useRef, useState } from 'react'
 import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
 import { clearApiCache } from '../lib/api'
-import { t, wdFull } from '../lib/i18n'
+import { LANGS, t, wdFull } from '../lib/i18n'
 import { loadPersisted } from '../lib/store'
 import type { OauthConf } from '../lib/oauth'
+
+/** Bangumi 各域名登录互不相通,按自己常用的点 */
+export const BGM_DOMAINS = ['bgm.tv', 'bangumi.tv', 'chii.in']
 
 interface Props {
   settings: Settings
@@ -18,6 +21,7 @@ interface Props {
   onSyncNow: () => void
   onChange: (patch: Partial<Settings>) => void
   onExportIcs: () => void
+  onAbout: () => void
   onClose: () => void
 }
 
@@ -33,6 +37,7 @@ export default function SettingsPanel({
   onSyncNow,
   onChange,
   onExportIcs,
+  onAbout,
   onClose,
 }: Props) {
   const [name, setName] = useState('')
@@ -185,6 +190,17 @@ export default function SettingsPanel({
         </div>
 
         <div className="set-row">
+          <span className="lbl">{t('语言')}</span>
+          <span className="seg small">
+            {LANGS.map(([k, label]) => (
+              <button key={k} className={settings.lang === k ? 'on' : ''} onClick={() => onChange({ lang: k })}>
+                {label}
+              </button>
+            ))}
+          </span>
+        </div>
+
+        <div className="set-row">
           <span className="lbl">{t('周起始')}</span>
           <span className="seg small">
             <button className={settings.weekStart === 1 ? 'on' : ''} onClick={() => onChange({ weekStart: 1 })}>
@@ -288,8 +304,20 @@ export default function SettingsPanel({
           </button>
         </div>
 
+        <div className="set-row">
+          <span className="lbl">{t('更多')}</span>
+          <button className="iconbtn" onClick={onAbout}>
+            {t('关于')}
+          </button>
+          {BGM_DOMAINS.map((d) => (
+            <a key={d} className="iconbtn" href={`https://${d}`} target="_blank" rel="noreferrer">
+              {d}
+            </a>
+          ))}
+        </div>
+
         <div className="set-note">
-          {t('数据来源:Bangumi 官方 API(每 6 小时缓存)· bangumi-data 数据集(jsDelivr CDN,每日缓存)· 每集精确时刻来自')}{' '}
+          {t('数据来源:Bangumi 官方 API(每 6 小时缓存)· bangumi-data 数据集(随站点每日更新)· 每集精确时刻来自')}{' '}
           <a href="https://bgm.wiki" target="_blank" rel="noreferrer">
             番組維基 bgm.wiki
           </a>

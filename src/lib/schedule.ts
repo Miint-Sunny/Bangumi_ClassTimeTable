@@ -42,9 +42,16 @@ const parseAt = (iso: string | undefined): number | null => {
   return Number.isNaN(t) ? null : t
 }
 
-/** 总集数(校正优先);只放一次又不知道集数的按 1 集 */
+/**
+ * 总集数(校正优先);只放一次又不知道集数的按 1 集。
+ * 已经排出比它更靠后的集,说明条目写的话数过时了(《罗梅莉亚战记》写 12 集却排到 14),
+ * 当作不知道 —— 不然最后几集会从课表上消失,前面某集还被误标成最终话。
+ */
 export function totalEps(s: Show): number | undefined {
-  return s.airFix?.eps ?? s.epsTotal ?? (isOneOff(s) ? 1 : undefined)
+  if (s.airFix?.eps) return s.airFix.eps
+  const scheduled = Math.max(0, ...epDateKeys(s))
+  if (s.epsTotal && s.epsTotal >= scheduled) return s.epsTotal
+  return isOneOff(s) ? Math.max(1, scheduled) : undefined
 }
 
 /** 整批先行的放出时刻(有 advanceEps 时) */

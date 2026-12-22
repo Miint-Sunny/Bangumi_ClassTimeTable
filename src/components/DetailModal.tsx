@@ -169,9 +169,86 @@ export function DetailBody(props: Props) {
         </div>
 
         <div className="dm-sec">
+          <div className="sec-t">{t('追番状态')}</div>
+          <div className="status-row">
+            {STATUS_BTNS.map((b) => (
+              <button
+                key={b.k}
+                className={status === b.k ? `on-${b.k}` : ''}
+                onClick={() => onSetStatus(show.id, status === b.k ? null : b.k)}
+              >
+                {t(b.label)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(status === 'watching' || watched > 0) && (
+          <div className="dm-sec">
+            <div className="sec-t">{t('进度')}</div>
+            <div className="ep-stepper">
+              <button className="step" onClick={() => onSetWatched(show.id, Math.max(0, watched - 1))}>
+                −
+              </button>
+              <span className="val">
+                {watched}
+                <small>
+                  {epsTotal ? ` / ${epsTotal}` : ''} {t('集')}
+                </small>
+              </span>
+              <button
+                className="step"
+                onClick={() => onSetWatched(show.id, epsTotal ? Math.min(epsTotal, watched + 1) : watched + 1)}
+              >
+                +
+              </button>
+              {behind > 0 && (
+                <>
+                  <span className="behind">{t('落后 {n} 集', { n: behind })}</span>
+                  <button className="catchup" onClick={() => onSetWatched(show.id, aired ?? watched)}>
+                    {t('补到已播')}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {collected && (
+          <div className="dm-sec">
+            <div className="sec-t">{t('评价')}</div>
+            <div className="rate-row" onMouseLeave={() => setHoverRate(0)}>
+              <span className="stars">
+                {Array.from({ length: 10 }, (_, i) => i + 1).map((v) => (
+                  <button
+                    key={v}
+                    className={`star${(hoverRate || myRate) >= v ? ' lit' : ''}`}
+                    title={rateTitle(v)}
+                    onMouseEnter={() => setHoverRate(v)}
+                    onClick={() => onSetRate(show.id, myRate === v ? 0 : v)}
+                  >
+                    ★
+                  </button>
+                ))}
+              </span>
+              <span className={`rate-cap${hoverRate ? ' preview' : ''}`}>
+                {hoverRate ? `${rateCap(hoverRate)} ${hoverRate}` : myRate ? `${rateCap(myRate)} ${myRate}` : t('我的评价')}
+              </span>
+            </div>
+            <MemoForm
+              key={show.id}
+              memo={tracking.memos[show.id]}
+              hotTags={info?.hotTags ?? show.tags ?? []}
+              myTags={myFrequentTags(tracking)}
+              onSave={(m) => onSetMemo(show.id, m)}
+            />
+          </div>
+        )}
+
+        <div className="dm-sec">
           <div className="sec-t">{t('放送')}</div>
           <div className="dm-airinfo">
-            {show.upcoming ? (
+            {show.upcoming && !slot.known ? (
               <>
                 {show.firstAirDate ? (
                   <>
@@ -227,106 +304,6 @@ export function DetailBody(props: Props) {
             </div>
           )}
         </div>
-
-        <div className="dm-sec">
-          <div className="sec-t">
-            {t('放送校正')}
-            {hasLocalOverride ? t('(本机覆盖中)') : show.airFix ? t('(来自季度增强数据)') : ''}
-          </div>
-          {editingFix ? (
-            <FixEditor
-              show={show}
-              onSave={(fix) => {
-                onSetOverride(show.id, fix)
-                setEditingFix(false)
-              }}
-              onClear={() => {
-                onSetOverride(show.id, null)
-                setEditingFix(false)
-              }}
-              onCancel={() => setEditingFix(false)}
-            />
-          ) : (
-            <button className="iconbtn" onClick={() => setEditingFix(true)}>
-              {t('✎ 校正放送信息(先行/提前放送等)')}
-            </button>
-          )}
-        </div>
-
-        <div className="dm-sec">
-          <div className="sec-t">{t('追番状态与评价')}</div>
-          <div className="status-row">
-            {STATUS_BTNS.map((b) => (
-              <button
-                key={b.k}
-                className={status === b.k ? `on-${b.k}` : ''}
-                onClick={() => onSetStatus(show.id, status === b.k ? null : b.k)}
-              >
-                {t(b.label)}
-              </button>
-            ))}
-          </div>
-          {collected && (
-            <>
-              <div className="rate-row" onMouseLeave={() => setHoverRate(0)}>
-                <span className="stars">
-                  {Array.from({ length: 10 }, (_, i) => i + 1).map((v) => (
-                    <button
-                      key={v}
-                      className={`star${(hoverRate || myRate) >= v ? ' lit' : ''}`}
-                      title={rateTitle(v)}
-                      onMouseEnter={() => setHoverRate(v)}
-                      onClick={() => onSetRate(show.id, myRate === v ? 0 : v)}
-                    >
-                      ★
-                    </button>
-                  ))}
-                </span>
-                <span className={`rate-cap${hoverRate ? ' preview' : ''}`}>
-                  {hoverRate ? `${rateCap(hoverRate)} ${hoverRate}` : myRate ? `${rateCap(myRate)} ${myRate}` : t('我的评价')}
-                </span>
-              </div>
-              <MemoForm
-                key={show.id}
-                memo={tracking.memos[show.id]}
-                hotTags={info?.hotTags ?? show.tags ?? []}
-                myTags={myFrequentTags(tracking)}
-                onSave={(m) => onSetMemo(show.id, m)}
-              />
-            </>
-          )}
-        </div>
-
-        {(status === 'watching' || watched > 0) && (
-          <div className="dm-sec">
-            <div className="sec-t">{t('进度')}</div>
-            <div className="ep-stepper">
-              <button className="step" onClick={() => onSetWatched(show.id, Math.max(0, watched - 1))}>
-                −
-              </button>
-              <span className="val">
-                {watched}
-                <small>
-                  {epsTotal ? ` / ${epsTotal}` : ''} {t('集')}
-                </small>
-              </span>
-              <button
-                className="step"
-                onClick={() => onSetWatched(show.id, epsTotal ? Math.min(epsTotal, watched + 1) : watched + 1)}
-              >
-                +
-              </button>
-              {behind > 0 && (
-                <>
-                  <span className="behind">{t('落后 {n} 集', { n: behind })}</span>
-                  <button className="catchup" onClick={() => onSetWatched(show.id, aired ?? watched)}>
-                    {t('补到已播')}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
 
         {friends && friends.size > 0 && (
           <div className="dm-sec">
@@ -385,12 +362,37 @@ export function DetailBody(props: Props) {
           </div>
         )}
 
-      {info?.summary && (
+        {info?.summary && (
+          <div className="dm-sec">
+            <div className="sec-t">{t('简介')}</div>
+            <div className="dm-summary">{info.summary}</div>
+          </div>
+        )}
+
         <div className="dm-sec">
-          <div className="sec-t">{t('简介')}</div>
-          <div className="dm-summary">{info.summary}</div>
+          <div className="sec-t">
+            {t('放送校正')}
+            {hasLocalOverride ? t('(本机覆盖中)') : show.airFix ? t('(来自季度增强数据)') : ''}
+          </div>
+          {editingFix ? (
+            <FixEditor
+              show={show}
+              onSave={(fix) => {
+                onSetOverride(show.id, fix)
+                setEditingFix(false)
+              }}
+              onClear={() => {
+                onSetOverride(show.id, null)
+                setEditingFix(false)
+              }}
+              onCancel={() => setEditingFix(false)}
+            />
+          ) : (
+            <button className="iconbtn" onClick={() => setEditingFix(true)}>
+              {t('✎ 校正放送信息(先行/提前放送等)')}
+            </button>
+          )}
         </div>
-      )}
     </>
   )
 }

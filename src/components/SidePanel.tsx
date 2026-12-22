@@ -1,12 +1,13 @@
 import { useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
 import type { SubjectInfo } from '../lib/api'
-import { airedEps, behindCount } from '../lib/progress'
-import { epLabel, nextEpisode, occurrencesBetween } from '../lib/schedule'
+import { airedEps, behindCount, continuity } from '../lib/progress'
+import { epLabel, hasEnded, nextEpisode, occurrencesBetween } from '../lib/schedule'
 import { MIN_VOTES, fmtVotes, weightedScore } from '../lib/score'
 import { DAY_MS, dayOrder, lateNightRef, pad, partsInZone, relTime, slotFor, startOfDayInstant } from '../lib/time'
 import { displayName, monthTitle, t, wdFull, wdShort } from '../lib/i18n'
 import { DetailBody } from './DetailModal'
+import { Cover, epMark, epShort } from './ShowCard'
 
 const MIN_WIDTH = 240 // 拖到这以下松手 = 收起
 const MAX_WIDTH = 900
@@ -98,6 +99,7 @@ export default function SidePanel(props: Props) {
 
 function DashBody(props: Props) {
   const { shows, tracking, now, archive, tz, settings, onOpen, onSetWatched, friendsMap } = props
+  const preview = !!shows[0]?.upcoming // 下季前瞻
   const tracked = shows.filter((s) => {
     const st = tracking.status[s.id]
     return st === 'watching' || st === 'wish'
@@ -195,7 +197,14 @@ function DashBody(props: Props) {
             <br />
             {t('标记「在看 / 想看」后,这里会变成你的补番清单和更新日程。')}
           </div>
-          <TopRated {...props} openLink={openLink} />
+          {preview ? (
+            <MostWanted {...props} />
+          ) : (
+            <>
+              {!archive && props.view !== 'day' && <TodayList {...props} />}
+              <TopRated {...props} openLink={openLink} />
+            </>
+          )}
         </>
       ) : (
         <>
@@ -323,15 +332,70 @@ function DashBody(props: Props) {
         </div>
       )}
 
-      {!archive && <MiniCal {...props} />}
+      {!archive && !preview && <MiniCal {...props} />}
+    </div>
+  )
+}
+
+/** 今天更新:还没有追番记录时最有用的一块;日视图左边已经是今天,不重复 */
+function TodayList({ shows, settings, now, tz, onOpen }: Props) {
+  const dayStart = startOfDayInstant(lateNightRef(now, settings), tz) + settings.lateNightCutoff * 3600_000
+  const list = shows
+    .flatMap((s) => occurrencesBetween(s, dayStart, dayStart + DAY_MS - 1).map((o) => ({ s, o })))
+    .filter(({ s, o }) => o.t <= now || !hasEnded(s, now))
+    .sort((a, b) => a.o.t - b.o.t)
+  if (list.length === 0) return null
+  return (
+    <div className="dm-sec">
+      <div className="sec-t">
+        {t('今天更新')} · {t('{n} 部', { n: list.length })}
+      </div>
+      {list.map(({ s, o }) => {
+        const p = partsInZone(o.t, tz)
+        const hh = p.hh < settings.lateNightCutoff ? p.hh + 24 : p.hh
+        const mark = epMark(s, o)
+        return (
+          <button key={`${s.id}-${o.ep}`} className={`today-row${o.t <= now ? ' past' : ''}`} onClick={() => onOpen(s.id)}>
+            <span className="when">
+              {pad(hh)}:{pad(p.mm)}
+            </span>
+            <Cover show={s} />
+            <span className="nm">{displayName(s)}</span>
+            <span className={mark ? `mark ${mark}` : 'ep'}>{mark ? t(mark === 'final' ? '最终话' : '首播') : epShort(o)}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** 下季最受期待:按 bgm 想看人数排 */
+function MostWanted({ shows, onOpen }: Props) {
+  const top = shows
+    .filter((s) => s.wish)
+    .sort((a, b) => (b.wish ?? 0) - (a.wish ?? 0))
+    .slice(0, 12)
+  if (top.length === 0) return null
+  return (
+    <div className="dm-sec">
+      <div className="sec-t">{t('最受期待')}</div>
+      {top.map((s) => (
+        <button key={s.id} className="today-row" onClick={() => onOpen(s.id)}>
+          <Cover show={s} />
+          <span className="nm">{displayName(s)}</span>
+          <span className="ep">{t('{n} 人想看', { n: s.wish! })}</span>
+        </button>
+      ))}
     </div>
   )
 }
 
 function TopRated(props: Props & { openLink: (id: number) => (e: MouseEvent) => void }) {
   // 按评分人数加权排序(小样本向均值收缩),不足 10 人评分的暂不入榜
+  // 当季只排本季新番:长寿番常年霸榜,放进来就看不出这季有什么好看的
   const top = [...props.shows]
     .filter((s) => s.score && (s.ratingTotal === undefined || s.ratingTotal >= MIN_VOTES))
+    .filter((s) => props.archive || (s.begin !== undefined && continuity(s, props.seasonStart) === 'new'))
     .map((s) => ({ s, w: weightedScore(s.score, s.ratingTotal)! }))
     .sort((a, b) => b.w - a.w)
     .slice(0, 6)
@@ -339,7 +403,7 @@ function TopRated(props: Props & { openLink: (id: number) => (e: MouseEvent) => 
   return (
     <div className="dm-sec">
       <div className="sec-t" title={t('按评分人数加权排序,少量人打出的高分不虚高')}>
-        {t(props.archive ? '该季高分' : '本季高分')}
+        {t(props.archive ? '该季高分' : '本季新番高分')}
       </div>
       {top.map(({ s, w }) => (
         <div key={s.id} className="dash-row">

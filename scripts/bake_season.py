@@ -107,7 +107,7 @@ def fetch_subject(sid: int) -> dict:
             trimmed = {
                 "name": raw.get("name"),
                 "name_cn": raw.get("name_cn"),
-                "eps": raw.get("total_episodes") or raw.get("eps") or None,
+                "eps": raw.get("eps") or raw.get("total_episodes") or None,  # 章节表条数混着 SP,优先用条目写的话数
                 "score": (raw.get("rating") or {}).get("score") or None,
                 "rank": (raw.get("rating") or {}).get("rank") or None,
                 "ratingTotal": (raw.get("rating") or {}).get("total") or None,

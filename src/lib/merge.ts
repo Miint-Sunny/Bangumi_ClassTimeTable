@@ -1,8 +1,8 @@
-import type { Show } from '../types'
+import type { AirFix, Show } from '../types'
 import type { CalItem } from './api'
-import type { BdBundle } from './bangumiData'
-
-import type { AirFix } from '../types'
+import type { BdBundle, BdItem } from './bangumiData'
+import { seasonStartOf } from './seasons'
+import { DAY_MS, JST, nextSeason, pad, partsInZone } from './time'
 
 /** yuc 增强数据(public/data/enhance.json,由 refresh-data skill 生成) */
 export interface EnhanceEntry {
@@ -14,8 +14,8 @@ export interface EnhanceEntry {
 
 export type EnhanceMap = Record<string, EnhanceEntry>
 
-/** 下季新番表的一条(scripts/make_enhance.py 从 yuc 对齐后的数据生成) */
-export interface UpcomingShow {
+/** yuc 新番表的一条(scripts/make_enhance.py 从对齐后的数据生成) */
+interface YucShow {
   id: number
   title: string
   titleJp: string
@@ -30,19 +30,22 @@ export interface UpcomingShow {
   official: string | null
   cover: string | null
 }
+interface YucTable {
+  season: string // yyyymm
+  shows: YucShow[]
+}
+
+/** 下季前瞻:课表的"下季"一项、讨论会都用它 */
 export interface Upcoming {
   season: string // yyyymm
-  source: string
-  sourceUrl?: string
-  scrapedAt?: string
-  shows: UpcomingShow[]
+  shows: Show[]
 }
 
 export interface EnhanceData {
   entries: EnhanceMap
   /** 产地判定(scripts/mark_region.py):非 ja 前缀 = 非日本作品(cn/us/xx…) */
   regions: Record<string, string>
-  upcoming?: Upcoming
+  upcoming?: YucTable
 }
 
 export async function fetchEnhance(): Promise<EnhanceData> {
@@ -67,36 +70,88 @@ const isoWeekdayOf = (iso: string): number => {
   return wd === 0 ? 7 : wd
 }
 
+/** 首播的日历日(JST):深夜档归前一天,与"1/6 深夜 24:30"的说法一致 */
+const airDateJst = (begin: number): string => {
+  const p = partsInZone(begin - 5 * 3600_000, JST)
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)}`
+}
+
+const MIN_UPCOMING = 8 // 下季收录到这么多部才值得单开一页,免得季初只冒出一两部续作
+
 /**
- * 下季新番的条目:没有 begin(时刻未知,周表落在"时刻未定"行),星期来自 yuc 周表;
- * 网络放送只有日期的按日期定星期;封面 / 想看人数由前端进到该季时懒拉 bgm 条目补上。
+ * 下季新番,两个来源合并:
+ *   bangumi-data  CI 每天更新,带精确时刻,一般提前一个月就陆续收录 —— 不用等人导入就有前瞻
+ *   yuc 新番表     人工导入(refresh-data skill),补上它没收录的,以及标签 / PV
+ * 只有 yuc 有的条目没有时刻,周表落在"时刻未定"行,星期来自它的周表。
  */
-export function buildUpcomingShows(enhData: EnhanceData): Show[] {
-  const up = enhData.upcoming
-  if (!up) return []
-  const enh = enhData.entries
-  return up.shows.map((u) => {
-    const e = enh[String(u.id)]
-    return {
+export function buildUpcoming(bd: BdBundle, enhData: EnhanceData, now: number): Upcoming | null {
+  const season = nextSeason(now)
+  const start = seasonStartOf(season)
+  const byId = new Map<number, Show>()
+
+  for (const b of bd.byId.values()) {
+    if (b.begin <= now || b.begin < start - 14 * DAY_MS || b.begin >= start + 75 * DAY_MS) continue
+    byId.set(b.bgmId, { ...fromBd(b, bd, enhData), upcoming: true, firstAirDate: airDateJst(b.begin) })
+  }
+
+  for (const u of enhData.upcoming?.season === season ? enhData.upcoming.shows : []) {
+    const e = enhData.entries[String(u.id)]
+    const lite = bd.subjects[String(u.id)]
+    const known = byId.get(u.id)
+    byId.set(u.id, {
       id: u.id,
       nameCn: u.title || u.titleJp,
       nameJp: u.titleJp || u.title,
+      image: lite?.i,
+      epsTotal: lite?.e,
       airWeekdayJst: u.dayOfWeek ?? (u.startDate ? isoWeekdayOf(u.startDate) : undefined),
       periodDays: 7,
-      officialSite: u.official ?? undefined,
       sites: [],
       fromCalendar: false,
-      tags: u.tags.length ? u.tags : e?.tags,
-      pvUrl: u.pv ?? e?.pv,
-      sourceType: u.sourceType ?? e?.sourceType,
       airFix: e?.air,
       region: regionOf(undefined, enhData.regions[String(u.id)]),
       upcoming: true,
       firstAirDate: u.startDate ?? undefined,
+      ...known, // 排期以 bangumi-data 为准,下面几项 yuc 更全
+      wish: lite?.w,
+      officialSite: known?.officialSite ?? u.official ?? undefined,
+      tags: u.tags.length ? u.tags : (e?.tags ?? lite?.g),
+      pvUrl: u.pv ?? e?.pv,
+      sourceType: u.sourceType ?? e?.sourceType ?? lite?.s,
       airHint: u.broadcast ?? undefined,
       web: u.web,
-    }
-  })
+    })
+  }
+
+  return byId.size >= MIN_UPCOMING ? { season, shows: [...byId.values()] } : null
+}
+
+/** bangumi-data 条目 + 每日补充信息 → Show */
+function fromBd(b: BdItem, bd: BdBundle, enhData: EnhanceData): Show {
+  const e = enhData.entries[String(b.bgmId)]
+  const lite = bd.subjects[String(b.bgmId)]
+  return {
+    id: b.bgmId,
+    nameCn: b.titleCn ?? b.title,
+    nameJp: b.title,
+    nameHant: b.titleHant,
+    nameEn: b.titleEn,
+    image: lite?.i,
+    epsTotal: lite?.e,
+    wish: lite?.w,
+    begin: b.begin,
+    end: b.end || undefined,
+    periodDays: b.periodDays,
+    broadcastAt: b.broadcastAt,
+    officialSite: b.officialSite,
+    sites: b.sites,
+    fromCalendar: false,
+    tags: e?.tags ?? lite?.g,
+    pvUrl: e?.pv,
+    sourceType: e?.sourceType ?? lite?.s,
+    airFix: e?.air,
+    region: regionOf(b.origin, enhData.regions[String(b.bgmId)]),
+  }
 }
 
 /**
@@ -120,13 +175,15 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
     seen.add(c.id)
     const b = bd.byId.get(c.id)
     const e = enh[String(c.id)]
+    const lite = bd.subjects[String(c.id)]
     shows.push({
       id: c.id,
       nameCn: b?.titleCn && c.nameCn === c.name ? b.titleCn : c.nameCn,
       nameJp: c.name,
       nameHant: b?.titleHant,
       nameEn: b?.titleEn,
-      image: c.image,
+      image: c.image ?? lite?.i,
+      epsTotal: lite?.e,
       score: c.score,
       rank: c.rank,
       ratingTotal: c.total,
@@ -139,9 +196,9 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
       officialSite: b?.officialSite,
       sites: b?.sites ?? [],
       fromCalendar: true,
-      tags: e?.tags,
+      tags: e?.tags ?? lite?.g,
       pvUrl: e?.pv,
-      sourceType: e?.sourceType,
+      sourceType: e?.sourceType ?? lite?.s,
       airFix: e?.air,
       region: regionOf(b?.origin, enhData.regions[String(c.id)]),
     })
@@ -159,26 +216,7 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
     const ongoingLong = !b.end && b.begin < lo
     if (!recent && !ongoingLong) continue
     if (b.end && b.end < now) continue
-    const e = enh[String(b.bgmId)]
-    shows.push({
-      id: b.bgmId,
-      nameCn: b.titleCn ?? b.title,
-      nameJp: b.title,
-      nameHant: b.titleHant,
-      nameEn: b.titleEn,
-      begin: b.begin,
-      end: b.end || undefined,
-      periodDays: b.periodDays,
-      broadcastAt: b.broadcastAt,
-      officialSite: b.officialSite,
-      sites: b.sites,
-      fromCalendar: false,
-      tags: e?.tags,
-      pvUrl: e?.pv,
-      sourceType: e?.sourceType,
-      airFix: e?.air,
-      region: regionOf(b.origin, enhData.regions[String(b.bgmId)]),
-    })
+    shows.push(fromBd(b, bd, enhData))
   }
 
   return shows

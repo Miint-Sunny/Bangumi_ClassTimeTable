@@ -7,7 +7,7 @@
  * 规则:v0 回 5xx 或浏览器层失败 → 记为"v0 不可用"10 分钟,期间直接走 p1,不再每次先撞一下;
  *       p1 转发不存在(GitHub Pages 镜像)→ 维持 v0 的原始错误,让上层照旧提示。
  */
-import { bgmFetch } from './api'
+import { bgmFetch, timed } from './api'
 
 /** 401/403:令牌无效或已吊销,上层据此置 invalid 而非无限重试 */
 export class BgmAuthError extends Error {}
@@ -49,10 +49,8 @@ export async function v0(token: string | null, path: string, init?: RequestInit)
 export async function p1(token: string | null, path: string, init?: RequestInit): Promise<Response> {
   let resp: Response
   try {
-    resp = await fetch(`${import.meta.env.BASE_URL}api/p1${path}`, {
-      ...init,
-      headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) },
-    })
+    const headers = { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) }
+    resp = await fetch(`${import.meta.env.BASE_URL}api/p1${path}`, timed({ ...init, headers }, 12000))
   } catch (e) {
     throw new P1Unavailable(e instanceof Error ? e.message : String(e))
   }

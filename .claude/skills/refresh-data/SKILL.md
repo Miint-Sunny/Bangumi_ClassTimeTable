@@ -13,9 +13,10 @@ description: AI 辅助刷新番组课表的 yuc.wiki 增强数据(标签/PV/改�
 ## 背景与原则
 
 课表的核心数据**不需要**这个流程:每周放送表来自 Bangumi 官方 API(`/calendar`),
-精确放送时间来自 bangumi-data 数据集(jsDelivr CDN),都在前端运行时自动拉取。
+精确放送时间来自 bangumi-data 数据集,由每日 CI 打包进 `public/data/live.json`(`scripts/build_live.py`)。
+下季前瞻也从那里自动生成,**不导入 yuc 也有**;封面、想看人数、题材、改编来源取自 bgm 官方条目。
 
-这个 skill 只负责**可选的增强字段**:题材标签、PV 链接、改编来源(yuc.wiki 独有)。
+这个 skill 只负责**可选的增强字段**:PV 链接、更细的题材标签,以及 bangumi-data 还没收录的下季作品。
 
 **流量原则(用户明确要求,不可违背):**
 - 不写、不跑任何针对 yuc.wiki 或 bgm.tv 网页的定时/批量爬虫。

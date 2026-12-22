@@ -1,9 +1,9 @@
 /**
  * 制作公司 / 导演 / 声优榜:按需拉每部条目的 infobox(动画制作、导演)与角色表(主角/配角的声优),
- * 官方 API,每部两次请求,结果裁剪后缓存 30 天(再算零请求)。
+ * 官方 API,每部两次请求,结果裁剪后缓存 30 天(再算零请求)。讨论会页也用它。
  */
 
-import { readCache, writeCache } from './api'
+import { bgmFetch, readCache, writeCache } from './api'
 import { p1, v0, withP1Fallback } from './p1'
 import type { LibItem } from './bgm'
 
@@ -26,59 +26,69 @@ function pickInfo(infobox: any[], key: string): string[] {
     .filter(Boolean)
 }
 
-export async function fetchStaff(id: number): Promise<StaffInfo> {
+type Chara = { main: boolean; actors: { id?: number; name: string }[] }
+
+/** 制作信息:条目的 infobox */
+const fetchInfobox = (id: number) =>
+  withP1Fallback(
+    async () => {
+      const r = await v0(null, `/v0/subjects/${id}`)
+      return r.ok ? ((await r.json()).infobox ?? []) : []
+    },
+    async () => {
+      const r = await p1(null, `/subjects/${id}`)
+      // p1 的 infobox 是 { key, values: [{ v }] },pickInfo 认 value 数组里的 v
+      return r.ok ? ((await r.json()).infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) : []
+    },
+  )
+
+/**
+ * 角色与声优。v0 的这个接口会单独卡死(2026-12 某些条目要等 60 秒才报 504),
+ * 所以不经 v0() —— 它失败不代表整个 v0 不可用;两条路都拿不到就返回 null。
+ */
+async function fetchCharas(id: number): Promise<Chara[] | null> {
+  try {
+    const r = await bgmFetch(`/v0/subjects/${id}/characters`)
+    if (r.status < 500) {
+      const raw = r.ok ? await r.json() : []
+      return (Array.isArray(raw) ? raw : []).map((c: any) => ({
+        main: c.relation === '主角' || c.relation === '配角',
+        actors: (c.actors ?? []).map((a: any) => ({ id: a?.id, name: a?.name })),
+      }))
+    }
+  } catch {}
+  try {
+    const r = await p1(null, `/subjects/${id}/characters?limit=100`)
+    if (!r.ok) return null
+    return ((await r.json()).data ?? []).map((c: any) => ({
+      main: c.type === 1 || c.type === 2, // 1 主角 2 配角 3 客串
+      actors: (c.casts ?? []).map((k: any) => ({ id: k?.person?.id, name: k?.person?.name })),
+    }))
+  } catch {
+    return null
+  }
+}
+
+/** onStaff:制作信息先到就先给(声优常慢好几秒),此时 actors 为空 */
+export async function fetchStaff(id: number, onStaff?: (info: StaffInfo) => void): Promise<StaffInfo> {
   const key = `staff2:${id}` // staff2:加了系列构成/人物设定,旧缓存作废
   const hit = readCache<StaffInfo>(key, 30 * 86400_000)
   if (hit) return hit
-  // 两代接口统一成 { infobox, chars: [{ main, actors }] } 再抽取;v0 不可用时走 p1
-  const { infobox, chars } = await withP1Fallback(
-    async () => {
-      const [subj, raw] = await Promise.all([
-        v0(null, `/v0/subjects/${id}`).then((r) => (r.ok ? r.json() : null)),
-        v0(null, `/v0/subjects/${id}/characters`).then((r) => (r.ok ? r.json() : [])),
-      ])
-      return {
-        infobox: subj?.infobox ?? [],
-        chars: (Array.isArray(raw) ? raw : []).map((c: any) => ({
-          main: c.relation === '主角' || c.relation === '配角',
-          actors: (c.actors ?? []).map((a: any) => ({ id: a?.id, name: a?.name })),
-        })),
-      }
-    },
-    async () => {
-      const [subj, raw] = await Promise.all([
-        p1(null, `/subjects/${id}`).then((r) => (r.ok ? r.json() : null)),
-        p1(null, `/subjects/${id}/characters?limit=100`).then((r) => (r.ok ? r.json() : null)),
-      ])
-      return {
-        // p1 的 infobox 是 { key, values: [{ v }] },pickInfo 认 value 数组里的 v
-        infobox: (subj?.infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })),
-        chars: (raw?.data ?? []).map((c: any) => ({
-          main: c.type === 1 || c.type === 2, // 1 主角 2 配角 3 客串
-          actors: (c.casts ?? []).map((k: any) => ({ id: k?.person?.id, name: k?.person?.name })),
-        })),
-      }
-    },
-  )
-  const actors: StaffInfo['actors'] = []
-  const seen = new Set<number>()
-  for (const c of chars) {
-    if (!c.main) continue
-    for (const a of c.actors) {
-      if (a?.id && !seen.has(a.id)) {
-        seen.add(a.id)
-        actors.push({ id: a.id, name: a.name })
-      }
-    }
-  }
-  const info: StaffInfo = {
+  const later = fetchCharas(id)
+  const infobox = await fetchInfobox(id)
+  const base: StaffInfo = {
     studio: pickInfo(infobox, '动画制作'),
     director: pickInfo(infobox, '导演'),
     series: pickInfo(infobox, '系列构成'),
     chara: [...pickInfo(infobox, '人物设定'), ...pickInfo(infobox, '角色设计')],
-    actors: actors.slice(0, 24),
+    actors: [],
   }
-  writeCache(key, info)
+  onStaff?.(base)
+  const charas = await later
+  const actors = new Map<number, string>()
+  for (const c of charas ?? []) if (c.main) for (const a of c.actors) if (a?.id && !actors.has(a.id)) actors.set(a.id, a.name)
+  const info: StaffInfo = { ...base, actors: [...actors].slice(0, 24).map(([aid, name]) => ({ id: aid, name })) }
+  if (charas) writeCache(key, info) // 声优没拿到就不落 30 天缓存,下次再试
   return info
 }
 

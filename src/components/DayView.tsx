@@ -2,7 +2,7 @@ import { Fragment, useMemo } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
 import { DAY_MS, displayTz, lateNightRef, pad, partsInZone, relTime, startOfDayInstant } from '../lib/time'
 import { epTime, hasEnded, occurrencesBetween } from '../lib/schedule'
-import { fmtMDW, t, wdFull } from '../lib/i18n'
+import { fmtMDW, t } from '../lib/i18n'
 import ShowCard from './ShowCard'
 
 interface Props {
@@ -44,7 +44,7 @@ export default function DayView({
   const isToday = dayOffset === 0
   const relLabel = REL_DAY[dayOffset]
 
-  const { rows, cells, unknown, dateLabel, md, wd, nowEff, nowInDay } = useMemo(() => {
+  const { rows, cells, unknown, dateLabel, nowEff, nowInDay } = useMemo(() => {
     // "今天"按深夜表记的参照时刻归属:凌晨 cutoff 前仍算前一天
     const dayBase = startOfDayInstant(lateNightRef(now, settings), tz) + dayOffset * DAY_MS
     // 深夜表记下,一"天"是 cutoff 点 ~ 次日 cutoff 前(凌晨归前一天)
@@ -83,8 +83,6 @@ export default function DayView({
       cells,
       unknown,
       dateLabel: fmtMDW(p.mo, p.d, p.wd),
-      md: `${p.mo}/${p.d}`,
-      wd: p.wd,
       nowEff,
       nowInDay: now >= lo && now <= hi,
     }
@@ -130,12 +128,6 @@ export default function DayView({
       </div>
 
       <div className="week-grid day-grid">
-        <div className="wg-corner" />
-        <div className={`wg-dayhead${nowInDay ? ' today' : ''}`}>
-          <div className="d1">{relLabel ? t(relLabel) : wdFull(wd)}</div>
-          <div className="d2">{md}</div>
-        </div>
-
         {rows.length === 0 && unknown.length === 0 && (
           <>
             <div className="wg-time">—</div>
@@ -163,7 +155,8 @@ export default function DayView({
                     friendsMap={friendsMap}
                     wide
                     occText={occText(c)}
-                    airedMark={c.aired}
+                    occ={c}
+                    aired={c.aired}
                     onOpen={onOpen}
                   />
                 ))}

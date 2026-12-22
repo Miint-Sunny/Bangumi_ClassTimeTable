@@ -1,17 +1,10 @@
-/**
- * 排期引擎回归测试:npm test
- *
- * 用 Vite 自己的模块加载器直接跑 src 里的 TS,不引测试框架。
- */
-import { after, test } from 'node:test'
+/** 排期引擎:第 N 集什么时候播 */
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createServer } from 'vite'
+import { at, load } from './helper.mjs'
 
-const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' })
-after(() => vite.close())
-const { airedCount, epTime, hasEnded, nextEpisode, occurrencesBetween } = await vite.ssrLoadModule('/src/lib/schedule.ts')
+const { airedCount, epTime, hasEnded, nextEpisode, occurrencesBetween, totalEps } = await load('/src/lib/schedule.ts')
 
-const at = (iso) => Date.parse(iso)
 const show = (patch) => ({ id: 1, nameCn: '', nameJp: '', sites: [], fromCalendar: true, periodDays: 7, ...patch })
 
 // 2026-10-24 我的幸福婚姻 特别篇:bangumi-data 标 P0D(只播一次),放送表又不给集数。
@@ -42,6 +35,15 @@ test('一次性放送带 broadcast 锚点:以锚点为准,不产生 NaN', () => 
   const s = oneOff({ broadcastAt: at('2026-10-25T16:00:00Z'), end: at('2026-10-25T16:00:00Z') })
   assert.equal(epTime(s, 1), s.broadcastAt)
   assert.deepEqual(occurrencesBetween(s, ...OCT), [{ ep: 1, epEnd: 1, t: s.broadcastAt }])
+})
+
+test('条目话数过时(已排出更后面的集):当作不知道总数', () => {
+  const begin = at('2026-10-05T14:30:00Z')
+  const s = show({ begin, epsTotal: 12, airFix: { epDates: { 13: '2026-12-26T12:00:00Z', 14: '2027-01-02T12:00:00Z' } } })
+  assert.equal(totalEps(s), undefined)
+  assert.equal(hasEnded(s, at('2026-12-23T00:00:00Z')), false)
+  assert.deepEqual(occurrencesBetween(s, at('2026-12-25T00:00:00Z'), at('2026-12-27T00:00:00Z')).map((o) => o.ep), [13])
+  assert.equal(totalEps({ ...s, airFix: { epDates: { 12: '2026-12-19T12:00:00Z' } } }), 12)
 })
 
 test('周更番不受影响', () => {

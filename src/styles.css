@@ -18,20 +18,20 @@
   --border: #ececec;
   --border-soft: #f3f3f3;
   --text: #333;
-  --text-soft: #999;
-  --text-subtle: #bbb;
+  --text-soft: #686868;
+  --text-subtle: #747474;
   --axis-bg: #fafafa;
   --chip-bg: #fafafa;
   --today-bg: #fff7f8;
   --band-night: #f7f5fa;
   --pink: #f09199;
-  --pink-strong: #e26470;
+  --pink-strong: #c8455a;
   --pink-soft: #fbe5e8;
-  --blue: #0084b4;
+  --blue: #007ba8;
   --link: #0084b4;
   --link-hover: #02a3fb;
-  --gold: #b8860b;
-  --green: #3a8a5e;
+  --gold: #8f6a08;
+  --green: #32784f;
   --red: #c7254e;
   --red-bg: #fde9ef;
   --shadow-hover: 0 2px 8px rgba(240, 145, 153, 0.35);
@@ -47,7 +47,7 @@
   --border-soft: #26282f;
   --text: #e6e6eb;
   --text-soft: #a2a3ad;
-  --text-subtle: #71737e;
+  --text-subtle: #838591;
   --axis-bg: #101117;
   --chip-bg: #1f2127;
   --today-bg: #291d24;
@@ -74,8 +74,8 @@
   --border: #555; /* section_line */
   --border-soft: #444; /* 表格虚线/分隔 */
   --text: #dcdcdc; /* 正文 */
-  --text-soft: #999;
-  --text-subtle: #7a7a7a;
+  --text-soft: #b6b6b6; /* bgm 原值 #999 在 10px 小字上只有 3.8:1,提亮到 4.5 以上 */
+  --text-subtle: #a8a8a8;
   --axis-bg: #323232;
   --chip-bg: #353535;
   --today-bg: #473a3d;
@@ -83,12 +83,12 @@
   --pink: #f09199; /* primary-color */
   --pink-strong: #f4a8ae;
   --pink-soft: #4d3a3d;
-  --blue: #2ea6ff; /* 链接悬停蓝 */
+  --blue: #4db2ff; /* 链接悬停蓝,提亮一档保证小字可读 */
   --link: #eee; /* bgm 深色:链接近白 */
   --link-hover: #02a3fb; /* 悬停才变蓝 */
   --gold: #d4a94a;
-  --green: #4caf50; /* btnGreen */
-  --red: #ff7b94;
+  --green: #6cc070; /* btnGreen 提亮 */
+  --red: #ff8ba1;
   --red-bg: #462b31;
   --shadow-hover: 0 2px 8px rgba(240, 145, 153, 0.35);
   --overlay: rgba(0, 0, 0, 0.7);
@@ -141,12 +141,12 @@ button { font: inherit; cursor: pointer; }
 
 /* 顶栏与工具条固定,内容区自己滚动 —— 表头跟着浏览走 */
 .container {
-  max-width: 1440px; margin: 0 auto; padding: 12px 18px 0;
+  max-width: 1680px; margin: 0 auto; padding: 12px 18px 0;
   height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
   animation: fade-in 0.3s ease; /* 仅首次加载淡入;容器不会因切视图重挂载 */
 }
 .content-row { flex: 1 1 auto; min-height: 0; display: flex; gap: 14px; }
-.view-area { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding-bottom: 40px; }
+.view-area { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding-bottom: 40px; container: view / inline-size; }
 /* 视图/翻页/换季切换:View Transitions API 交叉淡化(见 lib/anim.ts)——
    旧画面淡出与新画面淡入同帧进行,没有"先替换再补淡入"的暗坑,不会闪。 */
 ::view-transition-old(root),
@@ -284,6 +284,23 @@ button { font: inherit; cursor: pointer; }
 .dash-row .user { color: var(--green); flex-shrink: 0; max-width: 88px; overflow: hidden; text-overflow: ellipsis; }
 .dash-row .ago { color: var(--text-subtle); flex-shrink: 0; font-size: 11px; }
 
+/* 今天更新 */
+.today-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0; text-align: left;
+  background: none; border: none; border-bottom: 1px solid var(--border-soft); color: var(--text);
+}
+.today-row:last-child { border-bottom: none; }
+.today-row:hover .nm { color: var(--pink-strong); }
+.today-row .when { font-family: ui-monospace, monospace; font-size: 11px; color: var(--pink-strong); flex-shrink: 0; }
+.today-row .cover { width: 26px; height: 36px; border-radius: 4px; flex-shrink: 0; }
+.today-row .cover > .ph { font-size: 0; }
+.today-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-row .ep, .today-row .mark { flex-shrink: 0; font-size: 11px; color: var(--text-soft); }
+.today-row .mark.final { color: var(--pink-strong); }
+.today-row .mark.first { color: var(--green); }
+.today-row.past { opacity: .6; }
+.today-row.past .when { color: var(--text-soft); }
+
 /* 撞档助手 & 共同追番 */
 .conflict-group { margin-bottom: 8px; padding-left: 8px; border-left: 2px solid var(--red); }
 .conflict-group .cg-when { color: var(--red); font-family: ui-monospace, monospace; font-size: 11px; }
@@ -318,7 +335,7 @@ button { font: inherit; cursor: pointer; }
 /* ── 顶栏 ─────────────────────────────────────── */
 
 .site-header {
-  display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   border-bottom: 1px solid var(--border);
   padding-bottom: 10px; margin-bottom: 12px;
 }
@@ -332,11 +349,23 @@ button { font: inherit; cursor: pointer; }
 }
 .season-sel:hover, .season-sel:focus { border-color: var(--pink); }
 .theme-sel { margin-left: 0; font-size: 12px; }
+/* 站内页面导航:桌面是页头里的文字标签,手机固定到屏幕底部(见文件末尾的手机段) */
+.page-nav { display: inline-flex; gap: 2px; margin-left: 6px; align-self: center; }
+.page-nav button {
+  background: none; border: none; border-radius: 5px; padding: 4px 11px; color: var(--text-soft); font-size: 13px;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.page-nav button:hover { color: var(--pink-strong); }
+.page-nav button.on { background: var(--pink-soft); color: var(--pink-strong); }
+.page-nav svg { display: none; }
 .site-header .stats { color: var(--text-soft); }
 .site-header .stats b { color: var(--pink-strong); font-weight: normal; }
 .site-header .domains { display: inline-flex; gap: 10px; }
 .site-header .domains .gh { border-left: 1px solid var(--border); padding-left: 10px; }
 .site-header .spacer { flex: 1; }
+/* 页头放不下就先收这几样,设置里都有 */
+@media (max-width: 1360px) { .site-header .domains { display: none; } }
+@media (max-width: 1120px) { .site-header .dd.theme-sel, .site-header .dd.lang-sel { display: none; } }
 .behind-total {
   color: var(--red); background: var(--red-bg);
   padding: 1px 9px; border-radius: 50px;
@@ -396,10 +425,10 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 
 .week-grid {
   display: grid;
-  grid-template-columns: 52px repeat(7, minmax(120px, 1fr));
-  min-width: 940px;
+  grid-template-columns: 52px var(--cols, repeat(7, minmax(0, 1fr))); /* 今天那列宽一点,由 WeekView 给 */
   border-left: 1px solid var(--border);
 }
+.wg-row { display: contents; }
 .wg-corner, .wg-dayhead, .wg-time, .wg-cell, .wg-now-time, .wg-now {
   background: var(--card);
   border-right: 1px solid var(--border);
@@ -425,6 +454,16 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
   display: flex; align-items: flex-start; justify-content: center;
   padding-top: 8px; font-family: ui-monospace, monospace; font-size: 11px;
 }
+/* 一行可能有好几部高:时刻跟着滚动停在表头下面,翻到哪都知道是几点 */
+.wg-hh {
+  position: sticky; top: var(--hh-top, 38px); align-self: flex-start;
+  display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; padding-bottom: 8px;
+}
+.wg-fold {
+  background: none; border: 1px solid var(--border); border-radius: 50px; color: var(--text-soft);
+  font: 10px/1.6 tahoma, 'PingFang SC', sans-serif; padding: 0 6px;
+}
+.wg-fold:hover { border-color: var(--pink); color: var(--pink-strong); }
 .wg-time.night { background: var(--band-night); color: var(--gold); }
 .wg-cell.night { background: var(--band-night); }
 .wg-cell { padding: 4px; min-height: 46px; display: flex; flex-direction: column; gap: 4px; }
@@ -443,8 +482,43 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
   border-right-color: var(--pink);
 }
 .wg-now { border-top: 2px solid var(--pink); min-height: 4px; padding: 0; }
+/* 周课表的"现在":只画在今天那一列,插在已播和未播之间 */
+.now-mark {
+  display: flex; align-items: center; gap: 5px;
+  color: var(--pink-strong); font: 10px/1.3 ui-monospace, monospace;
+}
+.now-mark::after { content: ''; flex: 1; height: 2px; border-radius: 1px; background: var(--pink); }
+.clash { display: flex; flex-direction: column; gap: 3px; }
+.conflict .short { display: none; }
+
+/* 封面墙:白天档、时刻未定这类一天十几部的行 */
+.mini-wall { display: flex; flex-wrap: wrap; gap: 4px; }
+.mini-card {
+  width: 36px; height: 50px; padding: 0; border: none; border-radius: 5px; background: none; overflow: hidden;
+  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) ease;
+}
+.mini-card:hover { transform: translateY(-1px); box-shadow: var(--shadow-hover); }
+.mini-card .cover { width: 100%; height: 100%; }
+.mini-card.aired { opacity: .6; }
+.mini-card.st-done { box-shadow: inset 0 -3px 0 var(--green); }
 
 /* ── 番剧卡片 ─────────────────────────────────── */
+
+/* 封面盒:图 / 没图时的片名 / 底边角标,尺寸由各处的容器定 */
+.cover:not(img) {
+  position: relative; display: block; overflow: hidden;
+  background: linear-gradient(135deg, var(--pink-soft), var(--chip-bg));
+}
+.cover:not(img) > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cover > .ph {
+  display: block; padding: 4px 3px; text-align: center; word-break: break-all;
+  font-size: 9px; line-height: 1.25; color: var(--text-soft);
+}
+.cover > .ribbon {
+  position: absolute; left: 0; right: 0; bottom: 0; text-align: center; white-space: nowrap;
+  font-size: 9px; line-height: 14px; color: #fff; background: rgba(46, 125, 80, .92);
+}
+.cover > .ribbon.final { background: rgba(214, 78, 96, .94); }
 
 .show-card {
   display: flex; gap: 6px; text-align: left; width: 100%;
@@ -455,11 +529,16 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 .show-card:hover { box-shadow: var(--shadow-hover); transform: translateY(-1px); }
 .show-card:active { transform: scale(0.985); transition-duration: 0.06s; }
 .show-card .cover {
-  width: 38px; height: 53px; object-fit: cover; border-radius: 5px; flex-shrink: 0;
-  background: linear-gradient(135deg, var(--pink-soft), var(--chip-bg));
+  width: 42px; height: 59px; border-radius: 5px; flex-shrink: 0;
 }
-.show-card .cover.ph { display: flex; align-items: center; justify-content: center; color: var(--pink); font-size: 14px; }
 .show-card .body { min-width: 0; flex: 1; }
+/* 时刻在标题上面:一行并了一小时,先看几点再看是谁 */
+.show-card .whenline {
+  display: flex; align-items: baseline; gap: 5px; margin-bottom: 1px;
+  font-size: 10px; line-height: 1.35; color: var(--text-soft); white-space: nowrap; overflow: hidden;
+}
+.show-card .when { font-family: ui-monospace, monospace; color: var(--text); }
+.wg-cell.today .show-card:not(.aired) .when { color: var(--pink-strong); }
 .show-card .title {
   font-size: 11px; line-height: 1.35; max-height: 2.7em; overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -471,12 +550,8 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 .show-card .meta .ep-badge { color: var(--blue); }
 .show-card .meta .behind { color: var(--red); background: var(--red-bg); border-radius: 50px; padding: 0 6px; }
 .show-card .meta .friends { color: var(--green); }
-.show-card .meta .streamtag { color: var(--pink-strong); }
-.show-card .meta .cont {
-  color: var(--gold); border: 1px solid var(--gold);
-  border-radius: 5px; padding: 0 4px; line-height: 1.3;
-}
-.show-card .meta .cont.long { color: var(--blue); border-color: var(--blue); }
+.show-card .meta .cont { color: var(--gold); }
+.show-card .meta .cont.long { color: var(--blue); }
 
 /* 跨季垫色:与徽标同色系 —— 上季续播金色轻垫(续),长期放送冷色轻垫(长期),
    一眼区分"不是本季新开的";8% 混色保持克制,不与状态左边线打架 */
@@ -489,9 +564,12 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 .show-card.st-dropped { border-left-color: var(--text-subtle); }
 .show-card.st-none { border-left-color: var(--border); }
 
-.show-card.aired { opacity: .55; }
+/* 播过的压暗;在追却还没看的不压 —— 对看客来说"播了"才是能看 */
+.show-card.aired { opacity: .6; }
+.show-card.aired.owed { opacity: 1; }
 .show-card.aired .title::before { content: '✓ '; color: var(--green); }
-.show-card.offweek { opacity: .45; }
+.show-card.aired.owed .title::before { content: none; }
+.show-card.offweek { opacity: .7; }
 
 /* 日视图加宽卡片 */
 .show-card.wide { padding: 7px; gap: 9px; border-radius: 10px; }
@@ -507,7 +585,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 /* 日视图:与周视图同构的单日时间轴 */
 .day-axis .day-grid {
   grid-template-columns: 52px minmax(260px, 1fr);
-  min-width: 0; max-width: 780px;
+  min-width: 0; max-width: 780px; border-top: 1px solid var(--border);
 }
 .day-axis .day-empty { color: var(--text-soft); padding: 10px; }
 
@@ -523,6 +601,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
   height: var(--nav-h); box-sizing: border-box;
 }
 /* 表头往上多藏 1px 压在翻页条底下(翻页条 z-index 更高、背景不透明),吃掉亚像素误差 */
+.month-nav ~ .week-grid { --hh-top: calc(var(--nav-h) + 58px); } /* 有翻页条时行标题也要让位 */
 .month-nav ~ .week-grid .wg-corner,
 .month-nav ~ .week-grid .wg-dayhead { top: calc(var(--nav-h) - 1px); }
 .month-nav ~ .month-grid .mg-head { top: calc(var(--nav-h) - 1px); }
@@ -536,7 +615,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 /* "回到今天/本周/本月" 始终占位,出现与否不改变布局 */
 .month-nav .reset-slot { width: 100px; flex-shrink: 0; display: flex; }
 .month-grid {
-  display: grid; grid-template-columns: repeat(7, 1fr);
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); /* 裸 1fr 会被长片名撑开,一屏只剩三天 */
   border-left: 1px solid var(--border);
 }
 .mg-head, .mg-cell {
@@ -549,12 +628,22 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
   background: var(--axis-bg); border-top: 1px solid var(--border);
   text-align: center; padding: 5px 0; color: var(--text-soft);
 }
-.mg-cell { min-height: 92px; padding: 3px 4px; }
+.mg-cell { min-height: 92px; padding: 3px 5px 6px; display: flex; flex-direction: column; gap: 3px; }
 .mg-cell.out { opacity: .35; }
 .mg-cell.today { background: var(--today-bg); }
-.mg-cell .date { color: var(--text-soft); font-size: 11px; margin-bottom: 2px; }
-.mg-cell.today .date { color: var(--pink-strong); font-weight: bold; }
-.mg-entries { display: flex; flex-direction: column; gap: 2px; max-height: 128px; overflow-y: auto; }
+.mg-cell .date { display: flex; align-items: baseline; gap: 5px; color: var(--text-soft); font-size: 11px; }
+.mg-cell.today .date { color: var(--pink-strong); }
+.mg-day { background: none; border: none; padding: 1px 4px; margin-left: -4px; border-radius: 4px; color: var(--text); font-size: 13px; }
+.mg-cell.today .mg-day { color: var(--pink-strong); font-weight: bold; }
+button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
+.mg-n { margin-left: auto; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
+.month-grid .mini-wall { gap: 3px; }
+.month-grid .mini-card, .mini-more { width: 29px; height: 41px; border-radius: 4px; }
+.mini-more {
+  background: var(--chip-bg); border: 1px solid var(--border); color: var(--text-soft);
+  font-size: 11px; padding: 0; font-variant-numeric: tabular-nums;
+}
+.mini-more:hover { border-color: var(--pink); color: var(--pink-strong); }
 .mg-entry {
   display: flex; gap: 4px; align-items: baseline; width: 100%;
   border: none; background: none; color: var(--text); text-align: left;
@@ -598,7 +687,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 }
 .modal .close:hover { color: var(--pink-strong); }
 
-.dm-head { display: flex; gap: 14px; }
+.dm-head { display: flex; gap: 14px; padding-right: 20px; } /* 右上角让给关闭按钮 */
 .dm-head .cover { width: 96px; height: 134px; object-fit: cover; border-radius: 8px; flex-shrink: 0; }
 .dm-head h2 { margin: 0 0 2px; font-size: 16px; font-weight: normal; color: var(--pink-strong); }
 .dm-head .jp { color: var(--text-soft); font-size: 12px; }
@@ -675,7 +764,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 .rate-row .stars { display: inline-flex; }
 .rate-row .star {
   background: none; border: none; padding: 0 1px; font-size: 17px; line-height: 1;
-  color: var(--border-soft); transition: color 0.08s ease, transform 0.08s var(--ease-out);
+  color: color-mix(in srgb, var(--text-subtle) 45%, transparent); transition: color 0.08s ease, transform 0.08s var(--ease-out);
 }
 .rate-row .star.lit { color: var(--gold); }
 .rate-row .star:hover { transform: scale(1.25); }
@@ -781,16 +870,102 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 .friend-add { align-items: center; flex-wrap: wrap; }
 .friend-add .or { color: var(--text-subtle); font-size: 11px; }
 
+/* 周课表按可用宽度变形(手机、小窗口、侧栏拖宽都算):
+   940 以下 收窄卡片、只标时刻;640 以下 七天一屏放下,只留封面,点开看详情 */
+@container view (max-width: 940px) {
+  .week-grid:not(.day-grid) .show-card { gap: 5px; padding: 3px; }
+  .week-grid:not(.day-grid) .show-card .cover { width: 34px; height: 48px; }
+  .week-grid:not(.day-grid) .show-card .whenline > :not(.when) { display: none; }
+}
+@container view (max-width: 640px) {
+  .week-grid:not(.day-grid) { grid-template-columns: 30px repeat(7, minmax(0, 1fr)); }
+  .week-grid:not(.day-grid) .wg-cell { padding: 2px; gap: 3px; }
+  .week-grid:not(.day-grid) .wg-dayhead { padding: 5px 0 3px; }
+  .week-grid:not(.day-grid) .wg-dayhead .d1 { font-size: 12px; }
+  .week-grid:not(.day-grid) .wg-dayhead .d2 { font-size: 10px; }
+  .week-grid:not(.day-grid) .today-mark { display: none; }
+  .week-grid:not(.day-grid) .wg-time { padding-top: 5px; font-size: 9px; }
+  .month-nav ~ .week-grid:not(.day-grid) { --hh-top: calc(var(--nav-h) + 44px); }
+  .week-grid:not(.day-grid) .wg-fold { padding: 7px 3px; font-size: 9px; border: none; color: var(--pink-strong); }
+  .week-grid:not(.day-grid) .show-card { padding: 0; border-width: 0; border-radius: 5px; overflow: hidden; background: none; }
+  .week-grid:not(.day-grid) .show-card .cover { width: 100%; height: auto; aspect-ratio: 5 / 7; border-radius: 5px; }
+  .week-grid:not(.day-grid) .show-card .body { display: none; }
+  .week-grid:not(.day-grid) .show-card.st-watching .cover, .week-grid:not(.day-grid) .show-card.st-wish .cover {
+    box-shadow: 0 0 0 2px var(--pink-strong); margin: 2px; width: calc(100% - 4px);
+  }
+  .conflict .full { display: none; }
+  .conflict .short { display: inline; }
+  .week-grid:not(.day-grid) .mini-wall { gap: 2px; }
+  .week-grid:not(.day-grid) .mini-card { width: calc(50% - 1px); height: auto; aspect-ratio: 5 / 7; border-radius: 3px; }
+  .week-grid:not(.day-grid) .mini-card .ribbon { display: none; }
+  .now-mark { justify-content: center; border-bottom: 2px solid var(--pink); font-size: 9px; }
+  .now-mark::after { content: none; }
+}
+
 /* ── 移动端 ───────────────────────────────────── */
 
 @media (max-width: 720px) {
-  .container { padding: 10px 10px 40px; }
-  .site-header h1 { font-size: 18px; }
-  .search { width: 120px; }
+  :root { --tab-h: calc(50px + env(safe-area-inset-bottom)); }
+  .container { padding: 8px 10px var(--tab-h); }
+
+  /* 页头一行:名字 + 季度 + 关于 */
+  .site-header { flex-wrap: nowrap; gap: 8px; padding-bottom: 7px; margin-bottom: 8px; }
+  .site-header h1 { font-size: 17px; white-space: nowrap; }
+  .site-header .stats { display: none; }
+
+  /* 底部标签栏 */
+  .page-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0; gap: 0;
+    height: var(--tab-h); padding-bottom: env(safe-area-inset-bottom);
+    background: var(--card); border-top: 1px solid var(--border);
+  }
+  .page-nav button {
+    flex: 1; border-radius: 0; padding: 5px 0 3px; font-size: 11px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  }
+  .page-nav button.on { background: none; }
+  .page-nav svg {
+    display: block; width: 22px; height: 22px; fill: none; stroke: currentColor;
+    stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* 工具条一行 */
+  .toolbar { gap: 6px; margin-bottom: 8px; }
+  .toolbar .chip, .toolbar .seg button { min-height: 34px; padding: 4px 11px; }
+  .site-header .iconbtn, .site-header .season-sel, .month-nav .iconbtn { min-height: 32px; }
+  .search { order: 9; width: 100%; font-size: 16px; padding: 6px 10px; } /* 小于 16px 时 iOS 会在聚焦时放大整页 */
+  .filter-pop { position: fixed; left: 10px; right: 10px; top: auto; bottom: calc(var(--tab-h) + 8px); width: auto; max-height: 70dvh; overflow-y: auto; }
+  .filter-pop .chip, .filter-pop .seg button { min-height: 32px; }
+
+  .month-nav { gap: 6px; }
+  .month-nav .m-title { font-size: 15px; width: auto; flex: 1; }
+  .month-nav .reset-slot { width: auto; }
+
+  .st-back { display: none; } /* 底栏就能回课表 */
+
+  /* 月历 */
+  .mg-cell { min-height: 64px; padding: 2px 2px 4px; }
+  .mg-day { font-size: 11px; padding: 2px 4px; }
+  .mg-n { font-size: 9px; }
+  .month-grid .mini-wall { gap: 2px; }
+  .month-grid .mini-card, .mini-more { width: calc(50% - 1px); height: auto; aspect-ratio: 5 / 7; border-radius: 3px; font-size: 10px; }
+  .month-grid .mini-card .ribbon { display: none; }
+
+  /* 弹窗从底部升起,拇指够得着 */
+  .overlay { padding: 0; align-items: flex-end; }
+  .modal, .modal.about {
+    max-width: none; border-radius: 16px 16px 0 0; border-width: 1px 0 0; max-height: 88dvh; overflow-y: auto;
+    padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); overscroll-behavior: contain;
+  }
+  .overlay .modal { animation-name: sheet-in; }
+  .modal .close { padding: 10px; top: 4px; right: 4px; font-size: 20px; }
+  .modal input:not([type='checkbox']), .modal textarea { font-size: 16px; }
+  .status-row button { padding: 8px 0; flex: 1; }
+  .ep-stepper .step { width: 36px; height: 36px; }
+  .links-row a { padding: 6px 11px; }
   .set-sub { margin-left: 0; }
-  .mg-cell { min-height: 64px; }
-  .mg-entry .nm { max-width: 100%; }
 }
+@keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
 
 /* ── 毛玻璃(跟进 bgm.tv 新视觉) ───────────────
    只用在渲染一次就静止的悬浮层(弹窗遮罩 + 弹窗本体)。
@@ -1167,7 +1342,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 .dc-pill.wish { border-color: var(--st-wish); color: var(--st-wish); }
 .pv-foot { font-size: 11px; color: var(--text-subtle); margin-top: 18px; line-height: 1.6; }
 @media (max-width: 760px) {
-  .dc-frame { grid-template-columns: 1fr; }
+  .dc-frame { grid-template-columns: minmax(0, 1fr); }
   .dc-agenda { position: static; max-height: 220px; }
   .dc-cover { width: 96px; height: 134px; }
   .dc-title { font-size: 17px; }

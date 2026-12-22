@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lateNightCutoff: 2, // 默认凌晨 2:00 前归前日(表记到 25:59)
   weekStart: 1,
   friends: [],
+  fullRows: false,
   panelOpen: true,
   panelWidth: 380,
   panelWidthDay: 640,

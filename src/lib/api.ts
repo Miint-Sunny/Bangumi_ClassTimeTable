@@ -15,8 +15,12 @@ const CACHE_PREFIX = 'btt:cache:'
 let proxyMissing = false // 镜像站:代理路径落到静态 404/SPA 页,本次会话不再试
 let preferProxy = false // 代理成功过一次后本次会话直接走代理,免得每次先撞一下直连
 
+/** 读请求的时限:上游卡住时尽快换下一条路。写请求不设,免得已经写进去了又当失败重发。 */
+export const timed = (init: RequestInit | undefined, ms: number): RequestInit | undefined =>
+  (init?.method ?? 'GET') === 'GET' ? { ...init, signal: AbortSignal.timeout?.(ms) } : init
+
 /**
- * 请求 api.bgm.tv:直连优先,浏览器层失败(fetch 抛 TypeError,通常是 CORS 或断网)才转同源代理。
+ * 请求 api.bgm.tv:直连优先,浏览器层失败(CORS、断网、超时)才转同源代理。
  * 2026-09 bgm 的 /v0 曾对一切跨站 Origin 请求回 502,浏览器直连全挂而 Worker 侧请求不带 Origin 不受影响;
  * 代理只透传 Authorization,不落日志(见 worker/worker.js bgmProxy)。
  */
@@ -27,7 +31,7 @@ export async function bgmFetch(path: string, init?: RequestInit): Promise<Respon
     preferProxy = false
   }
   try {
-    return await fetch(API + path, init)
+    return await fetch(API + path, timed(init, 8000))
   } catch (e) {
     if (proxyMissing) throw e
     const r = await viaProxy(path, init)
@@ -39,7 +43,7 @@ export async function bgmFetch(path: string, init?: RequestInit): Promise<Respon
 
 async function viaProxy(path: string, init?: RequestInit): Promise<Response | null> {
   try {
-    const resp = await fetch(PROXY + path, init)
+    const resp = await fetch(PROXY + path, timed(init, 12000))
     if (!resp.headers.get('X-Bgm-Proxy')) {
       proxyMissing = true // 不是我们的代理在回话(镜像站的静态 404 / index.html)
       return null
@@ -99,6 +103,15 @@ async function cachedJson<T>(key: string, path: string, ttlMs: number, trim: (ra
   return v
 }
 
+/** bgm 接口给的封面还是 http 地址,页面是 https,逐张都会触发混合内容警告 */
+const cover = (images: any): string | undefined => (images?.common || images?.medium)?.replace(/^http:/, 'https:')
+
+/**
+ * 总集数只认条目填写的话数:章节表条数(total_episodes)混着 SP;
+ * 超过两年量的是还在涨的长寿番(航海王 1155),拿它当总数会被判成已完结。
+ */
+const realEps = (n: unknown): number | undefined => (typeof n === 'number' && n > 0 && n <= 104 ? n : undefined)
+
 // ── calendar:每周放送表(裁剪后缓存 6 小时) ──────────────────────────
 
 export interface CalItem {
@@ -125,7 +138,7 @@ export function fetchCalendar(): Promise<CalItem[]> {
         rank: it.rank || undefined,
         total: it.rating?.total || undefined,
         doing: it.collection?.doing,
-        image: it.images?.common || it.images?.medium,
+        image: cover(it.images),
       })),
     ),
   )
@@ -157,9 +170,9 @@ const topTags = (tags: unknown): string[] | undefined =>
 
 const trimSubjectV0 = (raw: any): SubjectInfo => ({
   id: raw.id,
-  eps: raw.total_episodes || raw.eps || undefined,
+  eps: realEps(raw.eps),
   summary: raw.summary || undefined,
-  image: raw.images?.common || raw.images?.medium,
+  image: cover(raw.images),
   score: raw.rating?.score || undefined,
   rank: raw.rating?.rank || undefined,
   ratingTotal: raw.rating?.total || undefined,
@@ -170,9 +183,9 @@ const trimSubjectV0 = (raw: any): SubjectInfo => ({
 /** p1 的条目:collection 按收藏类型编号计数(1 想看 … 3 在看),其余字段名略有出入 */
 const trimSubjectP1 = (raw: any): SubjectInfo => ({
   id: raw.id,
-  eps: raw.eps || undefined,
+  eps: realEps(raw.eps),
   summary: raw.summary || undefined,
-  image: raw.images?.common || raw.images?.medium,
+  image: cover(raw.images),
   score: raw.rating?.score || undefined,
   rank: raw.rating?.rank || undefined,
   ratingTotal: raw.rating?.total || undefined,
@@ -186,16 +199,18 @@ const okJson = async (resp: Response) => {
   return resp.json()
 }
 
-/** 条目详情:v0 不可用时改走 p1(同源转发)。缓存键 subject2:多了想看人数,旧缓存作废。 */
+const subjectKey = (id: number) => `subject3:${id}`
+export const cachedSubject = (id: number) => readCache<SubjectInfo>(subjectKey(id), 7 * 86400_000)
+
+/** 条目详情:v0 不可用时改走 p1(同源转发)。缓存键带版本号:3 = 总集数改用条目话数,旧缓存作废。 */
 export async function fetchSubject(id: number): Promise<SubjectInfo> {
-  const key = `subject2:${id}`
-  const hit = readCache<SubjectInfo>(key, 7 * 86400_000)
+  const hit = cachedSubject(id)
   if (hit !== null) return hit
   const info = await withP1Fallback(
     async () => trimSubjectV0(await okJson(await v0(null, `/v0/subjects/${id}`))),
     async () => trimSubjectP1(await okJson(await p1(null, `/subjects/${id}`))),
   )
-  writeCache(key, info)
+  writeCache(subjectKey(id), info)
   return info
 }
 

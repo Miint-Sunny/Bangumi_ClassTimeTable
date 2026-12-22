@@ -26,7 +26,7 @@ from pathlib import Path
 
 
 def _iso_date(md: str | None, season: str) -> str | None:
-    """yuc 的 '10/3' → '2026-10-03';季度首月之前的月份算下一年(1 月档表里的 12 月先行属上一年,这里不处理)。"""
+    """yuc 的 '10/3' → '2026-10-03'。跨年两种:1 月档里 11、12 月的先行放送属上一年;其余季度首月之前的月份算下一年。"""
     if not md or "/" not in md or len(season) != 6:
         return None
     try:
@@ -34,7 +34,9 @@ def _iso_date(md: str | None, season: str) -> str | None:
         y, sm = int(season[:4]), int(season[4:])
     except ValueError:
         return None
-    if m < sm - 1:
+    if sm == 1 and m >= 11:
+        y -= 1
+    elif m < sm - 1:
         y += 1
     return f"{y:04d}-{m:02d}-{d:02d}"
 
