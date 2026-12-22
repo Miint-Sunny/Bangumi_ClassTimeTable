@@ -420,6 +420,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 
 .loading, .error-box { padding: 60px 0; text-align: center; color: var(--text-soft); font-size: 14px; }
 .error-box { color: var(--red); }
+.error-actions { display: flex; justify-content: center; gap: 8px; margin-top: 14px; font-size: 12px; }
 
 /* ── 周视图:课表网格(边框绘制,便于表头/时间轴吸附) ── */
 

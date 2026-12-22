@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { AirFix, BgmAccount, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from './types'
 import { cachedSubject, fetchCalendar, fetchSubject, fetchUserWatching, type CalItem, type SubjectInfo } from './lib/api'
 import {
@@ -19,6 +19,7 @@ import { beginOauthLogin, completeOauthLogin, fetchOauthConf, refreshIfNeeded, t
 import { withViewTransition } from './lib/anim'
 import { LANGS, setLang, t, type Lang } from './lib/i18n'
 import Dropdown from './components/Dropdown'
+import ErrorBoundary from './components/ErrorBoundary'
 import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
@@ -37,11 +38,24 @@ import DetailModal from './components/DetailModal'
 import SidePanel from './components/SidePanel'
 import SettingsPanel, { BGM_DOMAINS } from './components/SettingsPanel'
 
-// 课表以外的页面点到才下载
-const StatsPage = lazy(() => import('./components/StatsPage'))
-const DiscussPage = lazy(() => import('./components/DiscussPage'))
-const JoinPage = lazy(() => import('./components/JoinPage'))
-const AboutModal = lazy(() => import('./components/AboutModal'))
+/**
+ * 课表以外的页面点到才下载。发版后,还开着的旧标签页要的旧文件名已经不在了:自动刷新一次换到新版
+ * (地址栏的 #stats 还在,刷新后直接回到这一页);断网,或一分钟内刷新过仍不行,就交给 ErrorBoundary。
+ */
+function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    load().catch((e) => {
+      if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem('btt:reload')) < 60_000) throw e
+      sessionStorage.setItem('btt:reload', String(Date.now()))
+      location.reload()
+      return new Promise<never>(() => {})
+    }),
+  )
+}
+const StatsPage = lazyPage(() => import('./components/StatsPage'))
+const DiscussPage = lazyPage(() => import('./components/DiscussPage'))
+const JoinPage = lazyPage(() => import('./components/JoinPage'))
+const AboutModal = lazyPage(() => import('./components/AboutModal'))
 
 const WIDE = '(min-width: 1000px)' // 详情走右侧常驻面板而非弹窗
 const PHONE = '(max-width: 720px)' // 与 styles.css 的手机断点一致
@@ -144,8 +158,7 @@ export default function App() {
   // 顶层页面:课表 / 统计(#stats),浏览器后退可回课表
   const [page, setPage] = useState<Page>(() => pageOfHash())
   // 下季新番(收录够多才有,见 merge.ts buildUpcoming):作为季度选择里的"下季"一项走周表
-  const [upcoming, setUpcoming] = useState<Upcoming | null>(null)
-  const previewShows = upcoming?.shows ?? NO_SHOWS
+  const [nextUp, setNextUp] = useState<Upcoming | null>(null)
   const pageRef = useRef(page)
   const [friendsMap, setFriendsMap] = useState<FriendsMap>(new Map())
   const [friendErrors, setFriendErrors] = useState<Record<string, string>>({})
@@ -364,7 +377,7 @@ export default function App() {
             })
           })
         if (bd.calendar?.length) put(bd.calendar)
-        setUpcoming(buildUpcoming(bd, enh, Date.now()))
+        setNextUp(buildUpcoming(bd, enh, Date.now()))
         try {
           const cal = await fetchCalendar()
           if (alive) put(cal)
@@ -383,7 +396,7 @@ export default function App() {
 
   // ── 归档季数据包(静态文件,按需加载) ────────────────────────────
   useEffect(() => {
-    if (seasonSel === 'live' || packs[seasonSel] || seasonSel === upcoming?.season) return
+    if (seasonSel === 'live' || packs[seasonSel] || seasonSel === nextUp?.season) return
     let alive = true
     fetchSeasonPack(seasonSel)
       .then((list) => alive && setPacks((p) => ({ ...p, [seasonSel]: list })))
@@ -391,7 +404,7 @@ export default function App() {
     return () => {
       alive = false
     }
-  }, [seasonSel, packs, upcoming?.season])
+  }, [seasonSel, packs, nextUp?.season])
 
   // ── 背景补全:每日数据包里没有的(刚上放送表、数据包缺失),懒拉 bgm 条目 ──
   // 集数只替在追的问:下季番大多还没写集数,逐条去问也是白问
@@ -438,7 +451,7 @@ export default function App() {
           }
         : s
     setShows((prev) => (prev ? prev.map(patch) : prev))
-    setUpcoming((prev) => (prev?.shows.some((s) => s.id === info.id) ? { ...prev, shows: prev.shows.map(patch) } : prev))
+    setNextUp((prev) => (prev?.shows.some((s) => s.id === info.id) ? { ...prev, shows: prev.shows.map(patch) } : prev))
   }, [])
 
 
@@ -480,6 +493,12 @@ export default function App() {
 
   // ── 当季实时 / 归档数据包二选一,再叠加本机放送校正 ─────────────
   const season = currentSeason(now)
+  // 页面开着跨过季度线:下季变成当季,前瞻收起,停在那一季的切回当季
+  const upcoming = nextUp && nextUp.season > season.yyyymm ? nextUp : null
+  const previewShows = upcoming?.shows ?? NO_SHOWS
+  useEffect(() => {
+    if (seasonSel === season.yyyymm) setSeasonSel('live')
+  }, [seasonSel, season.yyyymm])
   // 下季前瞻:选中的是下季 → 数据来自 upcoming,不是归档包也不是实时 calendar
   const upcomingSel = !!upcoming && seasonSel === upcoming.season
   const archive = seasonSel !== 'live' && !upcomingSel
@@ -805,15 +824,15 @@ export default function App() {
   const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
-  const pageLoading = <div className="loading">{t('载入中…')}</div>
+  const subPage = (el: ReactNode) => (
+    <ErrorBoundary key={page} onBack={() => gotoPage('timetable')}>
+      <Suspense fallback={<div className="loading">{t('载入中…')}</div>}>{el}</Suspense>
+    </ErrorBoundary>
+  )
 
   // 参会者的手机投票页:独立一屏,不带课表的页头与工具栏
   if (page === 'join') {
-    return (
-      <Suspense fallback={pageLoading}>
-        <JoinPage code={joinCodeOfHash()} shows={previewShows} onSubjectInfo={applySubjectInfo} onClose={() => gotoPage('timetable')} />
-      </Suspense>
-    )
+    return subPage(<JoinPage code={joinCodeOfHash()} shows={previewShows} onSubjectInfo={applySubjectInfo} onClose={() => gotoPage('timetable')} />)
   }
 
   const navItems: NavKey[] = ['timetable', ...(upcoming ? (['preview', 'discuss'] as const) : []), 'stats', ...(phone ? (['settings'] as const) : [])]
@@ -1093,7 +1112,7 @@ export default function App() {
       {page === 'stats' ? (
         <div className="content-row">
           <div className="view-area">
-            <Suspense fallback={pageLoading}>
+            {subPage(
               <StatsPage
                 account={account}
                 tracking={tracking}
@@ -1105,14 +1124,14 @@ export default function App() {
                   withViewTransition(() => setSeasonSel(s))
                 }}
                 onClose={() => gotoPage('timetable')}
-              />
-            </Suspense>
+              />,
+            )}
           </div>
         </div>
       ) : page === 'discuss' && upcoming ? (
         <div className="content-row">
           <div className="view-area">
-            <Suspense fallback={pageLoading}>
+            {subPage(
               <DiscussPage
                 season={upcoming.season}
                 shows={previewShows}
@@ -1124,8 +1143,8 @@ export default function App() {
                 onSetStatus={setStatus}
                 onSubjectInfo={applySubjectInfo}
                 onClose={() => gotoPage('timetable')}
-              />
-            </Suspense>
+              />,
+            )}
           </div>
         </div>
       ) : loadError ? (
@@ -1240,9 +1259,11 @@ export default function App() {
       )}
 
       {showAbout && (
-        <Suspense>
-          <AboutModal onClose={() => setShowAbout(false)} />
-        </Suspense>
+        <ErrorBoundary onBack={() => setShowAbout(false)}>
+          <Suspense>
+            <AboutModal onClose={() => setShowAbout(false)} />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {showSettings && (

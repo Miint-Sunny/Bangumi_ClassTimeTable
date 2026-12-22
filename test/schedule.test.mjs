@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { at, load } from './helper.mjs'
 
-const { airedCount, epTime, hasEnded, nextEpisode, occurrencesBetween, totalEps } = await load('/src/lib/schedule.ts')
+const { airedCount, epCountable, epTime, hasEnded, nextEpisode, occurrencesBetween, totalEps } = await load('/src/lib/schedule.ts')
 
 const show = (patch) => ({ id: 1, nameCn: '', nameJp: '', sites: [], fromCalendar: true, periodDays: 7, ...patch })
 
@@ -44,6 +44,16 @@ test('条目话数过时(已排出更后面的集):当作不知道总数', () =>
   assert.equal(hasEnded(s, at('2026-12-23T00:00:00Z')), false)
   assert.deepEqual(occurrencesBetween(s, at('2026-12-25T00:00:00Z'), at('2026-12-27T00:00:00Z')).map((o) => o.ep), [13])
   assert.equal(totalEps({ ...s, airFix: { epDates: { 12: '2026-12-19T12:00:00Z' } } }), 12)
+})
+
+test('长寿番不知总集数:集号靠周数折算,不算数;有逐集记录的除外', () => {
+  const now = at('2026-12-22T00:00:00Z')
+  const sazae = show({ begin: at('1969-10-05T09:30:00Z') })
+  assert.equal(epCountable(sazae, now), false)
+  assert.equal(airedCount(sazae, now), undefined)
+  assert.equal(occurrencesBetween(sazae, at('2026-12-21T00:00:00Z'), at('2026-12-28T00:00:00Z')).length, 1, '仍然每周照排')
+  assert.equal(epCountable({ ...sazae, airFix: { epDates: { 2700: '2026-12-20T09:30:00Z' } } }, now), true)
+  assert.equal(epCountable(show({ begin: at('2026-10-05T14:00:00Z') }), now), true)
 })
 
 test('周更番不受影响', () => {

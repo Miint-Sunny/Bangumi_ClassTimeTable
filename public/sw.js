@@ -21,27 +21,29 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return
   const path = url.pathname.slice(new URL(self.registration.scope).pathname.length - 1) // 镜像站部署在子目录
   if (path.startsWith('/api/') || path.startsWith('/oauth/')) return
-  e.respondWith(path.startsWith('/assets/') ? assetFirst(e.request) : networkFirst(e))
+  e.respondWith(path.startsWith('/assets/') ? assetFirst(e) : networkFirst(e))
 })
 
-async function assetFirst(req) {
+async function assetFirst(e) {
   const cache = await caches.open(CACHE)
-  const hit = await cache.match(req)
+  const hit = await cache.match(e.request)
   if (hit) return hit
-  const r = await fetch(req)
-  if (r.ok) {
-    await cache.put(req, r.clone())
-    // 每次发版都会多一份旧脚本:同类文件只留最近几份
-    const old = (await cache.keys()).filter((k) => new URL(k.url).pathname.includes('/assets/'))
-    await Promise.all(old.slice(0, -12).map((k) => cache.delete(k)))
-  }
+  const r = await fetch(e.request)
+  if (r.ok) e.waitUntil(keep(cache, e.request, r.clone()).catch(() => {})) // 存不进去(空间满)也不耽误这次加载
   return r
+}
+
+/** 每次发版都会多一批旧脚本:只留最近两三版 */
+async function keep(cache, req, resp) {
+  await cache.put(req, resp)
+  const assets = (await cache.keys()).filter((k) => new URL(k.url).pathname.includes('/assets/'))
+  await Promise.all(assets.slice(0, -24).map((k) => cache.delete(k)))
 }
 
 async function networkFirst(e) {
   const cache = await caches.open(CACHE)
   const net = fetch(e.request).then((r) => {
-    if (r.ok) e.waitUntil(cache.put(e.request, r.clone()))
+    if (r.ok) e.waitUntil(cache.put(e.request, r.clone()).catch(() => {}))
     return r
   })
   e.waitUntil(net.catch(() => {}))

@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import type { FriendsMap, Show, Tracking } from '../types'
 import { airedEps, behindCount, continuity } from '../lib/progress'
-import { totalEps, type Occurrence } from '../lib/schedule'
+import { epCountable, totalEps, type Occurrence } from '../lib/schedule'
 import { displayName, subName, t } from '../lib/i18n'
 import { MIN_VOTES } from '../lib/score'
 
@@ -22,19 +23,23 @@ interface Props {
 
 type Mark = 'first' | 'final' | null
 
-/** 封面:没有图时直接写片名,比统一的占位字有用;首播 / 最终话在底边加一条角标 */
+/** 封面:没有图、或图没加载出来时直接写片名,比统一的占位字有用;首播 / 最终话在底边加一条角标 */
 export function Cover({ show, mark }: { show: Show; mark?: Mark }) {
+  const [failed, setFailed] = useState<string>() // 加载失败的那个地址:断网、bgm 图床挂了
+  const ok = show.image && show.image !== failed
   return (
     <span className="cover">
-      {show.image ? <img src={show.image} loading="lazy" alt="" /> : <span className="ph">{displayName(show)}</span>}
+      {ok ? <img src={show.image} loading="lazy" alt="" onError={() => setFailed(show.image)} /> : <span className="ph">{displayName(show)}</span>}
       {mark ? <span className={`ribbon ${mark}`}>{t(mark === 'final' ? '最终话' : '首播')}</span> : null}
     </span>
   )
 }
 
-/** "12话" / "1-3话" */
-export const epShort = (o: Occurrence) =>
-  o.epEnd > o.ep ? t('{a}-{b}话', { a: o.ep, b: o.epEnd }) : t('{n}话', { n: o.ep })
+/** "12话" / "1-3话";集号不可信的长寿番为空 */
+export const epShort = (show: Show, o: Occurrence): string => {
+  if (!epCountable(show, o.t)) return ''
+  return o.epEnd > o.ep ? t('{a}-{b}话', { a: o.ep, b: o.epEnd }) : t('{n}话', { n: o.ep })
+}
 
 /** 首播 / 最终话:一季里最值得一眼看到的两集 */
 export function epMark(show: Show, o: Occurrence): Mark {
@@ -80,7 +85,7 @@ export default function ShowCard({
         ? t('全{n}集', { n: total })
         : ''
       : occ
-        ? epShort(occ)
+        ? epShort(show, occ)
         : ''
 
   const cls = [

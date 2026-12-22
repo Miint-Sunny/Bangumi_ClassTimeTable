@@ -306,6 +306,7 @@ const DICT: Record<string, [string, string, string]> = {
   搜索: ['搜尋', '検索', 'Search'],
   页面: ['頁面', 'ページ', 'Pages'],
   '载入中…': ['載入中…', '読み込み中…', 'Loading…'],
+  '这一页没能打开,可能是网站刚更新,或者网络断了。': ['這一頁沒能打開,可能是網站剛更新,或者網路斷了。', 'ページを開けませんでした。サイトが更新されたか、通信が切れた可能性があります。', 'This page could not be opened — the site may have just been updated, or you may be offline.'],
   显示哪些番: ['顯示哪些番', '表示する作品', 'Which shows'],
   看这一天: ['看這一天', 'この日を見る', 'Open this day'],
   '{n} 部撞档': ['{n} 部撞檔', '{n} 作品かぶり', '{n} clash'],

@@ -98,7 +98,7 @@ export function DetailBody(props: Props) {
   const myRate = tracking.rates[show.id] ?? 0
   const aired = airedEps(show, now)
   const behind = behindCount(show, tracking, now)
-  const epsTotal = totalEps(show) ?? info?.eps
+  const epsTotal = totalEps({ ...show, epsTotal: show.epsTotal ?? info?.eps })
   const image = show.image ?? info?.image
   const score = show.score ?? info?.score
   const votes = show.ratingTotal ?? info?.ratingTotal

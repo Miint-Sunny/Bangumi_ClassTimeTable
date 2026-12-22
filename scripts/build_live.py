@@ -11,7 +11,7 @@ bgm 接口挂掉时,课表也能靠里面昨天的放送表照常打开。
 内容:
   items     bangumi-data 裁剪(精确时刻 / 周期 / 播放平台),字段与 src/lib/bangumiData.ts 的 BdItem 一致
   calendar  bgm 每周放送表快照,字段与 src/lib/api.ts 的 CalItem 一致
-  subjects  课表上会出现的条目:{e 集数, i 封面, w 想看人数, g 题材, s 改编来源, t 拉取日期}
+  subjects  课表上会出现的条目:{e 集数, i 封面, w 想看人数, r 评分, n 评分人数, g 题材, s 改编来源, t 拉取日期}
 
 数据源:scripts/cache/bangumi-data.json(CI 先从 jsDelivr 拉好)+ bgm 官方 API(间隔 0.4 秒)。
 """
@@ -147,6 +147,8 @@ def trim_subject(raw: dict, today: str) -> dict:
             "e": eps if eps <= MAX_REAL_EPS else None,
             "i": https(images.get("common") or images.get("medium")),
             "w": (raw.get("collection") or {}).get("wish"),
+            "r": (raw.get("rating") or {}).get("score"),
+            "n": (raw.get("rating") or {}).get("total"),
             "g": [t for t in meta if t not in NOT_GENRE and t not in SOURCE],
             "s": next((SOURCE[t] for t in meta if t in SOURCE), None),
         }),

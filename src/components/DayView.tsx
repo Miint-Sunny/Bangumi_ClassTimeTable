@@ -1,7 +1,7 @@
 import { Fragment, useMemo } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
 import { DAY_MS, displayTz, lateNightRef, pad, partsInZone, relTime, startOfDayInstant } from '../lib/time'
-import { epTime, hasEnded, occurrencesBetween } from '../lib/schedule'
+import { epCountable, epTime, hasEnded, occurrencesBetween } from '../lib/schedule'
 import { fmtMDW, t } from '../lib/i18n'
 import ShowCard from './ShowCard'
 
@@ -103,10 +103,10 @@ export default function DayView({
     </>
   )
 
-  const occText = (c: Cell) =>
-    `${
-      c.epEnd > c.ep ? t('第 {a}-{b} 集', { a: c.ep, b: c.epEnd }) : t('第 {n} 集', { n: c.ep })
-    } · ${relTime(c.t, now)}`
+  const occText = (c: Cell) => {
+    const ep = c.epEnd > c.ep ? t('第 {a}-{b} 集', { a: c.ep, b: c.epEnd }) : t('第 {n} 集', { n: c.ep })
+    return epCountable(c.show, c.t) ? `${ep} · ${relTime(c.t, now)}` : relTime(c.t, now)
+  }
 
   return (
     <div className="day-axis">

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
 import { DAY_MS, dayOrder, displayTz, lateNightRef, partsInZone, slotFor, startOfDayInstant } from '../lib/time'
-import { epLabel, occurrencesBetween, type Occurrence } from '../lib/schedule'
+import { epCountable, epLabel, occurrencesBetween, type Occurrence } from '../lib/schedule'
 import { isTracked } from '../lib/progress'
 import { displayName, monthTitle, t, wdFull } from '../lib/i18n'
 import { MiniCard, epMark, epShort } from './ShowCard'
@@ -49,7 +49,8 @@ const TILES = { desktop: 12, phone: 4 }
 /** 月视图:封面月历。在追的写出集数和片名,其余是封面墙,整个月一屏看完 */
 export default function MonthView({ shows, tracking, settings, now, archive, cursor, resetTo, onCursor, onJumpDay, phone, onOpen }: Props) {
   const tz = displayTz(settings)
-  const nowP = partsInZone(now, tz)
+  const cutoff = settings.lateNightCutoff * 3600_000 // 凌晨播的归前一天,与日视图同一套日界
+  const nowP = partsInZone(now - cutoff, tz)
   const [grown, setGrown] = useState<Set<string>>(new Set())
   const tiles = phone ? TILES.phone : TILES.desktop
 
@@ -100,21 +101,24 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
     const lo = Date.UTC(first.y, first.mo - 1, first.d, 12) - 36 * 3600_000
     const hi = Date.UTC(last.y, last.mo - 1, last.d, 12) + 36 * 3600_000
     const buckets = new Map<string, Entry[]>()
+    const put = (key: string, e: Entry) => buckets.set(key, [...(buckets.get(key) ?? []), e])
     for (const s of shows) {
       const minutes = slotFor(s, settings, archive ? undefined : now).minutes
       for (const occ of occurrencesBetween(s, lo, hi)) {
-        const p = partsInZone(occ.t, tz)
-        const key = `${p.y}-${p.mo}-${p.d}`
-        const list = buckets.get(key) ?? []
-        list.push({ show: s, occ, minutes, aired: !archive && occ.t <= now })
-        buckets.set(key, list)
+        const p = partsInZone(occ.t - cutoff, tz)
+        put(`${p.y}-${p.mo}-${p.d}`, { show: s, occ, minutes, aired: !archive && occ.t <= now })
+      }
+      // 下季里只知道首播日、没有时刻的(yuc 有而 bangumi-data 还没收录)
+      if (s.upcoming && !s.begin && s.firstAirDate) {
+        const [y, mo, d] = s.firstAirDate.split('-').map(Number)
+        put(`${y}-${mo}-${d}`, { show: s, occ: { ep: 1, epEnd: 1, t: Date.UTC(y, mo - 1, d, 3) }, minutes, aired: false })
       }
     }
     for (const c of cells) {
       if (!c.out) c.entries = (buckets.get(keyOf(c)) ?? []).sort((a, b) => a.minutes - b.minutes || a.show.id - b.show.id)
     }
     return { cells, headWds }
-  }, [cursor, shows, settings, tz, now, nowP.y, nowP.mo, nowP.d, archive])
+  }, [cursor, shows, settings, tz, now, nowP.y, nowP.mo, nowP.d, archive, cutoff])
 
   // 日期 → 相对今天的偏移(与日视图同一套深夜日界)
   const todayStart = startOfDayInstant(lateNightRef(now, settings), tz)
@@ -143,10 +147,10 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
             <button
               key={`${e.show.id}-${e.occ.ep}`}
               className={`mg-entry st-${tracking.status[e.show.id]}${e.aired ? ' aired' : ''}`}
-              title={`${displayName(e.show)} ${epShort(e.occ)}`}
+              title={`${displayName(e.show)} ${epShort(e.show, e.occ)}`}
               onClick={() => onOpen(e.show.id)}
             >
-              <span className="ep">{epLabel(e.occ)}</span>
+              {epCountable(e.show, e.occ.t) && <span className="ep">{epLabel(e.occ)}</span>}
               <span className="nm">{displayName(e.show)}</span>
             </button>
           ))}
@@ -157,7 +161,7 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
                 key={`${e.show.id}-${e.occ.ep}`}
                 show={e.show}
                 tracking={tracking}
-                hint={epShort(e.occ)}
+                hint={epShort(e.show, e.occ)}
                 mark={epMark(e.show, e.occ)}
                 dim={e.aired}
                 onOpen={onOpen}

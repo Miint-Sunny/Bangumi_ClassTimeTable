@@ -40,6 +40,8 @@ export interface SubjectLite {
   e?: number // 总集数(长寿番不给,见 build_live.py MAX_REAL_EPS)
   i?: string // 封面
   w?: number // 想看人数
+  r?: number // 评分
+  n?: number // 评分人数
   g?: string[] // 题材(bgm 官方分类)
   s?: string // 改编来源
 }

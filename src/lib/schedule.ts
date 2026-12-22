@@ -85,6 +85,10 @@ function epDateKeys(s: Show): number[] {
   return m ? Object.keys(m).map(Number).filter((n) => Number.isFinite(n) && n > 0) : []
 }
 
+/** 集号可信:开播 400 天以上又不知总集数的长篇,按周数折算出的"第 2987 集"不算数(有校正兜底的除外) */
+export const epCountable = (s: Show, at: number): boolean =>
+  !(s.begin && !totalEps(s) && at - s.begin > 400 * DAY_MS && !s.airFix)
+
 /**
  * 已放送集数 = 满足 epTime <= now 的最大集号,封顶总集数。
  * 无任何可用规则(无 begin 且无校正,或长篇周数折算不可靠)返回 undefined。
@@ -96,8 +100,7 @@ export function airedCount(s: Show, now: number): number | undefined {
 
   const hasRule = !!(s.begin || f?.advanceEps || (f?.anchorEp != null && f.anchorAt) || keys.length)
   if (!hasRule) return undefined
-  // 开播 400 天以上且不知总集数的长篇,周数折算不可靠(除非有校正兜底)
-  if (s.begin && !total && now - s.begin > 400 * DAY_MS && !f) return undefined
+  if (!epCountable(s, now)) return undefined
 
   // 扫描上限:总集数,否则取线性推导与各校正键的最大值加余量
   let cap = total ?? 0

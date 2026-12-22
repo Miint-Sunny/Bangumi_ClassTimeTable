@@ -139,6 +139,8 @@ function fromBd(b: BdItem, bd: BdBundle, enhData: EnhanceData): Show {
     image: lite?.i,
     epsTotal: lite?.e,
     wish: lite?.w,
+    score: lite?.r,
+    ratingTotal: lite?.n,
     begin: b.begin,
     end: b.end || undefined,
     periodDays: b.periodDays,

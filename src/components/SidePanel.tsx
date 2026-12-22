@@ -361,7 +361,7 @@ function TodayList({ shows, settings, now, tz, onOpen }: Props) {
             </span>
             <Cover show={s} />
             <span className="nm">{displayName(s)}</span>
-            <span className={mark ? `mark ${mark}` : 'ep'}>{mark ? t(mark === 'final' ? '最终话' : '首播') : epShort(o)}</span>
+            <span className={mark ? `mark ${mark}` : 'ep'}>{mark ? t(mark === 'final' ? '最终话' : '首播') : epShort(s, o)}</span>
           </button>
         )
       })}
@@ -395,7 +395,7 @@ function TopRated(props: Props & { openLink: (id: number) => (e: MouseEvent) => 
   // 当季只排本季新番:长寿番常年霸榜,放进来就看不出这季有什么好看的
   const top = [...props.shows]
     .filter((s) => s.score && (s.ratingTotal === undefined || s.ratingTotal >= MIN_VOTES))
-    .filter((s) => props.archive || (s.begin !== undefined && continuity(s, props.seasonStart) === 'new'))
+    .filter((s) => props.archive || (s.begin !== undefined && s.begin <= props.now && continuity(s, props.seasonStart) === 'new'))
     .map((s) => ({ s, w: weightedScore(s.score, s.ratingTotal)! }))
     .sort((a, b) => b.w - a.w)
     .slice(0, 6)
@@ -439,11 +439,12 @@ function MiniCal({ shows, tracking, settings, now, tz, view, dayCursor, onJumpDa
   })
   const dots = new Set<number>()
   if (tracked.length > 0) {
-    const lo = todayStart + firstOffset * DAY_MS
+    const cutoff = settings.lateNightCutoff * 3600_000
+    const lo = todayStart + firstOffset * DAY_MS + cutoff
     const hi = lo + daysInMonth * DAY_MS
     for (const s of tracked) {
       for (const o of occurrencesBetween(s, lo, hi)) {
-        const op = partsInZone(o.t, tz)
+        const op = partsInZone(o.t - cutoff, tz)
         if (op.mo === p.mo) dots.add(op.d)
       }
     }

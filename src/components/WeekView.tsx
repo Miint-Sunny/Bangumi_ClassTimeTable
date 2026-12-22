@@ -76,9 +76,11 @@ export default function WeekView({
     // "今天/本周"按深夜表记的参照时刻归属:凌晨 cutoff 前仍算前一天/上一周
     const ref = lateNightRef(now, settings)
     const weekStart = startOfWeekInstant(ref, tz, settings.weekStart) + weekOffset * 7 * DAY_MS
-    const weekEnd = weekStart + 7 * DAY_MS - 1
+    // 深夜表记下一周从首日 cutoff 点算起:周一 1:05 播的写在上一个周日 25:05,属于上一周
+    const lo = weekStart + settings.lateNightCutoff * 3600_000
+    const hi = lo + 7 * DAY_MS - 1
     // 站在看的那一周判断有没有完结:翻到下周时,本周播完最终话的就算完结了
-    const asOf = weekOffset === 0 ? now : weekOffset > 0 ? weekStart : weekEnd
+    const asOf = weekOffset === 0 ? now : weekOffset > 0 ? lo : hi
     const nowP = partsInZone(now, tz)
     // 当前时刻在时间轴上的位置(深夜表记下凌晨折算为 24+)
     let nowEff = nowP.hh * 60 + nowP.mm
@@ -105,19 +107,19 @@ export default function WeekView({
         put(bandOf(slot.minutes), slot.day, { show, minutes: slot.minutes, occ: null, aired: false })
         continue
       }
-      const occ = occurrencesBetween(show, weekStart, weekEnd)[0] ?? null
+      const occ = occurrencesBetween(show, lo, hi)[0] ?? null
       if (occ) {
         put(bandOf(slot.minutes), slot.day, { show, minutes: slot.minutes, occ, aired: occ.t <= now })
         continue
       }
       const first = epTime(show, 1)
-      if (first !== null && first > weekEnd) continue // 还没开播,翻到那一周自然会出现
+      if (first !== null && first > hi) continue // 还没开播,翻到那一周自然会出现
       if (hasEnded(show, asOf)) {
         if (isTracked(tracking, show.id)) off.push({ show, note: t('已完结') })
         else ended.push(show)
         continue
       }
-      const nx = nextEpisode(show, Math.max(now, weekEnd))
+      const nx = nextEpisode(show, Math.max(now, hi))
       const p = nx && partsInZone(nx.t, tz)
       off.push({ show, note: p ? t('下次 {d}', { d: `${p.mo}/${p.d}` }) : t('下次时间未定') })
     }
@@ -203,7 +205,7 @@ export default function WeekView({
               key={c.show.id}
               show={c.show}
               tracking={tracking}
-              hint={[c.minutes >= 0 ? hhmm(c.minutes) : '', c.occ ? epShort(c.occ) : ''].filter(Boolean).join(' ')}
+              hint={[c.minutes >= 0 ? hhmm(c.minutes) : '', c.occ ? epShort(c.show, c.occ) : ''].filter(Boolean).join(' ')}
               mark={c.occ && epMark(c.show, c.occ)}
               dim={c.aired}
               onOpen={onOpen}

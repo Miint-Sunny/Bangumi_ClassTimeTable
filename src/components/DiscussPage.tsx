@@ -136,10 +136,11 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
       for (const s of [cur, list[idx + 1], list[idx + 2]].filter(Boolean) as Show[]) {
         if (staff.has(s.id)) continue
         try {
-          const put = (st: StaffInfo) => alive && setStaff((m) => new Map(m).set(s.id, st))
-          put(await fetchStaff(s.id, put)) // 制作信息先出,声优随后
+          // 制作信息先出,声优随后;结果按条目存,翻走了也照收,不然翻回来就一直缺声优
+          const put = (st: StaffInfo) => setStaff((m) => new Map(m).set(s.id, st))
+          put(await fetchStaff(s.id, put))
         } catch {
-          if (alive) setNoStaff((m) => new Set(m).add(s.id))
+          setNoStaff((m) => new Set(m).add(s.id))
         }
         if (!alive) return
       }
