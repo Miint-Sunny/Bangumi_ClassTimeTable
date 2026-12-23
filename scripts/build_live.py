@@ -19,6 +19,7 @@ bgm 接口挂掉时,课表也能靠里面昨天的放送表照常打开。
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import sys
 import time
@@ -31,6 +32,7 @@ from bake_season import BD_CACHE, ONAIR_SITES, OUT_DIR, UA, parse_bd_time, perio
 
 API = "https://api.bgm.tv"
 OUT = OUT_DIR / "live.json"
+ENHANCE = OUT_DIR / "enhance.json"
 SLEEP = 0.4
 MAX_FETCH = 120  # 单次运行最多拉多少条,留给日常增量绰绰有余;首跑用 --all
 
@@ -70,11 +72,16 @@ def ms(dt: datetime) -> int:
     return int(dt.timestamp() * 1000)
 
 
+def text(s: str | None) -> str | None:
+    """上游的名称是转义过的(威尔什&amp;榭达)"""
+    return html.unescape(s) if s else s
+
+
 def drop_empty(d: dict) -> dict:
     return {k: v for k, v in d.items() if v not in (None, "", 0, [])}
 
 
-def trim_items(raw: dict, now: datetime, keep_ids: set[int]) -> list[dict]:
+def trim_items(raw: dict, now: datetime, keep_ids: set[int], fixes: dict | None = None) -> list[dict]:
     """bangumi-data → BdItem。已完结两个月以上、又不在放送表里的不会再上课表,不带。"""
     site_meta = raw.get("siteMeta") or {}
     lo, hi = now - timedelta(days=400), now + timedelta(days=120)
@@ -101,13 +108,20 @@ def trim_items(raw: dict, now: datetime, keep_ids: set[int]) -> list[dict]:
             continue
         parts = (it.get("broadcast") or "").split("/")
         anchor = parse_bd_time(parts[1]) if len(parts) == 3 else None
+        # 上游首播日期写错的(见 watch.py review_dates):连同周更锚点一起平移;上游已经改过就不再动它
+        fix = (fixes or {}).get(str(bgm_id))
+        if fix and parse_bd_time(fix["was"]) == begin:
+            shift = parse_bd_time(fix["at"]) - begin
+            begin, anchor = begin + shift, anchor and anchor + shift
+            if begin > hi:
+                continue
         names = it.get("titleTranslate") or {}
         first = lambda k: (names.get(k) or [None])[0]  # noqa: E731
         item = drop_empty({
-            "title": it.get("title"),
-            "titleCn": first("zh-Hans"),
-            "titleHant": first("zh-Hant"),
-            "titleEn": first("en"),
+            "title": text(it.get("title")),
+            "titleCn": text(first("zh-Hans")),
+            "titleHant": text(first("zh-Hant")),
+            "titleEn": text(first("en")),
             "broadcastAt": ms(anchor) if anchor and anchor != begin else None,
             "origin": it.get("lang") if it.get("lang") not in (None, "ja") else None,
             "officialSite": it.get("officialSite"),
@@ -123,8 +137,8 @@ def trim_calendar(raw: list) -> list[dict]:
     return [
         drop_empty({
             "id": it["id"],
-            "name": it.get("name"),
-            "nameCn": it.get("name_cn") or it.get("name"),
+            "name": text(it.get("name")),
+            "nameCn": text(it.get("name_cn") or it.get("name")),
             "weekday": day["weekday"]["id"],
             "score": (it.get("rating") or {}).get("score"),
             "rank": it.get("rank"),
@@ -145,6 +159,7 @@ def trim_subject(raw: dict, today: str) -> dict:
         **drop_empty({
             # 只认条目填写的话数;章节表条数(total_episodes)混着 SP,长寿番还会一直涨
             "e": eps if eps <= MAX_REAL_EPS else None,
+            "d": raw.get("date"),  # 官方写的首播日期,给 watch.py 每天比对
             "i": https(images.get("common") or images.get("medium")),
             "w": (raw.get("collection") or {}).get("wish"),
             "r": (raw.get("rating") or {}).get("score"),
@@ -175,7 +190,8 @@ def main() -> None:
         calendar = old.get("calendar") or []
 
     cal_ids = {c["id"] for c in calendar}
-    items = trim_items(json.loads(BD_CACHE.read_text(encoding="utf-8")), now, cal_ids)
+    fixes = json.loads(ENHANCE.read_text(encoding="utf-8")).get("begin") if ENHANCE.is_file() else None
+    items = trim_items(json.loads(BD_CACHE.read_text(encoding="utf-8")), now, cal_ids, fixes)
 
     on_board = set(cal_ids)
     not_started = set()

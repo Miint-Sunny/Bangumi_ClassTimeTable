@@ -34,6 +34,13 @@ test('下季收录够多就自动有前瞻;到了那一季自动并入当季', (
   assert.equal(buildShows([], bd, noEnhance, at('2027-01-10T00:00:00Z')).filter((x) => x.id <= 8).length, 8)
 })
 
+test('只放一次的内容(剧场版、纪念曲影像)不进每周课表', () => {
+  const cal = [1, 2].map((id) => ({ id, name: `jp${id}`, nameCn: `番${id}`, weekday: 6 }))
+  const ids = (once) => buildShows(cal, bundle([]), { ...noEnhance, once }, at('2026-12-24T00:00:00Z')).map((s) => s.id)
+  assert.deepEqual(ids({ 2: { by: 'ai' } }), [1])
+  assert.deepEqual(ids(undefined), [1, 2])
+})
+
 test('导入了 yuc 新番表:排期以 bangumi-data 为准,标签和 PV 用 yuc 的', () => {
   const yuc = (id, patch) => ({ id, title: `yuc${id}`, titleJp: '', startDate: '2027-01-07', dayOfWeek: 4, time: null, broadcast: '1/7周四深夜', web: false, sourceType: null, tags: ['治愈'], pv: 'https://pv', official: null, cover: null, ...patch })
   const enhance = (season) => ({ ...noEnhance, upcoming: { season, shows: [yuc(1), yuc(500)] } })
