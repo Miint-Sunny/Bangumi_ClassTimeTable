@@ -1382,6 +1382,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 .st-seg:last-child { border-radius: 3px 3px 0 0; }
 .st-xaxis { display: flex; gap: 2px; padding-left: 30px; margin-top: 4px; font-size: 10px; color: var(--text-subtle); }
 .st-xaxis span { flex: 1 1 0; min-width: 0; max-width: 48px; text-align: center; white-space: nowrap; overflow: visible; }
+.st-bars.pct + .st-xaxis span { max-width: 40px; } /* 与百分比柱的最大宽度一致 */
 .st-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 11px; color: var(--text-soft); }
 .st-legend i, .st-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .st-tip {
@@ -1475,6 +1476,11 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   text-overflow: ellipsis;
 }
 .st-box .l { font-size: 11px; opacity: 0.92; margin-top: 3px; }
+@media (max-width: 380px) {
+  /* 三列色块在这个宽度下放不下“100.0%”,会被省略号截掉 */
+  .st-box { padding-inline: 7px; }
+  .st-box .n { font-size: 20px; }
+}
 .st-panel .st-histwrap { padding-top: 22px; }
 .st-panel .st-hist { height: 96px; border-bottom: none; }
 .st-cap { position: relative; padding-left: 16px; max-height: 440px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }

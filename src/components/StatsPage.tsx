@@ -17,7 +17,7 @@ import { useEscape } from '../lib/keys'
 import { buildDemo, type DemoData } from '../lib/demo'
 import { fetchAllTimeline } from '../lib/bgm'
 import { readLog } from '../lib/log'
-import { CatchupSection, CoverGrid, DeviationSection, DropsSection, FriendsSection, ObscureSection, RhythmSection, StaffSection, TasteSection } from './StatsExtra'
+import { CatchupSection, CoverGrid, DeviationSection, DropsSection, FriendsSection, ObscureSection, RhythmSection, StaffSection, TasteSection, XAxis } from './StatsExtra'
 
 interface Props {
   account: BgmAccount | null
@@ -529,6 +529,8 @@ function Legend() {
   )
 }
 
+const years = (buckets: Bucket[]) => buckets.map((b) => (b.key.endsWith('01') ? b.key.slice(0, 4) : ''))
+
 function Timeline({
   buckets,
   unit,
@@ -544,7 +546,7 @@ function Timeline({
   const tip = hov && buckets.find((b) => b.key === hov.key) // 刷新后那根柱子可能没了
   const max = Math.max(1, ...buckets.map((b) => b.total))
   const label = (b: Bucket) => (unit === 'season' ? fmtSeason(b.key) : b.key)
-  const every = unit === 'year' ? (buckets.length > 20 ? 2 : 1) : 4
+  const every = buckets.length > 20 ? 2 : 1 // 按年时超过 20 年隔一个标
   return (
     <div className="st-chart">
       <div className="st-bars" onMouseLeave={() => setHov(null)}>
@@ -591,21 +593,12 @@ function Timeline({
           </div>
         )}
       </div>
-      <div className="st-xaxis">
-        {buckets.map((b, i) => (
-          <span key={b.key}>
-            {unit === 'year'
-              ? i % every === 0
-                ? b.key
-                : ''
-              : buckets.length <= 12
-                ? `${b.key.slice(0, 4)}-${b.key.slice(4)}` // 跨度短:每季都标
-                : b.key.endsWith('01')
-                  ? b.key.slice(0, 4) // 跨度长:只在一月标年份
-                  : ''}
-          </span>
-        ))}
-      </div>
+      {unit === 'year' ? (
+        <XAxis labels={buckets.map((b) => b.key)} every={every} />
+      ) : (
+        // 跨度短且放得下时每季都标,否则只在一月标年份
+        <XAxis labels={buckets.length <= 12 ? buckets.map((b) => `${b.key.slice(0, 4)}-${b.key.slice(4)}`) : years(buckets)} short={years(buckets)} />
+      )}
       <Legend />
     </div>
   )
