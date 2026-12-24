@@ -1,3 +1,4 @@
+import { downloadBlob } from './download'
 import { displayName, t } from './i18n'
 import type { Show, Tracking } from '../types'
 import { epCountable, occurrencesBetween, totalEps } from './schedule'
@@ -38,11 +39,5 @@ export function buildIcs(shows: Show[], tracking: Tracking, now: number): string
 }
 
 export function downloadIcs(content: string) {
-  const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'bangumi-timetable.ics'
-  a.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(new Blob([content], { type: 'text/calendar;charset=utf-8' }), 'bangumi-timetable.ics')
 }

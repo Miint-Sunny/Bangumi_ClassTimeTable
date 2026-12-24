@@ -20,3 +20,21 @@ export function saveItem(key: string, value: string): boolean {
     }
   }
 }
+
+/** 按 JSON 读取;没有、读不到或格式不对时返回 fallback */
+export const readJson = <T>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** 按 JSON 写入,null 表示删除;写不进去时忽略 */
+export const writeJson = (key: string, v: unknown) => {
+  try {
+    if (v === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify(v))
+  } catch {}
+}

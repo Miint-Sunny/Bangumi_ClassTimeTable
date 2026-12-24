@@ -4,8 +4,7 @@ import { KIND_LABEL, TIER_LABEL, TIERS, type Board } from '../lib/consensus'
 import { displayName, t } from '../lib/i18n'
 import { QrSvg } from '../lib/qr'
 import { VOTE_LABEL, VOTES, type Vote } from '../lib/room'
-
-const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
+import { md } from '../lib/time'
 
 export interface Voter {
   nick: string

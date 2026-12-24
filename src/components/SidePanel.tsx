@@ -95,25 +95,7 @@ export default function SidePanel(props: Props) {
       style={{ width: dragW ?? (width || AUTO) }} // width 为 0 = 没拖动过
     >
       {openShow ? (
-        <DetailBody
-          key={openShow.id}
-          show={openShow}
-          tracking={props.tracking}
-          settings={props.settings}
-          now={props.now}
-          seasonStart={props.seasonStart}
-          friendsMap={props.friendsMap}
-          hasLocalOverride={props.hasLocalOverride}
-          onSetStatus={props.onSetStatus}
-          onSetWatched={props.onSetWatched}
-          onSetRate={props.onSetRate}
-          onSetMemo={props.onSetMemo}
-          stored={props.stored}
-          onSetOverride={props.onSetOverride}
-          onSubjectInfo={props.onSubjectInfo}
-          onTag={props.onTag}
-          onClose={props.onClose}
-        />
+        <DetailBody key={openShow.id} {...props} show={openShow} />
       ) : (
         <DashBody {...props} />
       )}

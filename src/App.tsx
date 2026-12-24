@@ -1,11 +1,12 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import type { AirFix, FriendsMap, Settings, Show } from './types'
-import { cachedSubject, fetchCalendar, fetchSubject, type CalItem, type SubjectInfo } from './lib/api'
+import { fetchCalendar, fillSubjects, type CalItem, type SubjectInfo } from './lib/api'
 import { verifyToken } from './lib/bgm'
 import { SyncEngine } from './lib/sync'
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, type OauthConf } from './lib/oauth'
 import { FriendError, fetchFriendWatching } from './lib/friends'
 import { useKeys } from './lib/keys'
+import { useClickOutside } from './lib/useClickOutside'
 import { withViewTransition } from './lib/anim'
 import { displayName, setLang, t } from './lib/i18n'
 import Dropdown from './components/Dropdown'
@@ -114,6 +115,22 @@ const pageOfHash = (): Page =>
 const local = new LocalStore()
 const patchSettings = (patch: Partial<Settings>) => local.update({ settings: { ...local.get().settings, ...patch } })
 const patchFilters = (patch: Partial<FilterPrefs>) => local.update({ filters: { ...local.get().filters, ...patch } })
+/** 筛选面板的一行标签按钮 */
+function ChipRow({ label, chips }: { label: string; chips: { key: string; text: string; title?: string; count: number; on: boolean; onClick: () => void }[] }) {
+  return (
+    <div className="fp-row">
+      <span className="fp-t">{label}</span>
+      <span className="fp-chips">
+        {chips.map((c) => (
+          <button key={c.key} className={`chip${c.on ? ' on' : ''}`} title={c.title} onClick={c.onClick}>
+            {c.text} <i>{c.count}</i>
+          </button>
+        ))}
+      </span>
+    </div>
+  )
+}
+
 /** 多选项:至少留一类,清空没有意义 */
 const toggled = <T,>(cur: T[], k: T): T[] => (!cur.includes(k) ? [...cur, k] : cur.length > 1 ? cur.filter((x) => x !== k) : cur)
 
@@ -325,19 +342,8 @@ export default function App() {
       .sort((a, b) => Number(mine(b)) - Number(mine(a))) // 在追的先补
     if (targets.length === 0) return
     let alive = true
-    ;(async () => {
-      let asked = 0 // 只有真正打到 bgm 的才计数,本机 7 天缓存里有的不占名额
-      for (const t of targets) {
-        const hit = cachedSubject(t.id)
-        if (!hit && ++asked > 40) continue
-        enriched.current.add(t.id)
-        try {
-          applySubjectInfo(hit ?? (await fetchSubject(t.id))) // 途中改了收藏、这一轮作废了,取到的照样用上
-        } catch {}
-        if (!alive) return
-        if (!hit) await new Promise((r) => setTimeout(r, 120))
-      }
-    })()
+    // 途中改了收藏、这一轮作废了,取到的照样用上
+    fillSubjects(targets, () => alive, applySubjectInfo, enriched.current, 40)
     return () => {
       alive = false
     }
@@ -429,16 +435,7 @@ export default function App() {
     const targets = previewShows.filter((s) => (!s.image || s.wish === undefined) && !packed.current.has(s.id) && !enrichedUp.current.has(s.id))
     if (targets.length === 0) return
     let alive = true
-    ;(async () => {
-      for (const s of targets) {
-        enrichedUp.current.add(s.id)
-        try {
-          applySubjectInfo(await fetchSubject(s.id))
-        } catch {}
-        if (!alive) return
-        await new Promise((r) => setTimeout(r, 120))
-      }
-    })()
+    fillSubjects(targets, () => alive, applySubjectInfo, enrichedUp.current)
     return () => {
       alive = false
     }
@@ -531,14 +528,7 @@ export default function App() {
     (tagSel ? 1 : 0)
 
   // 点击面板外关闭
-  useEffect(() => {
-    if (!advOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('.adv-wrap')) setAdvOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [advOpen])
+  useClickOutside(advOpen, (el) => !!el.closest('.adv-wrap'), () => setAdvOpen(false))
 
   const stats = useMemo(() => {
     if (!effShows) return null
@@ -714,6 +704,23 @@ export default function App() {
     </span>
   )
 
+  // 宽屏侧栏和窄屏弹窗里的详情共用的参数
+  const detailProps = {
+    tracking,
+    settings,
+    now,
+    seasonStart,
+    friendsMap,
+    onSetStatus: engine.setStatus,
+    onSetWatched: engine.setWatched,
+    onSetRate: engine.setRate,
+    onSetMemo: engine.setMemo,
+    stored: local.saved,
+    onSetOverride: setOverride,
+    onSubjectInfo: applySubjectInfo,
+    onTag: searchTag,
+  }
+
   return (
     <div className="container">
       <header className="site-header">
@@ -843,37 +850,29 @@ export default function App() {
           </button>
           {advOpen && (
             <div className="filter-pop">
-              <div className="fp-row">
-                <span className="fp-t">{t('范围')}</span>
-                <span className="fp-chips">
-                  {CONT_OPTS.map((o) => (
-                    <button
-                      key={o.k}
-                      className={`chip${contSel.includes(o.k) ? ' on' : ''}`}
-                      title={t(o.title)}
-                      onClick={() => patchFilters({ cont: toggled(contSel, o.k) })}
-                    >
-                      {t(o.label)} <i>{facets.cont[o.k]}</i>
-                    </button>
-                  ))}
-                </span>
-              </div>
+              <ChipRow
+                label={t('范围')}
+                chips={CONT_OPTS.map((o) => ({
+                  key: o.k,
+                  text: t(o.label),
+                  title: t(o.title),
+                  count: facets.cont[o.k],
+                  on: contSel.includes(o.k),
+                  onClick: () => patchFilters({ cont: toggled(contSel, o.k) }),
+                }))}
+              />
               {hasRegions && (facets.reg.cn + facets.reg.other + facets.reg.unknown > 0 || regSel.length < DEFAULT_FILTERS.reg.length) && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('产地')}</span>
-                  <span className="fp-chips">
-                    {REG_OPTS.filter((o) => facets.reg[o.k] > 0 || regSel.length < DEFAULT_FILTERS.reg.length).map((o) => (
-                      <button
-                        key={o.k}
-                        className={`chip${regSel.includes(o.k) ? ' on' : ''}`}
-                        title={t(o.title)}
-                        onClick={() => patchFilters({ reg: toggled(regSel, o.k) })}
-                      >
-                        {t(o.label)} <i>{facets.reg[o.k]}</i>
-                      </button>
-                    ))}
-                  </span>
-                </div>
+                <ChipRow
+                  label={t('产地')}
+                  chips={REG_OPTS.filter((o) => facets.reg[o.k] > 0 || regSel.length < DEFAULT_FILTERS.reg.length).map((o) => ({
+                    key: o.k,
+                    text: t(o.label),
+                    title: t(o.title),
+                    count: facets.reg[o.k],
+                    on: regSel.includes(o.k),
+                    onClick: () => patchFilters({ reg: toggled(regSel, o.k) }),
+                  }))}
+                />
               )}
               <div className="fp-row">
                 <span className="fp-t">{t('评分')}</span>
@@ -887,36 +886,16 @@ export default function App() {
                 <span className="fp-hint">{t('按评分人数加权计算')}</span>
               </div>
               {facets.src.length > 0 && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('来源')}</span>
-                  <span className="fp-chips">
-                    {facets.src.map(([k, n]) => (
-                      <button
-                        key={k}
-                        className={`chip${srcSel === k ? ' on' : ''}`}
-                        onClick={() => patchFilters({ src: srcSel === k ? null : k })}
-                      >
-                        {k} <i>{n}</i>
-                      </button>
-                    ))}
-                  </span>
-                </div>
+                <ChipRow
+                  label={t('来源')}
+                  chips={facets.src.map(([k, n]) => ({ key: k, text: k, count: n, on: srcSel === k, onClick: () => patchFilters({ src: srcSel === k ? null : k }) }))}
+                />
               )}
               {facets.tags.length > 0 && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('题材')}</span>
-                  <span className="fp-chips">
-                    {facets.tags.map(([k, n]) => (
-                      <button
-                        key={k}
-                        className={`chip${tagSel === k ? ' on' : ''}`}
-                        onClick={() => patchFilters({ tag: tagSel === k ? null : k })}
-                      >
-                        {k} <i>{n}</i>
-                      </button>
-                    ))}
-                  </span>
-                </div>
+                <ChipRow
+                  label={t('题材')}
+                  chips={facets.tags.map(([k, n]) => ({ key: k, text: k, count: n, on: tagSel === k, onClick: () => patchFilters({ tag: tagSel === k ? null : k }) }))}
+                />
               )}
               <div className="fp-row">
                 <span className="fp-t">{t('时区')}</span>
@@ -1090,16 +1069,12 @@ export default function App() {
           </KeepPlace>
           {wide && (
             <SidePanel
+              {...detailProps}
               open={panelOn}
               openShow={openShow}
               shows={effShows}
               carried={carried}
-              tracking={tracking}
-              settings={settings}
-              now={now}
-              seasonStart={seasonStart}
               archive={archive}
-              friendsMap={friendsMap}
               hasLocalOverride={openShow ? openShow.id in overrides : false}
               width={settings.panelWidth}
               onResizeEnd={(w) =>
@@ -1107,15 +1082,7 @@ export default function App() {
                   ? (setOpenId(null), patchSettings({ panelOpen: false }))
                   : patchSettings({ panelWidth: w })
               }
-              onTag={searchTag}
               onOpen={openDetail}
-              onSetStatus={engine.setStatus}
-              onSetWatched={engine.setWatched}
-              onSetRate={engine.setRate}
-              onSetMemo={engine.setMemo}
-              stored={local.saved}
-              onSetOverride={setOverride}
-              onSubjectInfo={applySubjectInfo}
               onClose={() => (settings.panelOpen ? withViewTransition(() => setOpenId(null), 'panel') : setOpenId(null))}
             />
           )}
@@ -1123,24 +1090,7 @@ export default function App() {
       )}
 
       {!wide && page === 'timetable' && openShow && (
-        <DetailModal
-          show={openShow}
-          tracking={tracking}
-          settings={settings}
-          now={now}
-          seasonStart={seasonStart}
-          friendsMap={friendsMap}
-          hasLocalOverride={openShow.id in overrides}
-          onSetStatus={engine.setStatus}
-          onSetWatched={engine.setWatched}
-          onSetRate={engine.setRate}
-          onSetMemo={engine.setMemo}
-          stored={local.saved}
-          onSetOverride={setOverride}
-          onSubjectInfo={applySubjectInfo}
-          onTag={searchTag}
-          onClose={() => setOpenId(null)}
-        />
+        <DetailModal {...detailProps} show={openShow} hasLocalOverride={openShow.id in overrides} onClose={() => setOpenId(null)} />
       )}
 
       {showAbout && (

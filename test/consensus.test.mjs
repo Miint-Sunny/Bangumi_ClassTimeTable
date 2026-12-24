@@ -38,7 +38,7 @@ test('导出图片:人再多,每一档、每个名字都在,且不超出宽度',
 
 test('讨论会的文字四种语言齐全', () => {
   const used = new Set([...Object.values(TIER_LABEL), ...Object.values(VOTE_LABEL)])
-  for (const f of ['components/DiscussPage.tsx', 'components/DiscussParts.tsx', 'components/JoinPage.tsx', 'lib/consensus.ts']) {
+  for (const f of ['components/DiscussPage.tsx', 'components/DiscussParts.tsx', 'components/JoinPage.tsx', 'lib/consensus.ts', 'lib/discuss.ts']) {
     const code = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*/gm, '')
     for (const [, s] of code.matchAll(/'([^'\n]*[\u4e00-\u9fff][^'\n]*)'/g)) used.add(s)
   }

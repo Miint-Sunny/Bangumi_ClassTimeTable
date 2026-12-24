@@ -177,7 +177,8 @@ const topTags = (tags: unknown): string[] | undefined =>
         .map((t: any) => t.name)
     : undefined
 
-const trimSubjectV0 = (raw: any): SubjectInfo => ({
+/** v0 和 p1 的条目只差 collection 的键:v0 是名称,p1 是收藏类型编号(1 想看 … 3 在看) */
+const trimSubject = (raw: any, wish: string, doing: string): SubjectInfo => ({
   id: raw.id,
   eps: realEps(raw.eps),
   summary: unescapeHtml(raw.summary || undefined),
@@ -186,21 +187,8 @@ const trimSubjectV0 = (raw: any): SubjectInfo => ({
   rank: raw.rating?.rank || undefined,
   ratingTotal: raw.rating?.total || undefined,
   hotTags: topTags(raw.tags),
-  wish: raw.collection?.wish ?? undefined,
-  doing: raw.collection?.doing ?? undefined,
-})
-/** p1 的条目:collection 按收藏类型编号计数(1 想看 … 3 在看),其余字段名略有出入 */
-const trimSubjectP1 = (raw: any): SubjectInfo => ({
-  id: raw.id,
-  eps: realEps(raw.eps),
-  summary: unescapeHtml(raw.summary || undefined),
-  image: cover(raw.images),
-  score: raw.rating?.score || undefined,
-  rank: raw.rating?.rank || undefined,
-  ratingTotal: raw.rating?.total || undefined,
-  hotTags: topTags(raw.tags),
-  wish: raw.collection?.['1'] ?? undefined,
-  doing: raw.collection?.['3'] ?? undefined,
+  wish: raw.collection?.[wish] ?? undefined,
+  doing: raw.collection?.[doing] ?? undefined,
 })
 
 const okJson = async (resp: Response) => {
@@ -227,12 +215,12 @@ export function loadSubject(id: number): Promise<SubjectFull> {
   const p = withP1Fallback<SubjectFull>(
     async () => {
       const raw = await okJson(await v0(null, `/v0/subjects/${id}`))
-      return { info: trimSubjectV0(raw), infobox: raw.infobox ?? [] }
+      return { info: trimSubject(raw, 'wish', 'doing'), infobox: raw.infobox ?? [] }
     },
     async () => {
       const raw = await okJson(await p1(null, `/subjects/${id}`))
       // p1 的 infobox 是 { key, values: [{ v }] },换成 v0 的 { key, value }
-      return { info: trimSubjectP1(raw), infobox: (raw.infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) }
+      return { info: trimSubject(raw, '1', '3'), infobox: (raw.infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) }
     },
   )
     .then((full) => {
@@ -246,3 +234,24 @@ export function loadSubject(id: number): Promise<SubjectFull> {
 
 /** 条目详情。缓存键带版本号:3 = 总集数改用条目话数,旧缓存作废。 */
 export const fetchSubject = async (id: number): Promise<SubjectInfo> => cachedSubject(id) ?? (await loadSubject(id)).info
+
+/**
+ * 逐条补取条目详情。本机缓存中有的直接使用;要向 bgm 请求的,每条之间等 120 毫秒,最多 max 条。
+ * alive 返回 false 后不再取下一条;已经取到的仍交给 use。tried 记下取过的条目。
+ */
+export async function fillSubjects(items: { id: number }[], alive: () => boolean, use: (info: SubjectInfo, id: number) => void, tried?: Set<number>, max = Infinity) {
+  let asked = 0
+  for (const { id } of items) {
+    const hit = cachedSubject(id)
+    if (!hit && ++asked > max) continue
+    tried?.add(id)
+    try {
+      use(hit ?? (await fetchSubject(id)), id)
+    } catch {}
+    if (!alive()) return
+    if (!hit) {
+      await new Promise((done) => setTimeout(done, 120))
+      if (!alive()) return
+    }
+  }
+}

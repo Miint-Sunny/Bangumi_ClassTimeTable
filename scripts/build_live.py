@@ -28,7 +28,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from bake_season import BD_CACHE, ONAIR_SITES, OUT_DIR, UA, parse_bd_time, period_days
+from bake_season import BD_CACHE, OUT_DIR, UA, bgm_id_and_sites, parse_bd_time, period_days
 
 API = "https://api.bgm.tv"
 OUT = OUT_DIR / "live.json"
@@ -92,18 +92,7 @@ def trim_items(raw: dict, now: datetime, keep_ids: set[int], fixes: dict | None 
         begin, end = parse_bd_time(it.get("begin")), parse_bd_time(it.get("end"))
         if begin is None or begin > hi or (end and end < now and begin < lo):
             continue
-        bgm_id, sites, seen = 0, [], set()
-        for s in it.get("sites") or []:
-            if s.get("site") == "bangumi":
-                bgm_id = int(s.get("id") or 0)
-            label = ONAIR_SITES.get(s.get("site") or "")
-            if not label:
-                continue
-            tpl = (site_meta.get(s["site"]) or {}).get("urlTemplate") or ""
-            url = s.get("url") or (tpl.replace("{{id}}", str(s["id"])) if tpl and s.get("id") else None)
-            if url and url not in seen:
-                seen.add(url)
-                sites.append({"site": label, "url": url})
+        bgm_id, sites = bgm_id_and_sites(it, site_meta)
         if not bgm_id or (end and end < now - timedelta(days=60) and bgm_id not in keep_ids):
             continue
         parts = (it.get("broadcast") or "").split("/")

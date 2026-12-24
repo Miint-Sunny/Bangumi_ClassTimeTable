@@ -69,6 +69,23 @@ def period_days(broadcast: str | None) -> int:
     return int(m.group(1)) if m else 7
 
 
+def bgm_id_and_sites(item: dict, site_meta: dict) -> tuple[int, list[dict]]:
+    """bangumi-data 条目的 bgm 编号(没有则为 0)和播放平台链接。"""
+    bgm_id, sites, seen = 0, [], set()
+    for s in item.get("sites") or []:
+        if s.get("site") == "bangumi":
+            bgm_id = int(s.get("id") or 0)
+        label = ONAIR_SITES.get(s.get("site") or "")
+        if not label:
+            continue
+        tpl = (site_meta.get(s["site"]) or {}).get("urlTemplate") or ""
+        url = s.get("url") or (tpl.replace("{{id}}", str(s["id"])) if tpl and s.get("id") else None)
+        if url and url not in seen:
+            seen.add(url)
+            sites.append({"site": label, "url": url})
+    return bgm_id, sites
+
+
 def yuc_date(start_date: str | None, season: str) -> datetime | None:
     """yuc 的 '7/6' → JST 当日 0 点;年份规则与 make_enhance 相同。"""
     if not re.match(r"^\d{1,2}/\d{1,2}$", start_date or ""):
@@ -174,24 +191,7 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict],
         begin = parse_bd_time(it.get("begin"))
         if begin is None or not (lo <= begin < hi):
             continue
-        bgm_id = 0
-        sites = []
-        seen_urls = set()
-        site_meta = bd_items_meta
-        for s in it.get("sites") or []:
-            if s.get("site") == "bangumi":
-                bgm_id = int(s.get("id") or 0)
-            label = ONAIR_SITES.get(s.get("site") or "")
-            if not label:
-                continue
-            meta = site_meta.get(s["site"]) or {}
-            url = s.get("url") or (
-                meta.get("urlTemplate", "").replace("{{id}}", str(s.get("id")))
-                if meta.get("urlTemplate") and s.get("id") else None
-            )
-            if url and url not in seen_urls:
-                seen_urls.add(url)
-                sites.append({"site": label, "url": url})
+        bgm_id, sites = bgm_id_and_sites(it, bd_items_meta)
         if not bgm_id:
             continue
         end = parse_bd_time(it.get("end"))
