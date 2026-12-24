@@ -9,6 +9,7 @@
   - Bangumi 官方 /v0/subjects/{id}(封面/评分/集数;磁盘缓存,0.35s 限速,重跑零请求)
 
 跑完自动重建 public/data/seasons.json 清单。
+拉不到的条目沿用旧归档里的值;拉不到的超过一成就非零退出,不写任何文件。
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -88,6 +90,12 @@ def yuc_begin(start_date: str | None, time_str: str | None, ss: datetime) -> dat
 
 SLEEP = float(__import__("os").environ.get("BAKE_SLEEP", "0.35"))
 REFRESH_SUBJECTS = False  # --refresh-subjects:无视磁盘缓存重拉(季末重烘取终局评分/集数)
+
+# 一季里拉不到的条目超过这个比例就放弃本次烘焙。现有归档包缺封面的最多 5%
+# (202007:40 部缺 2 部),接口整体故障时则几乎全缺,取 10% 能把两种情况分开。
+MAX_MISS_RATIO = 0.10
+# 这些字段取自官方接口,拉不到时从旧归档里同一条目取回
+SUBJECT_FIELDS = ("image", "score", "rank", "ratingTotal", "epsTotal", "nameCn")
 
 
 def fetch_subject(sid: int) -> dict:
@@ -231,11 +239,20 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
             shows[sid]["air"] = air
 
     # ── 官方 subject API:封面/评分/集数 ──
+    out_path = OUT_DIR / f"season-{yyyymm}.json"
+    old: dict[int, dict] = {}
+    if out_path.is_file():
+        old = {s["id"]: s for s in json.loads(out_path.read_text(encoding="utf-8"))["shows"]}
     miss = 0
+    max_miss = int(len(shows) * MAX_MISS_RATIO)
     for sid, entry in shows.items():
         info = fetch_subject(sid)
         if not info:
             miss += 1
+            if miss > max_miss:
+                sys.exit(f"[{yyyymm}] 放弃: 拉不到的条目超过 {max_miss}/{len(shows)},{out_path.name} 未改动")
+            prev = old.get(sid, {})
+            entry.update({k: prev[k] for k in SUBJECT_FIELDS if k in prev})
             continue
         entry["image"] = info.get("image")
         entry["score"] = info.get("score")
@@ -251,7 +268,6 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
         "shows": sorted(shows.values(), key=lambda x: (x.get("begin") or "9999", x["id"])),
     }
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUT_DIR / f"season-{yyyymm}.json"
     out_path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"[{yyyymm}] wrote {out_path.name}: {len(shows)} shows ({miss} subject misses)")
 
