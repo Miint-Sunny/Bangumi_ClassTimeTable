@@ -198,6 +198,7 @@ export default function SettingsPanel({
             {/* 旧版本升级后的首次同步可能列出几十项:超过 3 项给批量按钮,列表限高滚动 */}
             {sync.conflicts.length > 3 && (
               <div className="bgm-acc sync-all">
+                <span>{t('{n} 项记录需要选择', { n: sync.conflicts.length })}</span>
                 {(['local', 'remote'] as const).map((side) => (
                   <button key={side} className="iconbtn" onClick={() => resolveAll(side)}>
                     {t(side === 'local' ? '全部保留本机' : '全部保留 Bangumi')}

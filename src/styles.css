@@ -1202,7 +1202,8 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 /* 需要选择的记录:文字在上,两个按钮在下 */
 .sync-choose { margin: 0 0 8px 96px; font-size: 12px; line-height: 19px; color: var(--text-soft); }
 .sync-all { margin-bottom: 8px; }
-.sync-list { max-height: min(280px, 40dvh); overflow-y: auto; scrollbar-width: thin; }
+/* 露出第五项的一半,看得出下面还有内容(系统隐藏滚动条时没有别的提示) */
+.sync-list { max-height: min(316px, 40dvh); overflow-y: auto; scrollbar-width: thin; }
 .sync-item + .sync-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .sync-item .bgm-acc { display: flex; margin-top: 4px; }
 .bgm-acc { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
