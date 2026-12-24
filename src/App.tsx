@@ -115,7 +115,6 @@ const pageOfHash = (): Page =>
 const local = new LocalStore()
 const patchSettings = (patch: Partial<Settings>) => local.update({ settings: { ...local.get().settings, ...patch } })
 const patchFilters = (patch: Partial<FilterPrefs>) => local.update({ filters: { ...local.get().filters, ...patch } })
-/** 多选项:至少留一类,清空没有意义 */
 /** 筛选面板的一行标签按钮 */
 function ChipRow({ label, chips }: { label: string; chips: { key: string; text: string; title?: string; count: number; on: boolean; onClick: () => void }[] }) {
   return (
@@ -132,6 +131,7 @@ function ChipRow({ label, chips }: { label: string; chips: { key: string; text: 
   )
 }
 
+/** 多选项:至少留一类,清空没有意义 */
 const toggled = <T,>(cur: T[], k: T): T[] => (!cur.includes(k) ? [...cur, k] : cur.length > 1 ? cur.filter((x) => x !== k) : cur)
 
 export default function App() {
