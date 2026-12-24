@@ -1,6 +1,7 @@
 import type { AirFix, Settings, Tracking } from '../types'
 import type { Continuity } from './progress'
 import { detectLang } from './i18n'
+import { saveItem } from './storage'
 
 const KEY = 'btt:v1'
 
@@ -94,8 +95,5 @@ export function loadPersisted(): Persisted {
   }
 }
 
-export function savePersisted(p: Persisted) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(p))
-  } catch {}
-}
+/** 返回是否真的存下了(浏览器存储满了会失败) */
+export const savePersisted = (p: Persisted): boolean => saveItem(KEY, JSON.stringify(p))

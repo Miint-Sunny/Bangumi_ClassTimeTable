@@ -6,4 +6,9 @@ const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws
 after(() => vite.close())
 
 export const load = (path) => vite.ssrLoadModule(path)
+/** 重新求值整个模块图:模块里的会话内状态(通道冷却、进行中的同步)回到初始 */
+export const fresh = (path) => {
+  vite.moduleGraph.invalidateAll()
+  return vite.ssrLoadModule(path)
+}
 export const at = (iso) => Date.parse(iso)

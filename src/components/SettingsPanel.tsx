@@ -3,7 +3,8 @@ import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
 import { clearApiCache } from '../lib/api'
 import { LANGS, t, wdFull } from '../lib/i18n'
-import { loadPersisted } from '../lib/store'
+import type { Persisted } from '../lib/store'
+import { syncLines, type SyncState } from '../lib/sync'
 import type { OauthConf } from '../lib/oauth'
 
 /** Bangumi 各域名登录互不相通,按自己常用的点 */
@@ -13,7 +14,9 @@ interface Props {
   settings: Settings
   friendErrors: Record<string, string>
   account: BgmAccount | null
-  sync: { msg: string; busy: boolean }
+  sync: SyncState
+  nameOf: (id: number) => string
+  backup: Persisted // 当前内存里的数据:浏览器存不下时,导出的也是最新的
   oauth: OauthConf | null
   onOauthLogin: () => void
   onLogin: (token: string) => Promise<void>
@@ -30,6 +33,8 @@ export default function SettingsPanel({
   friendErrors,
   account,
   sync,
+  nameOf,
+  backup,
   oauth,
   onOauthLogin,
   onLogin,
@@ -75,9 +80,9 @@ export default function SettingsPanel({
     }
   }
 
-  // 追番数据备份:localStorage 是唯一存储,换浏览器/清缓存前先导出
+  // 追番数据备份:换浏览器/清缓存前先导出
   const exportBackup = () => {
-    const payload = { app: 'bangumi-timetable', version: 1, exportedAt: new Date().toISOString(), data: loadPersisted() }
+    const payload = { app: 'bangumi-timetable', version: 1, exportedAt: new Date().toISOString(), data: backup }
     const blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
@@ -148,16 +153,18 @@ export default function SettingsPanel({
             </span>
           )}
         </div>
-        {account?.invalid && (
+        {account?.invalid && sync.error?.kind !== 'login' && (
           <div className="set-sub err">
             {t(account.kind === 'oauth' ? '登录已过期,请重新登录。' : '令牌已失效或被吊销,请生成新令牌后重新粘贴。')}
           </div>
         )}
         {loginErr && <div className="set-sub err">{loginErr}</div>}
-        {account && !account.invalid && sync.msg && (
-          <div className={`set-sub${sync.msg.includes('失败') ? ' err' : ''}`}>{sync.msg}</div>
-        )}
-        {!account && sync.msg.includes('登录失败') && <div className="set-sub err">{sync.msg}</div>}
+        {((account && !account.invalid) || sync.error?.kind === 'login') &&
+          syncLines(sync, nameOf).map((l) => (
+            <div key={l.text} className={`set-sub${l.err ? ' err' : ''}`}>
+              {l.text}
+            </div>
+          ))}
         {!account && (
           <div className="set-sub">
             {oauth && <>{t('「用 Bangumi 登录」跳转 bgm.tv 授权(需在 bgm.tv 域名下登录过),令牌 7 天有效、自动续期。 ')}</>}

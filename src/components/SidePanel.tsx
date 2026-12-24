@@ -34,6 +34,7 @@ interface Props {
   onSetWatched: (id: number, n: number) => void
   onSetRate: (id: number, rate: number) => void
   onSetMemo: (id: number, memo: CollectMemo) => void
+  stored: boolean
   onSetOverride: (id: number, fix: AirFix | null) => void
   onSubjectInfo: (info: SubjectInfo) => void
   onClose: () => void
@@ -83,6 +84,7 @@ export default function SidePanel(props: Props) {
           onSetWatched={props.onSetWatched}
           onSetRate={props.onSetRate}
           onSetMemo={props.onSetMemo}
+          stored={props.stored}
           onSetOverride={props.onSetOverride}
           onSubjectInfo={props.onSubjectInfo}
           onTag={props.onTag}

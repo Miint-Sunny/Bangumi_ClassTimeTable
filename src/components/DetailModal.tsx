@@ -26,7 +26,8 @@ interface Props {
   onSetStatus: (id: number, s: WatchStatus | null) => void
   onSetWatched: (id: number, n: number) => void
   onSetRate: (id: number, rate: number) => void
-  onSetMemo: (id: number, memo: CollectMemo) => void
+  onSetMemo: (id: number, patch: CollectMemo) => void // 只含改过的字段,空值 = 清空
+  stored: boolean // 最近一次改动有没有真的存进浏览器
   onSetOverride: (id: number, fix: AirFix | null) => void
   onSubjectInfo: (info: SubjectInfo) => void
   onTag?: (tag: string) => void // 点题材标签 → 按标签筛选
@@ -59,6 +60,7 @@ export function DetailBody(props: Props) {
     onSetWatched,
     onSetRate,
     onSetMemo,
+    stored,
     onSetOverride,
     onSubjectInfo,
     onTag,
@@ -240,6 +242,7 @@ export function DetailBody(props: Props) {
               memo={tracking.memos[show.id]}
               hotTags={info?.hotTags ?? show.tags ?? []}
               myTags={myFrequentTags(tracking)}
+              stored={stored}
               onSave={(m) => onSetMemo(show.id, m)}
             />
           </div>
@@ -414,13 +417,16 @@ function MemoForm({
   memo,
   hotTags,
   myTags,
+  stored,
   onSave,
 }: {
   memo?: CollectMemo
   hotTags: string[]
   myTags: string[]
+  stored: boolean
   onSave: (m: CollectMemo) => void
 }) {
+  const [base, setBase] = useState(memo) // 这份表单是照着哪份记录填的
   const [tagsText, setTagsText] = useState((memo?.tags ?? []).join(' '))
   const [comment, setComment] = useState(memo?.comment ?? '')
   const [priv, setPriv] = useState(memo?.private ?? false)
@@ -430,10 +436,17 @@ function MemoForm({
     () => [...new Set(tagsText.split(/[\s,,、]+/).filter(Boolean))].slice(0, 10),
     [tagsText],
   )
-  const dirty =
-    parsedTags.join(' ') !== (memo?.tags ?? []).join(' ') ||
-    comment.trim() !== (memo?.comment ?? '') ||
-    priv !== (memo?.private ?? false)
+  const dirtyTags = parsedTags.join(' ') !== (base?.tags ?? []).join(' ')
+  const dirtyComment = comment.trim() !== (base?.comment ?? '')
+  const dirtyPriv = priv !== (base?.private ?? false)
+  const dirty = dirtyTags || dirtyComment || dirtyPriv
+  // 表单开着时记录变了(同步拉到新内容):没动过的字段跟着更新,正在改的留着
+  if (memo !== base) {
+    setBase(memo)
+    if (!dirtyTags) setTagsText((memo?.tags ?? []).join(' '))
+    if (!dirtyComment) setComment(memo?.comment ?? '')
+    if (!dirtyPriv) setPriv(memo?.private ?? false)
+  }
 
   const toggleTag = (t: string) => {
     // 函数式更新:同一帧连点多个标签也不丢
@@ -444,11 +457,12 @@ function MemoForm({
   }
 
   const save = () => {
-    const m: CollectMemo = {}
-    if (parsedTags.length > 0) m.tags = parsedTags
-    if (comment.trim()) m.comment = comment.trim()
-    if (priv) m.private = true
-    onSave(m)
+    // 只交改过的字段:没碰过的可能已经在 bgm 上变了,不能拿旧值盖回去
+    onSave({
+      ...(dirtyTags ? { tags: parsedTags } : {}),
+      ...(dirtyComment ? { comment: comment.trim() } : {}),
+      ...(dirtyPriv ? { private: priv } : {}),
+    })
     setSavedAt(Date.now())
   }
 
@@ -490,7 +504,7 @@ function MemoForm({
         <label className="priv">
           <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> {t('仅自己可见')}
         </label>
-        {savedAt > 0 && !dirty && <span className="saved">{t('已保存')}</span>}
+        {savedAt > 0 && !dirty && stored && <span className="saved">{t('已保存')}</span>}
       </div>
     </div>
   )

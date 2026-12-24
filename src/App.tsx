@@ -5,21 +5,21 @@ import {
   BgmAuthError,
   STATUS_TO_TYPE,
   clearPullCache,
-  clearQueue,
-  drainQueue,
-  enqueuePush,
   loadAccount,
   mergeRemote,
+  patchMemo,
   pullCollections,
-  queuedIds,
   saveAccount,
   verifyToken,
 } from './lib/bgm'
+import { cancelStatus, clearQueue, drainQueue, enqueuePush, pushSummary, queuedIds, type PushPatch } from './lib/outbox'
+import { IDLE, type SyncState } from './lib/sync'
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, refreshIfNeeded, type OauthConf } from './lib/oauth'
 import { withViewTransition } from './lib/anim'
-import { LANGS, setLang, t, type Lang } from './lib/i18n'
+import { LANGS, displayName, setLang, t, type Lang } from './lib/i18n'
 import Dropdown from './components/Dropdown'
 import ErrorBoundary from './components/ErrorBoundary'
+import Notice from './components/Notice'
 import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
@@ -164,21 +164,20 @@ export default function App() {
   const [friendErrors, setFriendErrors] = useState<Record<string, string>>({})
   const [now, setNow] = useState(() => Date.now())
   const [account, setAccount] = useState<BgmAccount | null>(() => loadAccount())
-  const [syncState, setSyncState] = useState<{ msg: string; busy: boolean }>({ msg: '', busy: false })
+  const [syncState, setSyncState] = useState<SyncState>(() => ({ ...IDLE, ...pushSummary() }))
   const [oauthConf, setOauthConf] = useState<OauthConf | null>(null)
-  const oauthRef = useRef<OauthConf | null>(null)
 
   // ── 持久化 & 主题 ──────────────────────────────────────────────
+  const [stored, setStored] = useState(true) // 最近一次改动有没有真的存进浏览器
+  const persisted = useMemo(
+    () => ({ settings, tracking, overrides, filters: { cont: contSel, reg: regSel, repMin, src: srcSel, tag: tagSel } }),
+    [settings, tracking, overrides, contSel, regSel, repMin, srcSel, tagSel],
+  )
   useEffect(() => {
-    savePersisted({
-      settings,
-      tracking,
-      overrides,
-      filters: { cont: contSel, reg: regSel, repMin, src: srcSel, tag: tagSel },
-    })
+    setStored(savePersisted(persisted))
     document.documentElement.setAttribute('data-theme', settings.theme)
     document.documentElement.lang = settings.lang
-  }, [settings, tracking, overrides, contSel, regSel, repMin, srcSel, tagSel])
+  }, [persisted, settings.theme, settings.lang])
 
   // 主题切换时给全站颜色一个短暂的渐变窗口(首次挂载不做,避免开屏闪变)
   const themeAnimReady = useRef(false)
@@ -239,81 +238,90 @@ export default function App() {
     trackingRef.current = tracking
   }, [tracking])
 
-  /** OAuth 令牌到期前静默续期;续不回来 → 标记失效。个人令牌原样通过。 */
+  const loggedOut = useCallback((kind: 'expired' | 'invalid') => {
+    setAccount((a) => (a ? { ...a, invalid: true, refreshToken: undefined } : a)) // 续期令牌也被拒了,不用再拿它试
+    setSyncState({ ...IDLE, ...pushSummary(), error: { kind } })
+  }, [])
+
+  /** OAuth 令牌到期前静默续期;bgm 拒绝续期 → 标记失效。个人令牌原样通过。续期服务不通时抛错。 */
   const ensureFresh = useCallback(async (): Promise<BgmAccount | null> => {
     const acc = accountRef.current
-    if (!acc || acc.invalid) return null
-    const fresh = await refreshIfNeeded(oauthRef.current, acc)
+    if (!acc || (acc.invalid && !acc.refreshToken)) return null
+    const fresh = await refreshIfNeeded(acc)
     if (!fresh) {
-      setAccount({ ...acc, invalid: true })
-      setSyncState({ msg: t('登录已过期,请重新登录'), busy: false })
+      loggedOut('expired')
       return null
     }
-    if (fresh !== acc) {
-      accountRef.current = fresh // setAccount 的 effect 是异步的,先手动同步 ref
-      setAccount(fresh)
-    }
-    return fresh
-  }, [])
+    if (fresh === acc) return acc.invalid ? null : acc
+    const next = { ...fresh, invalid: undefined }
+    accountRef.current = next // setAccount 的 effect 是异步的,先手动同步 ref
+    setAccount(next)
+    return next
+  }, [loggedOut])
 
   const drainTimer = useRef<number | null>(null)
   const drainNow = useCallback(async () => {
-    const acc = await ensureFresh()
-    if (!acc) return
     try {
-      await drainQueue(acc)
+      const acc = await ensureFresh()
+      if (acc) await drainQueue(acc)
+      setSyncState((s) => ({ ...s, ...pushSummary() }))
     } catch (e) {
-      if (e instanceof BgmAuthError) setAccount((a) => (a ? { ...a, invalid: true } : a))
+      if (e instanceof BgmAuthError) loggedOut('invalid')
+      else setSyncState((s) => ({ ...s, ...pushSummary() }))
     }
-  }, [ensureFresh])
+  }, [ensureFresh, loggedOut])
   const scheduleDrain = useCallback(() => {
     if (drainTimer.current) window.clearTimeout(drainTimer.current)
     drainTimer.current = window.setTimeout(drainNow, 1500)
   }, [drainNow])
 
   const syncingRef = useRef(false)
+  const triedAt = useRef(0)
   const doSync = useCallback(async (force = false) => {
     if (syncingRef.current) return
     syncingRef.current = true
-    const acc = await ensureFresh()
-    if (!acc) {
-      syncingRef.current = false
-      return
-    }
+    triedAt.current = Date.now()
     setSyncState((s) => ({ ...s, busy: true }))
     try {
-      if (acc.mergedOnce) await drainQueue(acc) // 先推后拉,拉到的就包含本机改动
+      const acc = await ensureFresh()
+      if (!acc) return
+      let pushed = 0
+      if (acc.mergedOnce) pushed += await drainQueue(acc, force) // 先推后拉,拉到的就包含本机改动
       const remote = await pullCollections(acc, force)
       const { tracking: merged, pushes } = mergeRemote(trackingRef.current, remote, !acc.mergedOnce, queuedIds())
       skipLogRef.current = true // 同步合并不是本机操作,不进事件日志
       setTracking(merged)
-      const pushIds = Object.keys(pushes)
-      for (const id of pushIds) enqueuePush(Number(id), pushes[Number(id)])
-      if (pushIds.length) await drainQueue(acc)
+      const pushIds = Object.keys(pushes).map(Number)
+      for (const id of pushIds) enqueuePush(id, pushes[id], STATUS_TO_TYPE[merged.status[id]])
+      if (pushIds.length || !acc.mergedOnce) pushed += await drainQueue(acc)
       if (!acc.mergedOnce) setAccount((a) => (a ? { ...a, mergedOnce: true } : a))
-      const at = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-      setSyncState({
-        msg: t('已同步 {t}', { t: at }) + (pushIds.length ? t(' · 推回 {n} 条', { n: pushIds.length }) : ''),
-        busy: false,
-      })
+      setSyncState({ busy: false, at: Date.now(), pushed, partial: remote.partial, ...pushSummary() })
     } catch (e) {
-      if (e instanceof BgmAuthError) {
-        setAccount((a) => (a ? { ...a, invalid: true } : a))
-        setSyncState({ msg: t('令牌已失效,请重新连接'), busy: false })
-      } else {
-        setSyncState({ msg: t('同步失败:{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false })
-      }
+      if (e instanceof BgmAuthError) loggedOut('invalid')
+      else setSyncState((s) => ({ ...s, ...pushSummary(), error: { kind: 'sync', detail: e instanceof Error ? e.message : String(e) } }))
     } finally {
       syncingRef.current = false
+      setSyncState((s) => (s.busy ? { ...s, busy: false } : s))
     }
-  }, [ensureFresh])
+  }, [ensureFresh, loggedOut])
 
+  // 打开时同步一次;页面摆在前台时每半小时一次,放在后台不拉,切回来再补;断网恢复后立即补一次。
   useEffect(() => {
-    if (!account?.token || account.invalid) return
+    if (!account?.token || (account.invalid && !account.refreshToken)) return
     doSync()
-    const id = window.setInterval(() => doSync(), 30 * 60_000) // 拉取本身有 1h 缓存,间隔只是兜底
-    return () => window.clearInterval(id)
-  }, [account?.token, account?.invalid, doSync])
+    const poll = () => {
+      if (!document.hidden && Date.now() - triedAt.current >= 30 * 60_000) doSync()
+    }
+    const id = window.setInterval(poll, 5 * 60_000)
+    document.addEventListener('visibilitychange', poll)
+    const online = () => doSync()
+    window.addEventListener('online', online)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', poll)
+      window.removeEventListener('online', online)
+    }
+  }, [account?.token, account?.invalid, account?.refreshToken, doSync])
 
   const bgmLogin = useCallback(async (token: string) => {
     const me = await verifyToken(token.trim()) // 失败抛错,由设置页展示
@@ -325,16 +333,15 @@ export default function App() {
     if (acc) clearPullCache(acc.username)
     clearQueue()
     setAccount(null) // 本机追番记录保留
-    setSyncState({ msg: '', busy: false })
+    setSyncState(IDLE)
   }, [])
 
   // OAuth(可选):读站点根目录 oauth.json;URL 带 ?code= 时完成一键登录
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const conf = await fetchOauthConf()
+      const conf = await fetchOauthConf().catch(() => null)
       if (!alive) return
-      oauthRef.current = conf
       setOauthConf(conf)
       if (!conf) return
       try {
@@ -342,7 +349,7 @@ export default function App() {
         if (acc && alive) setAccount(acc) // 触发首次双向合并
       } catch (e) {
         if (!alive) return
-        setSyncState({ msg: t('Bangumi 登录失败:{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false })
+        setSyncState((s) => ({ ...s, error: { kind: 'login', detail: e instanceof Error ? e.message : String(e) } }))
         setShowSettings(true) // 让错误立刻可见
       }
     })()
@@ -352,8 +359,8 @@ export default function App() {
   }, [])
 
   const oauthLogin = useCallback(() => {
-    if (oauthRef.current) beginOauthLogin(oauthRef.current)
-  }, [])
+    if (oauthConf) beginOauthLogin(oauthConf)
+  }, [oauthConf])
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000)
@@ -640,6 +647,17 @@ export default function App() {
     return { total, watching, behindTotal }
   }, [effShows, tracking, now, archive, upcomingSel])
 
+  /** 改动入队;没登录或令牌已失效就只留在本机 */
+  const push = useCallback(
+    (id: number, patch: PushPatch, cur: WatchStatus) => {
+      const acc = accountRef.current
+      if (!acc || acc.invalid) return
+      enqueuePush(id, patch, STATUS_TO_TYPE[cur])
+      scheduleDrain()
+    },
+    [scheduleDrain],
+  )
+
   const setStatus = useCallback(
     (id: number, s: WatchStatus | null) => {
       setTracking((t) => {
@@ -648,51 +666,37 @@ export default function App() {
         else status[id] = s
         return { ...t, status }
       })
-      // bgm API 无"删除收藏",本地取消追番不回写
-      const acc = accountRef.current
-      if (acc && !acc.invalid && s !== null) {
-        enqueuePush(id, { type: STATUS_TO_TYPE[s] })
-        scheduleDrain()
-      }
+      if (s !== null) push(id, { type: STATUS_TO_TYPE[s] }, s)
+      // bgm API 无"删除收藏",本地取消追番不回写;还没送出去的那次改动撤回
+      else if (accountRef.current) cancelStatus(accountRef.current.username, id)
     },
-    [scheduleDrain],
+    [push],
   )
 
+  // 进度、评分、标签都挂在收藏上:没收藏的只存本机,不替用户在 bgm 上新建一条
   const setWatched = useCallback(
     (id: number, n: number) => {
       setTracking((t) => ({ ...t, watched: { ...t.watched, [id]: n } }))
-      const acc = accountRef.current
-      if (acc && !acc.invalid) {
-        const st = trackingRef.current.status[id] ?? 'watching' // 改进度即视为在看
-        enqueuePush(id, { type: STATUS_TO_TYPE[st], ep: n })
-        scheduleDrain()
-      }
+      const st = trackingRef.current.status[id]
+      if (st) push(id, { ep: n }, st)
     },
-    [scheduleDrain],
+    [push],
   )
 
+  /** patch 只含改过的字段,空值 = 清空 */
   const setMemo = useCallback(
-    (id: number, memo: CollectMemo) => {
+    (id: number, patch: CollectMemo) => {
       setTracking((t) => {
         const memos = { ...t.memos }
-        if (Object.keys(memo).length === 0) delete memos[id]
-        else memos[id] = memo
+        const memo = patchMemo(memos[id], patch)
+        if (memo) memos[id] = memo
+        else delete memos[id]
         return { ...t, memos }
       })
-      const acc = accountRef.current
       const st = trackingRef.current.status[id]
-      if (acc && !acc.invalid && st) {
-        // 全量三字段一起写回,空值即清空,与 bgm 收藏面板语义一致
-        enqueuePush(id, {
-          type: STATUS_TO_TYPE[st],
-          tags: memo.tags ?? [],
-          comment: memo.comment ?? '',
-          private: memo.private ?? false,
-        })
-        scheduleDrain()
-      }
+      if (st) push(id, patch, st)
     },
-    [scheduleDrain],
+    [push],
   )
 
   const setRate = useCallback(
@@ -703,15 +707,10 @@ export default function App() {
         else rates[id] = rate
         return { ...t, rates }
       })
-      const acc = accountRef.current
       const st = trackingRef.current.status[id]
-      // bgm 的评分挂在收藏上:未收藏只存本机,不回写
-      if (acc && !acc.invalid && st) {
-        enqueuePush(id, { type: STATUS_TO_TYPE[st], rate })
-        scheduleDrain()
-      }
+      if (st) push(id, { rate }, st)
     },
-    [scheduleDrain],
+    [push],
   )
 
   const patchSettings = useCallback((patch: Partial<Settings>) => {
@@ -823,6 +822,11 @@ export default function App() {
 
   const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
+
+  const nameOf = (id: number) => {
+    const s = shows?.find((x) => x.id === id) ?? effShows?.find((x) => x.id === id)
+    return s ? displayName(s) : `#${id}`
+  }
 
   const subPage = (el: ReactNode) => (
     <ErrorBoundary key={page} onBack={() => gotoPage('timetable')}>
@@ -1106,6 +1110,11 @@ export default function App() {
 
       )}
 
+      {!stored && <Notice err>{t('浏览器存储空间不足,最近的改动未保存。请在设置中导出追番数据,再清理浏览器存储空间。')}</Notice>}
+      {account && !account.invalid && syncState.failed.length > 0 && (
+        <Notice err>{t('{n} 条改动未能写回 bgm.tv,原因见设置。', { n: syncState.failed.length })}</Notice>
+      )}
+
       {page === 'stats' ? (
         <div className="content-row">
           <div className="view-area">
@@ -1227,6 +1236,7 @@ export default function App() {
               onSetWatched={setWatched}
               onSetRate={setRate}
               onSetMemo={setMemo}
+              stored={stored}
               onSetOverride={setOverride}
               onSubjectInfo={applySubjectInfo}
               onClose={() => setOpenId(null)}
@@ -1248,6 +1258,7 @@ export default function App() {
           onSetWatched={setWatched}
           onSetRate={setRate}
           onSetMemo={setMemo}
+          stored={stored}
           onSetOverride={setOverride}
           onSubjectInfo={applySubjectInfo}
           onTag={searchTag}
@@ -1269,6 +1280,8 @@ export default function App() {
           friendErrors={friendErrors}
           account={account}
           sync={syncState}
+          nameOf={nameOf}
+          backup={persisted}
           oauth={oauthConf}
           onOauthLogin={oauthLogin}
           onLogin={bgmLogin}

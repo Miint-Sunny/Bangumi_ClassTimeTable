@@ -17,23 +17,28 @@ export interface OauthConf {
 
 let confPromise: Promise<OauthConf | null> | null = null
 
-/** 读站点根目录的 oauth.json;不存在(404)= 未启用 OAuth */
+/** 读站点根目录的 oauth.json;不存在(404)= 未启用 OAuth。没读到(断网)会抛错,下次调用重新读。 */
 export function fetchOauthConf(): Promise<OauthConf | null> {
-  confPromise ??= fetch('oauth.json', { cache: 'no-cache' })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((c) => {
-      if (!(c && c.clientId && c.tokenProxy && c.redirectUri)) return null
-      // OAuth 只在注册的回调域名上启用:github.io 镜像/本地开发自动隐藏按钮,
-      // 避免授权后被 bgm.tv 弹回另一个域名造成困惑(镜像上个人令牌登录仍可用)
-      try {
-        if (new URL(c.redirectUri).origin !== location.origin) return null
-      } catch {
-        return null
-      }
-      return c as OauthConf
-    })
-    .catch(() => null)
+  confPromise ??= readConf().catch((e) => {
+    confPromise = null
+    throw e
+  })
   return confPromise
+}
+
+async function readConf(): Promise<OauthConf | null> {
+  const r = await fetch('oauth.json', { cache: 'no-cache' })
+  if (r.status >= 500) throw new Error(`oauth.json: HTTP ${r.status}`)
+  const c = r.ok ? await r.json().catch(() => null) : null
+  if (!(c && c.clientId && c.tokenProxy && c.redirectUri)) return null
+  // OAuth 只在注册的回调域名上启用:github.io 镜像/本地开发自动隐藏按钮,
+  // 避免授权后被 bgm.tv 弹回另一个域名造成困惑(镜像上个人令牌登录仍可用)
+  try {
+    if (new URL(c.redirectUri).origin !== location.origin) return null
+  } catch {
+    return null
+  }
+  return c as OauthConf
 }
 
 const STATE_KEY = 'btt:oauth:state'
@@ -52,6 +57,9 @@ export function beginOauthLogin(conf: OauthConf) {
   location.href = u.toString()
 }
 
+/** bgm 明确拒绝(授权码或续期令牌无效),与断网、服务故障区分开 */
+export class OauthDenied extends Error {}
+
 async function proxy(
   conf: OauthConf,
   path: '/oauth/token' | '/oauth/refresh',
@@ -64,7 +72,8 @@ async function proxy(
   })
   const data = await resp.json().catch(() => ({}))
   if (!resp.ok || !data.access_token) {
-    throw new Error(data.error_description || data.error || `HTTP ${resp.status}`)
+    const msg = data.error_description || data.error || `HTTP ${resp.status}`
+    throw resp.status >= 400 && resp.status < 500 && resp.status !== 429 ? new OauthDenied(msg) : new Error(msg)
   }
   return data
 }
@@ -93,14 +102,17 @@ export async function completeOauthLogin(conf: OauthConf): Promise<BgmAccount | 
 }
 
 /**
- * OAuth 令牌到期前 24h 内静默续期。
- * 返回续期后的账号(无需续期时原样返回);已过期且续不回来时返回 null(= 判定失效)。
+ * OAuth 令牌到期前 24h 内静默续期,无需续期时原样返回。
+ * bgm 拒绝续期而且旧令牌也过期了,返回 null(= 判定失效);
+ * 续期服务暂时不通时,旧令牌没过期就先用着,过期了抛错,下次再续。
  */
-export async function refreshIfNeeded(conf: OauthConf | null, acc: BgmAccount): Promise<BgmAccount | null> {
+export async function refreshIfNeeded(acc: BgmAccount): Promise<BgmAccount | null> {
   if (acc.kind !== 'oauth' || !acc.refreshToken || !acc.expiresAt) return acc
   if (acc.expiresAt - Date.now() > 24 * 3600_000) return acc
-  if (!conf) return acc.expiresAt < Date.now() ? null : acc
+  const expired = () => acc.expiresAt! < Date.now()
   try {
+    const conf = await fetchOauthConf()
+    if (!conf) return expired() ? null : acc
     const tok = await proxy(conf, '/oauth/refresh', { refresh_token: acc.refreshToken, redirect_uri: conf.redirectUri })
     return {
       ...acc,
@@ -108,8 +120,9 @@ export async function refreshIfNeeded(conf: OauthConf | null, acc: BgmAccount): 
       refreshToken: tok.refresh_token ?? acc.refreshToken,
       expiresAt: Date.now() + (tok.expires_in ?? 7 * 86400) * 1000,
     }
-  } catch {
-    // 网络抖动时旧令牌可能还能用;真过期才判失效
-    return acc.expiresAt < Date.now() ? null : acc
+  } catch (e) {
+    if (!expired()) return acc
+    if (e instanceof OauthDenied) return null
+    throw e
   }
 }

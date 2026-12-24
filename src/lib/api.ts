@@ -6,11 +6,11 @@
  */
 
 import { p1, v0, withP1Fallback } from './p1'
+import { CACHE_PREFIX, clearCaches, saveItem } from './storage'
 
 const API = 'https://api.bgm.tv'
 /** 同源转发前缀:生产由 worker.js 的 /api/bgm/* 承担,开发期由 vite proxy 承担;GitHub Pages 镜像没有 */
 const PROXY = `${import.meta.env.BASE_URL}api/bgm`
-const CACHE_PREFIX = 'btt:cache:'
 
 let proxyMissing = false // 镜像站:代理路径落到静态 404/SPA 页,本次会话不再试
 let preferProxy = false // 代理成功过一次后本次会话直接走代理,免得每次先撞一下直连
@@ -72,20 +72,18 @@ export function readCache<T>(key: string, ttlMs: number): T | null {
 }
 
 export function writeCache<T>(key: string, v: T) {
-  try {
-    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), v }))
-  } catch {
-    // 配额满:清掉本项目的缓存再试一次,失败就放弃(下次重新拉)
-    try {
-      for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k)
-      localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), v }))
-    } catch {}
-  }
+  saveItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), v }))
 }
 
-export function clearApiCache() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k)
+/** 就地改缓存内容,不刷新它的拉取时间;没有缓存就什么也不做 */
+export function updateCache<T>(key: string, fn: (v: T) => T) {
+  try {
+    const e = JSON.parse(localStorage.getItem(CACHE_PREFIX + key) ?? 'null') as CacheEntry<T> | null
+    if (e) saveItem(CACHE_PREFIX + key, JSON.stringify({ t: e.t, v: fn(e.v) }))
+  } catch {}
 }
+
+export const clearApiCache = clearCaches
 
 export function clearCacheKey(key: string) {
   try {

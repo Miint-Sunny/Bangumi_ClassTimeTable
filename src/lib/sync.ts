@@ -1,0 +1,39 @@
+/** 同步状态怎么说给用户听:只存事实,显示时再按界面语言成文 */
+import { t } from './i18n'
+import { SHORT_EPS, type PushSummary } from './outbox'
+
+export interface SyncState extends PushSummary {
+  busy: boolean
+  at?: number // 上次同步完成的时刻
+  pushed?: number // 上次同步写回了几条
+  partial?: boolean // 收藏太多,没读全
+  error?: { kind: 'login' | 'expired' | 'invalid' | 'sync'; detail?: string }
+}
+export const IDLE: SyncState = { busy: false, waiting: 0, failed: [] }
+
+const LISTED = 3
+
+const reasonText = (r: string) => (r.startsWith(SHORT_EPS) ? t('bgm 的章节列表只有 {n} 集', { n: r.slice(SHORT_EPS.length) }) : r)
+/** 有状态码的给状态码;其余都是没连上 */
+const netText = (detail = '') => /HTTP \d+/.exec(detail)?.[0] ?? t('无法连接 bgm.tv')
+
+export function syncLines(s: SyncState, nameOf: (id: number) => string): { text: string; err: boolean }[] {
+  const out: { text: string; err: boolean }[] = []
+  const add = (err: boolean, ...parts: string[]) => out.push({ err, text: parts.join(' · ') })
+  if (s.error) {
+    const { kind, detail = '' } = s.error
+    if (kind === 'login') add(true, t('Bangumi 登录失败:{e}', { e: detail }))
+    else if (kind === 'expired') add(true, t('登录已过期,请重新登录'))
+    else if (kind === 'invalid') add(true, t('令牌已失效,请重新连接'))
+    else add(true, t('同步失败:{e}', { e: netText(detail) }))
+  }
+  const facts: string[] = []
+  if (s.at && !s.error) facts.push(t('已同步 {t}', { t: new Date(s.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }))
+  if (s.pushed && !s.error) facts.push(t('已写回 {n} 条', { n: s.pushed }))
+  if (s.waiting) facts.push(t('{n} 条待写回', { n: s.waiting }))
+  if (facts.length) add(false, ...facts)
+  for (const f of s.failed.slice(0, LISTED)) add(true, t('《{name}》写回失败:{e}', { name: nameOf(f.id), e: reasonText(f.reason) }))
+  if (s.failed.length > LISTED) add(true, t('另有 {n} 条写回失败', { n: s.failed.length - LISTED }))
+  if (s.partial) add(false, t('每种收藏状态最多同步 4000 部,其余未同步'))
+  return out
+}
