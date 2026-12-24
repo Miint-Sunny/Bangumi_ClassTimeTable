@@ -127,6 +127,16 @@ test('离开后凭凭据回来,其他人看到的在线名单跟着更新', asyn
   assert.deepEqual(ws.sent.at(-1)?.online, ['主持人', '小明'])
 })
 
+test('休眠后醒来(内存清空、连接还在):房间照旧,在线的人不变', async () => {
+  const r = await site().create()
+  const a = await r.join({ nick: '小明' })
+  r.raw.sockets.push(socket('host'), socket(a.mid))
+  r.raw.room = new Room(r.raw.room.state) // 运行时唤醒对象时会重新构造
+  assert.deepEqual((await r.state()).online, ['主持人', '小明'])
+  assert.equal((await r.vote(a, 1, 'wish', 1)).status, 200)
+  assert.deepEqual(r.raw.sockets[0].sent.at(-1).tally['1'].wish, ['小明'])
+})
+
 test('没有来源的脚本开不了房;同一网络每小时限 20 间', async () => {
   const s = site()
   const body = { season: '202701', order: [1], nick: 'h' }

@@ -6,6 +6,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Show } from '../types'
 import { fetchSubject } from '../lib/api'
+import { fetchBangumiData } from '../lib/bangumiData'
+import { seasonLineup } from '../lib/discuss'
+import { fetchEnhance } from '../lib/merge'
 import { joinRoom, RoomError, roomShows, roomState, VOTE_LABEL, VOTES, type RoomShow, type Vote } from '../lib/room'
 import { joinCodeOf, loadNick, loadSeat, saveNick, saveSeat } from '../lib/roomStore'
 import { useRoom, type RoomConn } from '../lib/useRoom'
@@ -36,6 +39,14 @@ const explain = (e: unknown): string => {
   if (e.status === 404 || e.message === 'bad path') return t('房间不存在或已过期')
   if (e.status === 429) return t('房间人数已满')
   return t('无法连接房间：{e}', { e: e.message })
+}
+
+/** 作品资料:开房时存在房间里;改版前的页面开的房间没有,用本站的数据包 */
+async function lineupOf(code: string, season: string): Promise<RoomShow[]> {
+  const list = await roomShows(code)
+  if (list.length) return list
+  const [bd, enh] = await Promise.all([fetchBangumiData(), fetchEnhance()])
+  return seasonLineup({ bd, enh }, season)?.shows ?? []
 }
 
 const SETTLE_MS = 500 // 主持人刚翻页时,手指可能正要按上一部的按钮
@@ -101,14 +112,14 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
 
-  // 作品资料:开房时存在房间里,取一次就够
-  const joined = !!conn
+  // 作品资料取一次就够
+  const season = conn?.initial?.season
   useEffect(() => {
-    if (!joined) return
+    if (season === undefined) return
     let alive = true
     let timer = 0
     const get = () =>
-      roomShows(code)
+      lineupOf(code, season)
         .then((list) => alive && setShows(new Map(list.map((s) => [s.id, asShow(s)]))))
         .catch(() => {
           if (alive) timer = window.setTimeout(get, 3000)
@@ -118,7 +129,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [joined, code])
+  }, [season, code])
 
   const id = rs?.current ?? null
   const cur = useMemo(() => (id === null ? null : (shows.get(id) ?? asShow({ id, nameCn: '', nameJp: '' }))), [id, shows])
