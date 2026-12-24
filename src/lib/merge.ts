@@ -4,7 +4,7 @@ import type { BdBundle, BdItem } from './bangumiData'
 import { fetchDataFile } from './dataFile'
 import { seasonStartOf } from './seasons'
 import { epTime } from './schedule'
-import { DAY_MS, JST, currentSeason, nextSeason, pad, partsInZone } from './time'
+import { DAY_MS, JST, currentSeason, isoWeekday, nextSeason, pad, partsInZone } from './time'
 
 /** yuc 增强数据(public/data/enhance.json,由 refresh-data skill 生成) */
 export interface EnhanceEntry {
@@ -65,12 +65,6 @@ export async function fetchEnhance(): Promise<EnhanceData> {
 }
 export const NO_ENHANCE: EnhanceData = { entries: {}, regions: {} }
 
-const isoWeekdayOf = (iso: string): number => {
-  const [y, m, d] = iso.split('-').map(Number)
-  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-  return wd === 0 ? 7 : wd
-}
-
 /** 首播的日历日(JST):深夜档归前一天,与"1/6 深夜 24:30"的说法一致 */
 export const airDateJst = (begin: number): string => {
   const p = partsInZone(begin - 5 * 3600_000, JST)
@@ -126,7 +120,7 @@ function fromYuc(u: YucShow, bd: BdBundle, enhData: EnhanceData): Show {
     nameJp: u.titleJp || u.title,
     image: lite?.i,
     epsTotal: lite?.e,
-    airWeekdayJst: u.dayOfWeek ?? (u.startDate ? isoWeekdayOf(u.startDate) : undefined),
+    airWeekdayJst: u.dayOfWeek ?? (u.startDate ? isoWeekday(u.startDate) : undefined),
     periodDays: 7,
     sites: [],
     fromCalendar: false,

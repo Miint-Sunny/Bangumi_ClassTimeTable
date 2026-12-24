@@ -7,22 +7,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Show } from '../types'
 import { fetchSubject } from '../lib/api'
 import { fetchBangumiData } from '../lib/bangumiData'
-import { seasonLineup } from '../lib/discuss'
+import { premiereText, seasonLineup } from '../lib/discuss'
 import { fetchEnhance } from '../lib/merge'
 import { joinRoom, RoomError, roomShows, roomState, VOTE_LABEL, VOTES, type RoomShow, type RoomState, type Vote } from '../lib/room'
 import { joinCodeOf, loadNick, loadSeat, saveNick, saveSeat } from '../lib/roomStore'
 import { useRoom, type RoomConn } from '../lib/useRoom'
 import { TIER_LABEL, TIERS } from '../lib/consensus'
 import { NO_VOTES, resultBoard } from '../lib/results'
-import { displayName, subName, t, wdFull } from '../lib/i18n'
+import { displayName, subName, t } from '../lib/i18n'
 import './discuss.css'
 
-const isoWeekday = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number)
-  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-  return wd === 0 ? 7 : wd
-}
-const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
 const asShow = (s: RoomShow): Show => ({ periodDays: 7, sites: [], fromCalendar: false, ...s })
 
 /** 房间码取自地址;在同一个标签页改开另一个邀请链接时整页重来 */
@@ -313,7 +307,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
                 {title && (
                   <div className="dq-sub">
                     {[
-                      cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}${cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}` : t('日期待定'),
+                      premiereText(cur),
                       cur.web && t('网络放送'),
                       cur.sourceType,
                       cur.wish !== undefined && t('{n} 人想看', { n: cur.wish }),

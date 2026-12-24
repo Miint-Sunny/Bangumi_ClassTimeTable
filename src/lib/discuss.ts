@@ -5,10 +5,11 @@
 import type { Settings, Show } from '../types'
 import { daysToPremiere } from './airings'
 import type { BdBundle } from './bangumiData'
+import { t, wdFull } from './i18n'
 import { airDateJst, buildUpcoming, type EnhanceData } from './merge'
 import { loadHostRoom } from './roomStore'
 import { seasonStartOf } from './seasons'
-import { currentSeason, DAY_MS, nextSeason } from './time'
+import { currentSeason, DAY_MS, isoWeekday, md, nextSeason } from './time'
 
 export interface SeasonSource {
   bd: BdBundle
@@ -55,3 +56,7 @@ export function pickDiscussion(src: SeasonSource, now: number): Lineup | null {
 /** 距名单里下一部开播的天数。与名单显示的日期一致,不计先行放出 */
 export const daysToNext = (shows: Show[], settings: Settings, now: number): number | null =>
   daysToPremiere(shows.map((s) => ({ ...s, airFix: undefined })), settings, now)
+
+/** 首播日一行:"10/3 周六",深夜档标"深夜";没有日期写"日期待定" */
+export const premiereText = (s: Pick<Show, 'firstAirDate' | 'airHint'>): string =>
+  s.firstAirDate ? `${md(s.firstAirDate)} ${wdFull(isoWeekday(s.firstAirDate))}${s.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}` : t('日期待定')

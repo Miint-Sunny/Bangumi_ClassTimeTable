@@ -1,5 +1,6 @@
 /** 备份:追番记录(含取消记录)、设置、筛选、放送校正,加上只存在本机的操作日志(时间胶囊)和讨论会标记。不含令牌、写回队列和房间凭据。 */
 import type { Edited, Tracking } from '../types'
+import { downloadBlob } from './download'
 import { t } from './i18n'
 import { FIELDS, Ledger, localRow } from './reconcile'
 import { saveItem } from './storage'
@@ -23,12 +24,9 @@ export function makeBackup(data: Persisted): string {
 
 /** 把追番数据存成文件下载 */
 export function downloadBackup(data: Persisted) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([makeBackup(data)], { type: 'application/json' }))
   const d = new Date()
-  a.download = `bangumi-timetable-backup-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`
-  a.click()
-  URL.revokeObjectURL(a.href)
+  const day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+  downloadBlob(new Blob([makeBackup(data)], { type: 'application/json' }), `bangumi-timetable-backup-${day}.json`)
 }
 
 /** 读备份文件;不是备份、或关键内容对不上时抛错。认得旧版(没有 log、discuss)和裸 Persisted 格式。 */

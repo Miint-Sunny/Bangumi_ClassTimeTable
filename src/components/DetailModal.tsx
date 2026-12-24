@@ -6,7 +6,7 @@ import { memoEdits } from '../lib/bgm'
 import { airedEps, behindCount } from '../lib/progress'
 import { MIN_VOTES, fmtVotes } from '../lib/score'
 import { epCountable, nextEpisode, totalEps } from '../lib/schedule'
-import { displayTz, pad, partsInZone, relTime, slotFor } from '../lib/time'
+import { displayTz, isoWeekday, pad, partsInZone, relTime, slotFor } from '../lib/time'
 import { continuity } from '../lib/progress'
 import { paren, displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
 import { useEscape } from '../lib/keys'
@@ -14,9 +14,8 @@ import { MAX_TAGS } from '../lib/reconcile'
 
 /** YYYY-MM-DD → 本地化的"10月3日(周六)" */
 const fmtIsoDate = (iso: string): string => {
-  const [y, m, d] = iso.split('-').map(Number)
-  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-  return fmtMDW(m, d, wd === 0 ? 7 : wd)
+  const [, m, d] = iso.split('-').map(Number)
+  return fmtMDW(m, d, isoWeekday(iso))
 }
 
 interface Props {

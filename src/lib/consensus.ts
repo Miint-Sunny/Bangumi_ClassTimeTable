@@ -4,6 +4,7 @@
  */
 import type { Show } from '../types'
 import { displayName, t } from './i18n'
+import { md } from './time'
 
 export interface VoteNames {
   wish: string[]
@@ -29,8 +30,6 @@ export const TIER_LABEL: Record<Tier, string> = { all: '全员想看', some: '�
 type Kind = 'wish' | 'maybe' | 'skip' | 'ref'
 const KINDS: Kind[] = ['wish', 'maybe', 'skip', 'ref']
 export const KIND_LABEL: Record<Kind, string> = { wish: '想看', maybe: '观望', skip: '跳过', ref: 'Bangumi 想看' }
-
-const md = (iso?: string) => (iso ? `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}` : '')
 
 export function buildBoard(list: Show[], votesFor: (id: number) => VoteNames): Board {
   const rows: BoardRow[] = []
@@ -208,12 +207,4 @@ export async function renderBoardPng(board: Board, title: string, total: number)
   ctx.fillText([board.unvoted ? t('未投票 {n} 部', { n: board.unvoted }) : '', 'bgmtimetable.com'].filter(Boolean).join(' · '), pad, y)
 
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'))
-}
-
-export function downloadBlob(blob: Blob, filename: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = filename
-  a.click()
-  window.setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }

@@ -15,15 +15,18 @@ import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, hostSeat, RoomError, VOTE_LABEL, VOTES, type RoomState, type Vote } from '../lib/room'
 import { joinUrl, loadHostRoom, saveHostRoom, type HostRoom } from '../lib/roomStore'
 import { useRoom, type RoomConn } from '../lib/useRoom'
+import { downloadBlob } from '../lib/download'
 import { loadResults, NO_VOTES, resultBoard, saveResult, type SavedResult } from '../lib/results'
-import { boardText, buildBoard, downloadBlob, renderBoardPng, type VoteNames } from '../lib/consensus'
+import { boardText, buildBoard, renderBoardPng, type VoteNames } from '../lib/consensus'
 import { fmtSeason, seasonStartOf } from '../lib/seasons'
-import { daysToNext, type Lineup } from '../lib/discuss'
-import { displayName, subName, t, wdFull } from '../lib/i18n'
+import { daysToNext, premiereText, type Lineup } from '../lib/discuss'
+import { displayName, subName, t } from '../lib/i18n'
 import Dropdown from './Dropdown'
 import { Dialog, InviteDialog, ResultTable, VotePanel, type Voter } from './DiscussParts'
 import './discuss.css'
 import { useKeys } from '../lib/keys'
+import { md } from '../lib/time'
+import { readJson, writeJson } from '../lib/storage'
 
 interface Props {
   discussion: Lineup | null | undefined // undefined = 数据还没到;null = 两季都没有可讨论的
@@ -46,26 +49,6 @@ const ONE_COLUMN = '(max-width: 860px)' // 与 discuss.css 的单栏断点一致
 const LEAD_FACTS = 3 // 手机上封面右侧只放前三项(首播、来源、制作公司),其余在封面下方占整行
 const marksKey = (season: string) => `btt:discuss:${season}`
 const posKey = (season: string) => `btt:discuss:pos:${season}`
-const readJson = <T,>(k: string, fallback: T): T => {
-  try {
-    const raw = localStorage.getItem(k)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-const writeJson = (k: string, v: unknown) => {
-  try {
-    localStorage.setItem(k, JSON.stringify(v))
-  } catch {}
-}
-
-const isoWeekday = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number)
-  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-  return wd === 0 ? 7 : wd
-}
-const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
 const fmtTime = (at: number) => {
   const d = new Date(at)
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
@@ -408,7 +391,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
         [
           t('首播'),
           [
-            cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}${cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}` : t('日期待定'),
+            premiereText(cur),
             cur.web && t('网络放送'),
             cur.early && t('{d} 先行放出', { d: md(cur.early) }),
           ]

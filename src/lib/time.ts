@@ -155,3 +155,12 @@ export function isCarryOver(show: Show, seasonStart: number): boolean {
 export function dayOrder(weekStart: 1 | 7): number[] {
   return weekStart === 1 ? [1, 2, 3, 4, 5, 6, 7] : [7, 1, 2, 3, 4, 5, 6]
 }
+
+/** YYYY-MM-DD 是星期几(ISO 1..7) */
+export const isoWeekday = (iso: string): number => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() || 7
+}
+
+/** YYYY-MM-DD → "10/3" */
+export const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
