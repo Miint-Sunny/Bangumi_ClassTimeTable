@@ -151,10 +151,21 @@ def find_aligned(yyyymm: str) -> Path | None:
     return p if p.is_file() else None
 
 
-def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> None:
+def region_of(lang: str | None, marked: str | None) -> str | None:
+    """与 src/lib/merge.ts 的 regionOf 相同:None = 日本;bangumi-data 的 lang 优先于 enhance.json 的判定。"""
+    if lang and lang != "ja":
+        return "cn" if lang.startswith("zh") else "xx"
+    if not marked or marked == "ja":
+        return None
+    return "unknown" if marked == "ja?" else marked
+
+
+def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict],
+         regions: dict[str, str] | None = None) -> None:
     ss = season_start(yyyymm)
     lo, hi = ss - timedelta(days=14), ss + timedelta(days=92)
     shows: dict[int, dict] = {}
+    langs: dict[int, str | None] = {}
 
     # ── bangumi-data:季度窗口内开播的 tv/web ──
     for it in bd_items:
@@ -184,6 +195,7 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
         if not bgm_id:
             continue
         end = parse_bd_time(it.get("end"))
+        langs[bgm_id] = it.get("lang")
         shows[bgm_id] = {
             "id": bgm_id,
             "nameCn": (it.get("titleTranslate") or {}).get("zh-Hans", [None])[0] or it.get("title"),
@@ -245,6 +257,11 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
         if sid in shows:
             shows[sid]["air"] = air
 
+    for sid, entry in shows.items():
+        region = region_of(langs.get(sid), (regions or {}).get(str(sid)))
+        if region:
+            entry["region"] = region
+
     # ── 官方 subject API:封面/评分/集数 ──
     out_path = OUT_DIR / f"season-{yyyymm}.json"
     old: dict[int, dict] = {}
@@ -305,15 +322,17 @@ def main() -> None:
     bd_items = raw.get("items") or raw
 
     enhance_air: dict[str, dict] = {}
+    regions: dict[str, str] = {}
     enh_path = OUT_DIR / "enhance.json"
     if enh_path.is_file():
         enh = json.loads(enh_path.read_text(encoding="utf-8"))
         for k, v in (enh.get("entries") or {}).items():
             if v.get("air"):
                 enhance_air[k] = v["air"]
+        regions = enh.get("regions") or {}
 
     for yyyymm in args.seasons:
-        bake(yyyymm, bd_items, enhance_air)
+        bake(yyyymm, bd_items, enhance_air, regions)
 
     manifest = sorted(
         (p.stem.removeprefix("season-") for p in OUT_DIR.glob("season-*.json")),
