@@ -7,6 +7,7 @@ import { epCountable, nextEpisode, totalEps } from '../lib/schedule'
 import { displayTz, pad, partsInZone, relTime, slotFor } from '../lib/time'
 import { continuity } from '../lib/progress'
 import { displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
+import { useEscape } from '../lib/keys'
 
 /** YYYY-MM-DD → 本地化的"10月3日(周六)" */
 const fmtIsoDate = (iso: string): string => {
@@ -88,11 +89,7 @@ export function DetailBody(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listed.id])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose, false) // 宽屏时它是侧栏,方向键仍归课表
 
   // 课表里还没有总集数的,先用刚取到的:已播、落后、下一集都按它算
   const show = useMemo(() => (listed.epsTotal || !info?.eps ? listed : { ...listed, epsTotal: info.eps }), [listed, info?.eps])
@@ -383,6 +380,7 @@ export function DetailBody(props: Props) {
           {editingFix ? (
             <FixEditor
               show={show}
+              hasLocal={hasLocalOverride}
               onSave={(fix) => {
                 onSetOverride(show.id, fix)
                 setEditingFix(false)
@@ -415,6 +413,9 @@ function myFrequentTags(tracking: Tracking): string[] {
     .map(([t]) => t)
 }
 
+const MAX_TAGS = 10
+const splitTags = (s: string) => [...new Set(s.split(/[\s,，、]+/).filter(Boolean))]
+
 /** 收藏面板的标签/吐槽/可见性(对齐 bgm 的加入收藏窗口),显式保存 */
 function MemoForm({
   memo,
@@ -435,10 +436,8 @@ function MemoForm({
   const [priv, setPriv] = useState(memo?.private ?? false)
   const [savedAt, setSavedAt] = useState(0)
 
-  const parsedTags = useMemo(
-    () => [...new Set(tagsText.split(/[\s,,、]+/).filter(Boolean))].slice(0, 10),
-    [tagsText],
-  )
+  const parsedTags = useMemo(() => splitTags(tagsText), [tagsText])
+  const tooMany = parsedTags.length > MAX_TAGS
   const dirtyTags = parsedTags.join(' ') !== (base?.tags ?? []).join(' ')
   const dirtyComment = comment.trim() !== (base?.comment ?? '')
   const dirtyPriv = priv !== (base?.private ?? false)
@@ -454,8 +453,8 @@ function MemoForm({
   const toggleTag = (t: string) => {
     // 函数式更新:同一帧连点多个标签也不丢
     setTagsText((prev) => {
-      const cur = [...new Set(prev.split(/[\s,,、]+/).filter(Boolean))]
-      return (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).slice(0, 10).join(' ')
+      const cur = splitTags(prev)
+      return (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(' ')
     })
   }
 
@@ -501,12 +500,13 @@ function MemoForm({
         onChange={(e) => setComment(e.target.value)}
       />
       <div className="memo-actions">
-        <button className="iconbtn accent" disabled={!dirty} onClick={save}>
+        <button className="iconbtn accent" disabled={!dirty || tooMany} onClick={save}>
           {t('保存')}
         </button>
         <label className="priv">
           <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> {t('仅自己可见')}
         </label>
+        {tooMany && <span style={{ color: 'var(--red)', fontSize: 11 }}>{t('标签不超过 {n} 个', { n: MAX_TAGS })}</span>}
         {savedAt > 0 && !dirty && stored && <span className="saved">{t('已保存')}</span>}
       </div>
     </div>
@@ -542,11 +542,13 @@ const inputToIso = (v: string): string | undefined => {
 
 function FixEditor({
   show,
+  hasLocal,
   onSave,
   onClear,
   onCancel,
 }: {
   show: Show
+  hasLocal: boolean
   onSave: (fix: AirFix) => void
   onClear: () => void
   onCancel: () => void
@@ -621,9 +623,11 @@ function FixEditor({
         <button className="iconbtn" disabled={preview === null} onClick={() => preview && onSave(preview)}>
           {t('保存到本机')}
         </button>
-        <button className="iconbtn" onClick={onClear}>
-          {t('清除校正')}
-        </button>
+        {hasLocal && (
+          <button className="iconbtn" onClick={onClear}>
+            {t('清除校正')}
+          </button>
+        )}
         <button className="iconbtn" onClick={onCancel}>
           {t('取消')}
         </button>

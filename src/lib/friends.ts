@@ -1,6 +1,7 @@
 /**
- * 好友重合度:拉好友的公开收藏(全量,只留 id/状态/评分),算共同看过数与评分相关系数。
- * v0 不可用时改走 p1 的公开收藏接口(经同源转发)。
+ * 好友的公开收藏。取数只有 pull 一处(v0 不可用时改走 p1),两种用法各取所需:
+ *  - 课表的好友进度:只要在看,缓存 1 小时
+ *  - 重合度、讨论会:全部状态,缓存 24 小时
  */
 
 import { readCache, writeCache } from './api'
@@ -8,46 +9,99 @@ import type { LibItem } from './bgm'
 import { p1, v0, withP1Fallback } from './p1'
 import { pearson } from './stats'
 
-export interface FriendLib {
-  items: { id: number; type: number; rate: number }[]
-  fetchedAt: number
+/** 每种状态最多读这么多部 */
+const MAX_ROWS = 1000
+
+/** 读不到好友的收藏;private = 用户不存在或收藏不公开,重试没有用 */
+export class FriendError extends Error {
+  constructor(readonly kind: 'private' | 'network') {
+    super(kind)
+  }
+}
+
+/** 界面文字的词条,由调用方过 t() */
+export const friendErrorText = (kind: FriendError['kind']) => (kind === 'private' ? '用户不存在或收藏不公开' : '拉取失败')
+
+interface Row {
+  id: number
+  type: number
+  rate: number
+  ep: number
+  at?: string
+}
+
+async function pull(username: string, types: number[]): Promise<{ rows: Row[]; partial: boolean }> {
+  const u = encodeURIComponent(username)
+  try {
+    return await withP1Fallback(
+      () =>
+        collect(types, (type, offset) => v0(null, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, (c) => ({
+          id: c.subject_id, rate: c.rate ?? 0, ep: c.ep_status ?? 0, at: c.updated_at,
+        })),
+      () =>
+        collect(types, (type, offset) => p1(null, `/users/${u}/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, (s) => ({
+          id: s.id, rate: s.interest?.rate ?? 0, ep: s.interest?.epStatus ?? 0,
+          at: s.interest?.updatedAt ? new Date(s.interest.updatedAt * 1000).toISOString() : undefined,
+        })),
+    )
+  } catch (e) {
+    throw e instanceof FriendError ? e : new FriendError('network')
+  }
 }
 
 type Pager = (type: number, offset: number) => Promise<Response>
 
-export async function fetchFriendLibrary(username: string): Promise<FriendLib> {
-  const key = `friendlib:${username}`
-  const hit = readCache<FriendLib>(key, 86400_000)
-  if (hit) return hit
-  const u = encodeURIComponent(username)
-  const items = await withP1Fallback(
-    () => collect((type, offset) => v0(null, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, (c) => [c.subject_id, c.rate ?? 0]),
-    () => collect((type, offset) => p1(null, `/users/${u}/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, (s) => [s.id, s.interest?.rate ?? 0]),
-  )
-  const lib = { items, fetchedAt: Date.now() }
-  writeCache(key, lib)
-  return lib
-}
-
-async function collect(page: Pager, size: number, row: (raw: any) => [number, number]): Promise<FriendLib['items']> {
-  const items: FriendLib['items'] = []
-  for (const type of [2, 3, 5, 4, 1]) {
-    for (let offset = 0; offset < 1000; offset += size) {
+async function collect(types: number[], page: Pager, size: number, row: (raw: any) => Omit<Row, 'type'>) {
+  const rows: Row[] = []
+  let partial = false
+  for (const type of types) {
+    for (let offset = 0; ; offset += size) {
+      if (offset >= MAX_ROWS) {
+        partial = true
+        break
+      }
       const r = await page(type, offset)
-      if (!r.ok) {
-        if (r.status === 404 || r.status === 403) break // 用户不存在 / 收藏不公开
-        throw new Error(`HTTP ${r.status}`)
-      }
+      if (r.status === 404 || r.status === 403) throw new FriendError('private')
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
       const d = await r.json()
-      const rows: any[] = d.data ?? []
-      for (const raw of rows) {
-        const [id, rate] = row(raw)
-        items.push({ id, type, rate })
-      }
-      if (!rows.length || offset + size >= (d.total ?? 0)) break
+      const data: any[] = d.data ?? []
+      for (const raw of data) rows.push({ ...row(raw), type })
+      if (!data.length || offset + size >= (d.total ?? 0)) break
     }
   }
-  return items
+  return { rows, partial }
+}
+
+export interface FriendWatching {
+  subjectId: number
+  ep: number
+  updatedAt?: string
+}
+
+export async function fetchFriendWatching(username: string): Promise<FriendWatching[]> {
+  const key = `friend:${username}`
+  const hit = readCache<FriendWatching[]>(key, 3600_000)
+  if (hit) return hit
+  const { rows } = await pull(username, [3])
+  const out = rows.map((r) => ({ subjectId: r.id, ep: r.ep, updatedAt: r.at }))
+  writeCache(key, out)
+  return out
+}
+
+export interface FriendLib {
+  items: { id: number; type: number; rate: number }[]
+  fetchedAt: number
+  partial?: boolean // 收藏太多,每种状态只读了前 MAX_ROWS 部
+}
+
+export async function fetchFriendLibrary(username: string): Promise<FriendLib> {
+  const key = `friendlib2:${username}` // 2:旧版会把读不到的存成空收藏
+  const hit = readCache<FriendLib>(key, 86400_000)
+  if (hit) return hit
+  const { rows, partial } = await pull(username, [2, 3, 5, 4, 1])
+  const lib: FriendLib = { items: rows.map(({ id, type, rate }) => ({ id, type, rate })), fetchedAt: Date.now(), partial }
+  writeCache(key, lib)
+  return lib
 }
 
 export interface Overlap {
@@ -57,6 +111,7 @@ export interface Overlap {
   ratedBoth: number
   corr: number | null // 评分相关系数(≥5 部共同打分才算)
   theirs: number
+  partial: boolean
 }
 
 export function overlap(mine: LibItem[], theirs: FriendLib, username: string): Overlap {
@@ -75,5 +130,5 @@ export function overlap(mine: LibItem[], theirs: FriendLib, username: string): O
       ys.push(t.rate)
     }
   }
-  return { username, common, commonDone, ratedBoth: xs.length, corr: xs.length >= 5 ? pearson(xs, ys) : null, theirs: theirs.items.length }
+  return { username, common, commonDone, ratedBoth: xs.length, corr: xs.length >= 5 ? pearson(xs, ys) : null, theirs: theirs.items.length, partial: !!theirs.partial }
 }

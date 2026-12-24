@@ -4,7 +4,9 @@
  */
 
 import type { Show } from '../types'
+import { realEps } from './api'
 import { getLang, seasonLabel } from './i18n'
+import { unescapeHtml } from './text'
 
 export function fmtSeason(yyyymm: string): string {
   return seasonLabel(+yyyymm.slice(0, 4), +yyyymm.slice(4))
@@ -38,13 +40,15 @@ export async function fetchSeasonList(): Promise<string[]> {
 
 export async function fetchSeasonPack(yyyymm: string): Promise<Show[]> {
   const resp = await fetch(`${import.meta.env.BASE_URL}data/season-${yyyymm}.json`)
-  if (!resp.ok) throw new Error(`季度数据包 ${yyyymm} 加载失败(HTTP ${resp.status})`)
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   const data = await resp.json()
   return (data.shows ?? []).map(
     (s: any): Show => ({
       id: s.id,
-      nameCn: s.nameCn ?? s.nameJp ?? String(s.id),
-      nameJp: s.nameJp ?? s.nameCn ?? String(s.id),
+      nameCn: unescapeHtml(s.nameCn ?? s.nameJp ?? String(s.id)),
+      nameJp: unescapeHtml(s.nameJp ?? s.nameCn ?? String(s.id)),
+      nameHant: unescapeHtml(s.nameHant ?? undefined),
+      nameEn: unescapeHtml(s.nameEn ?? undefined),
       image: s.image ?? undefined,
       score: s.score ?? undefined,
       rank: s.rank ?? undefined,
@@ -53,7 +57,7 @@ export async function fetchSeasonPack(yyyymm: string): Promise<Show[]> {
       begin: s.begin ? Date.parse(s.begin) : undefined,
       end: s.end ? Date.parse(s.end) : undefined,
       periodDays: s.periodDays ?? 7,
-      epsTotal: s.epsTotal ?? undefined,
+      epsTotal: realEps(s.epsTotal),
       officialSite: s.officialSite ?? undefined,
       sites: s.sites ?? [],
       fromCalendar: !s.streaming,
@@ -61,6 +65,7 @@ export async function fetchSeasonPack(yyyymm: string): Promise<Show[]> {
       pvUrl: s.pv ?? undefined,
       sourceType: s.sourceType ?? undefined,
       airFix: s.air ?? undefined,
+      region: s.region === 'ja' ? undefined : (s.region ?? 'unknown'), // 2026-12 以前烘焙的包都没有产地
     }),
   )
 }

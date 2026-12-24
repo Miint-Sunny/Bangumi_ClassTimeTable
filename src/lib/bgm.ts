@@ -17,6 +17,7 @@ import { clearCacheKey, readCache, updateCache, writeCache } from './api'
 import type { PushPatch } from './outbox'
 import { isoDate, p1, v0, withP1Fallback } from './p1'
 import { saveItem } from './storage'
+import { unescapeHtml } from './text'
 
 const ACC_KEY = 'btt:bgm'
 /** 每种状态最多读 4000 部,再多就在界面上说明没读全 */
@@ -356,8 +357,8 @@ const libV0 = (c: any, type: LibItem['type']): LibItem => {
     rate: c.rate ?? 0,
     ep: c.ep_status ?? 0,
     at: String(c.updated_at ?? '').slice(0, 10),
-    name: s.name ?? '',
-    nameCn: s.name_cn || s.name || '',
+    name: unescapeHtml(s.name ?? ''),
+    nameCn: unescapeHtml(s.name_cn || s.name || ''),
     date: s.date ?? null,
     eps: s.eps ?? 0,
     score: s.score ?? 0,
@@ -376,8 +377,8 @@ const libP1 = (s: any, type: LibItem['type']): LibItem => {
     rate: c.rate ?? 0,
     ep: c.epStatus ?? 0,
     at: isoDate(c.updatedAt),
-    name: s.name ?? '',
-    nameCn: s.nameCN || s.name || '',
+    name: unescapeHtml(s.name ?? ''),
+    nameCn: unescapeHtml(s.nameCN || s.name || ''),
     date: s.airtime?.date || null,
     eps: s.eps ?? 0,
     score: s.rating?.score ?? 0,
@@ -424,6 +425,8 @@ export interface CapsuleEvent {
 // p1 时间线 cat=3(收藏)的 type → 动作;cat=4(进度)type 0 = 批量进度,2 = 单集
 const CAP_KIND: Record<number, CapsuleKind> = { 2: 'wish', 6: 'done', 10: 'watching', 13: 'hold', 14: 'drop' }
 
+const capSubject = (s: any): CapsuleEvent['subject'] => ({ id: s.id, name: unescapeHtml(s.name ?? ''), nameCn: unescapeHtml(s.nameCN || s.name || '') })
+
 /** 最近的动画相关动作;until = 上一页最后一条的 id(翻页)。GitHub Pages 镜像没有代理,会抛错,调用方静默。 */
 export async function fetchTimeline(username: string, until?: number, limit = 20): Promise<{ events: CapsuleEvent[]; lastId: number | null }> {
   const q = new URLSearchParams({ user: username, limit: String(limit) })
@@ -443,7 +446,7 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
         if (!kind || s.type !== 2) continue
         events.push({
           id: r.id, at, kind,
-          subject: { id: s.id, name: s.name ?? '', nameCn: s.nameCN || s.name || '' },
+          subject: capSubject(s),
           rate: m.rate || undefined,
           comment: m.comment || undefined,
         })
@@ -454,7 +457,7 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
         const s = p.batch.subject
         events.push({
           id: r.id, at, kind: 'progress',
-          subject: { id: s.id, name: s.name ?? '', nameCn: s.nameCN || s.name || '' },
+          subject: capSubject(s),
           ep: Number(p.batch.epsUpdate) || undefined,
           epsTotal: Number(p.batch.epsTotal) || undefined,
         })
@@ -462,7 +465,7 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
         const s = p.single.subject
         events.push({
           id: r.id, at, kind: 'ep',
-          subject: { id: s.id, name: s.name ?? '', nameCn: s.nameCN || s.name || '' },
+          subject: capSubject(s),
           ep: Number(p.single.episode?.sort) || undefined,
         })
       }

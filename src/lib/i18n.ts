@@ -501,6 +501,20 @@ const DICT: Record<string, [string, string, string]> = {
   '导入失败:{e}': ['匯入失敗:{e}', '読み込み失敗:{e}', 'Import failed: {e}'],
   不是有效的备份文件: ['不是有效的備份檔案', '有効なバックアップではありません', 'Not a valid backup file'],
 
+  // ── 加载、筛选与导出的提示 ──
+  '网络连接失败': ['網路連線失敗', 'ネットワークに接続できません', 'network error'],
+  '登录校验未通过,请重新登录': ['登入校驗未通過,請重新登入', 'ログインの検証に失敗しました。もう一度ログインしてください', 'sign-in check failed, please sign in again'],
+  '暂无可导出的放送。日历只包含在看和想看的番剧之后的更新。': ['暫無可匯出的放送。日曆只包含在看和想看的番劇之後的更新。', '書き出せる放送がありません。カレンダーには「見てる」「見たい」作品の今後の更新だけが入ります。', 'Nothing to export. The calendar only contains upcoming episodes of shows you are watching or plan to watch.'],
+  '未能读取放送校正数据,部分番剧的时间可能不准确。请稍后刷新页面。': ['未能讀取放送校正資料,部分番劇的時間可能不準確。請稍後重新整理頁面。', '放送時刻の補正データを読み込めませんでした。一部作品の時刻が正しくない可能性があります。しばらくしてからページを再読み込みしてください。', 'Air-time corrections could not be loaded, so some times may be wrong. Please reload the page later.'],
+  '未找到符合条件的番剧,{n} 部被筛选条件隐藏。': ['未找到符合條件的番劇,{n} 部被篩選條件隱藏。', '条件に合う作品がありません。{n}作品が絞り込みで非表示です。', 'No matching shows. {n} hidden by the current filters.'],
+  '标签不超过 {n} 个': ['標籤不超過 {n} 個', 'タグは{n}個まで', '{n} tags at most'],
+  '{n} 部条目未能读取,以下结果不含这些条目': ['{n} 部條目未能讀取,以下結果不含這些條目', '{n}作品を読み込めませんでした。以下の結果には含まれていません', '{n} shows could not be loaded and are not included below'],
+  '对方收藏较多,每种状态只统计最近 1000 部': ['對方收藏較多,每種狀態只統計最近 1000 部', '件数が多いため、状態ごとに直近1000作品だけを集計しています', 'Large collection: only the latest 1000 shows of each status are counted'],
+  '未能读取时间线,请稍后重试': ['未能讀取時間線,請稍後重試', 'タイムラインを読み込めませんでした。しばらくしてから再試行してください', 'The timeline could not be loaded. Try again later'],
+  '镜像站点不提供时间线': ['鏡像站點不提供時間線', 'ミラーサイトではタイムラインを利用できません', 'The timeline is not available on the mirror'],
+  '完成率 = 看过 ÷ (看过 + 抛弃)': ['完成率 = 看過 ÷ (看過 + 拋棄)', '完走率 = 見た ÷ (見た + 中断)', 'Finish rate = done ÷ (done + dropped)'],
+  '全 {n} 集': ['全 {n} 集', '全{n}話', '{n} eps'],
+
   // ── Bangumi 账号 ──
   '粘贴访问令牌(token)': ['貼上存取權杖(token)', 'アクセストークンを貼り付け', 'Paste access token'],
   连接: ['連接', '接続', 'Connect'],

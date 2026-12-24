@@ -8,6 +8,7 @@
  */
 import type { BgmAccount } from '../types'
 import { verifyToken } from './bgm'
+import { t } from './i18n'
 
 export interface OauthConf {
   clientId: string
@@ -88,7 +89,7 @@ export async function completeOauthLogin(conf: OauthConf): Promise<BgmAccount | 
     sessionStorage.removeItem(STATE_KEY)
   } catch {}
   history.replaceState(null, '', location.pathname) // 先清 URL,防止刷新重放授权码
-  if (!expect || params.get('state') !== expect) throw new Error('state 校验失败,请重新登录')
+  if (!expect || params.get('state') !== expect) throw new Error(t('登录校验未通过,请重新登录'))
   const tok = await proxy(conf, '/oauth/token', { code, redirect_uri: conf.redirectUri })
   const me = await verifyToken(tok.access_token)
   return {

@@ -13,6 +13,7 @@ export interface StaffInfo {
   series: string[] // 系列构成
   chara: string[] // 人物设定 / 角色设计
   actors: { id: number; name: string }[]
+  noActors?: boolean // 声优接口没读到,不是真的没有
 }
 
 function pickInfo(infobox: any[], key: string): string[] {
@@ -28,18 +29,18 @@ function pickInfo(infobox: any[], key: string): string[] {
 
 type Chara = { main: boolean; actors: { id?: number; name: string }[] }
 
-/** 制作信息:条目的 infobox */
+const okJson = async (r: Response) => {
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  return r.json()
+}
+
+/** 制作信息:条目的 infobox。读不到就抛错,不当成「没有制作信息」。 */
 const fetchInfobox = (id: number) =>
   withP1Fallback(
-    async () => {
-      const r = await v0(null, `/v0/subjects/${id}`)
-      return r.ok ? ((await r.json()).infobox ?? []) : []
-    },
-    async () => {
-      const r = await p1(null, `/subjects/${id}`)
+    async () => (await okJson(await v0(null, `/v0/subjects/${id}`))).infobox ?? [],
+    async () =>
       // p1 的 infobox 是 { key, values: [{ v }] },pickInfo 认 value 数组里的 v
-      return r.ok ? ((await r.json()).infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) : []
-    },
+      ((await okJson(await p1(null, `/subjects/${id}`))).infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })),
   )
 
 /**
@@ -49,7 +50,7 @@ const fetchInfobox = (id: number) =>
 async function fetchCharas(id: number): Promise<Chara[] | null> {
   try {
     const r = await bgmFetch(`/v0/subjects/${id}/characters`)
-    if (r.status < 500) {
+    if (r.ok || r.status === 404) {
       const raw = r.ok ? await r.json() : []
       return (Array.isArray(raw) ? raw : []).map((c: any) => ({
         main: c.relation === '主角' || c.relation === '配角',
@@ -74,7 +75,7 @@ export async function fetchStaff(id: number, onStaff?: (info: StaffInfo) => void
   const key = `staff2:${id}` // staff2:加了系列构成/人物设定,旧缓存作废
   const hit = readCache<StaffInfo>(key, 30 * 86400_000)
   if (hit) return hit
-  const later = fetchCharas(id)
+  const later = fetchCharas(id) // 自己吞掉错误,返回 null
   const infobox = await fetchInfobox(id)
   const base: StaffInfo = {
     studio: pickInfo(infobox, '动画制作'),
@@ -88,7 +89,8 @@ export async function fetchStaff(id: number, onStaff?: (info: StaffInfo) => void
   const actors = new Map<number, string>()
   for (const c of charas ?? []) if (c.main) for (const a of c.actors) if (a?.id && !actors.has(a.id)) actors.set(a.id, a.name)
   const info: StaffInfo = { ...base, actors: [...actors].slice(0, 24).map(([aid, name]) => ({ id: aid, name })) }
-  if (charas) writeCache(key, info) // 声优没拿到就不落 30 天缓存,下次再试
+  if (!charas) return { ...info, noActors: true } // 声优没拿到就不落 30 天缓存,下次再试
+  writeCache(key, info)
   return info
 }
 

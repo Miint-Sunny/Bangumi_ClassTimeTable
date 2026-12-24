@@ -8,6 +8,8 @@
  */
 
 import type { CalItem } from './api'
+import { fetchDataFile } from './dataFile'
+import { unescapeHtml } from './text'
 
 const STALE = 5 * 86400_000
 
@@ -144,10 +146,9 @@ function trimDataset(raw: any, now: number): BdItem[] {
 
 async function fetchLive(): Promise<(BdBundle & { t: number }) | null> {
   try {
-    const resp = await fetch(`${import.meta.env.BASE_URL}data/live.json`)
-    if (!resp.ok) return null
-    const d = await resp.json()
-    return { ...bundle(d.items), subjects: d.subjects ?? {}, calendar: d.calendar, t: Date.parse(d.generated_at) }
+    const d = await fetchDataFile('live.json')
+    const calendar = d.calendar?.map((c: CalItem) => ({ ...c, name: unescapeHtml(c.name), nameCn: unescapeHtml(c.nameCn) }))
+    return { ...bundle(d.items), subjects: d.subjects ?? {}, calendar, t: Date.parse(d.generated_at) }
   } catch {
     return null
   }
@@ -201,5 +202,6 @@ async function fetchFromCdn(now: number): Promise<BdItem[] | null> {
 }
 
 function bundle(items: BdItem[]): BdBundle {
-  return { byId: new Map(items.map((it) => [it.bgmId, it])), subjects: {} }
+  const clean = (it: BdItem): BdItem => ({ ...it, title: unescapeHtml(it.title), titleCn: unescapeHtml(it.titleCn), titleHant: unescapeHtml(it.titleHant), titleEn: unescapeHtml(it.titleEn) })
+  return { byId: new Map(items.map((it) => [it.bgmId, clean(it)])), subjects: {} }
 }

@@ -117,8 +117,14 @@ export function sanitizePersisted(p: any): Persisted {
     filters: sanitizeFilters(p?.filters),
   }
 }
+export const THEMES: [Settings['theme'], string][] = [
+  ['bgm-dark', 'Bangumi深色'],
+  ['dark', '深色'],
+  ['contrast', '高对比深色'],
+  ['light', '白色'],
+] // index.html 开头的防闪烁脚本里另有一份名单,加主题时一起改
 const CHOICES: Partial<Record<keyof Settings, unknown[]>> = {
-  theme: ['bgm-dark', 'dark', 'contrast', 'light'],
+  theme: THEMES.map(([k]) => k),
   lang: ['zh-Hans', 'zh-Hant', 'ja', 'en'],
   tzMode: ['local', 'jst'],
   lateNightCutoff: [0, 1, 2, 3, 4, 5, 6],

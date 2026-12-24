@@ -12,6 +12,7 @@ import { computeStats, prevSeasonKey, TYPE_LABEL, TYPE_ORDER, TYPE_VAR, type Buc
 import { fmtSeason } from '../lib/seasons'
 import { currentSeason } from '../lib/time'
 import { t } from '../lib/i18n'
+import { useEscape } from '../lib/keys'
 import { buildDemo, type DemoData } from '../lib/demo'
 import { fetchAllTimeline } from '../lib/bgm'
 import { readLog } from '../lib/log'
@@ -71,13 +72,10 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
   const [demoBusy, setDemoBusy] = useState(false)
   const [tl, setTl] = useState<CapsuleEvent[] | null>(null) // 全量时间线(节奏图)
   const [tlLoading, setTlLoading] = useState(false)
+  const [tlFailed, setTlFailed] = useState<string | null>(null)
   const live = !!account && !account.invalid
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose)
 
   useEffect(() => {
     if (!live || !account) return
@@ -97,9 +95,10 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
     if (!account?.username || demo) return
     let alive = true
     setTlLoading(true)
+    setTlFailed(null)
     fetchAllTimeline(account.username, refreshN > 0)
       .then((ev) => alive && setTl(ev))
-      .catch(() => alive && setTl([]))
+      .catch((e) => alive && setTlFailed(String(e?.message ?? e)))
       .finally(() => alive && setTlLoading(false))
     return () => {
       alive = false
@@ -107,6 +106,7 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
   }, [account?.username, demo, refreshN])
 
   const items = useMemo(() => (live ? (lib?.items ?? []) : demo ? demo.items : localLibrary(tracking, shows)), [live, lib, demo, tracking, shows])
+  const unread = live && !lib // 登录了但收藏还没读到:下面依赖收藏的数字都不能算
   const now = Date.now()
   // 节奏图的事件源:演示 > bgm 全量时间线 > 本机事件日志
   const rhythmEvents = useMemo(() => (demo && !live ? demo.events : account?.username ? (tl ?? []) : readLog()), [demo, live, account?.username, tl])
@@ -124,8 +124,8 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
           <h2>{t('追番统计')}</h2>
           <span className="sub">
             {!live && demo ? <span className="st-demo-badge">{t('演示数据')}</span> : null}
-            {live && account ? `@${account.nickname || account.username} · ` : ''}
-            {t('共 {n} 部', { n: st.total })}
+            {live && account ? `@${account.nickname || account.username}${unread ? '' : ' · '}` : ''}
+            {unread ? '' : t('共 {n} 部', { n: st.total })}
             {live && lib ? ` · ${t('更新于 {t}', { t: new Date(lib.fetchedAt).toLocaleString() })}` : ''}
           </span>
           {live && (
@@ -158,39 +158,50 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
             )}
           </div>
         )}
-        {error && <div className="set-note st-notice">{t('拉取失败:{e}', { e: error })}</div>}
+        {error && (
+          <div className="set-note st-notice st-notice-row">
+            <span>{t('拉取失败:{e}', { e: /HTTP \d+/.exec(error)?.[0] ?? t('无法连接 bgm.tv') })}</span>
+            <button className="iconbtn" disabled={loading} onClick={() => setRefreshN((n) => n + 1)}>
+              {t('重试')}
+            </button>
+          </div>
+        )}
         {loading && !lib && <div className="st-empty">{t('正在拉取全部收藏…')}</div>}
 
         {items.length === 0 && !loading && !live && !demo ? ( // 登录态即使收藏为空也照常渲染(时间胶囊不依赖收藏)
           <div className="st-empty">{t('暂无数据')}</div>
         ) : (
           <>
-            {/* ── 状态胶囊行(bgm 主页「动画 [在看 38] [看过 90]…」)── */}
-            <div className="st-chips">
-              {TYPE_ORDER.filter((ty) => st.counts[ty] > 0).map((ty) => (
-                <span key={ty} className="st-chip" style={{ '--c': TYPE_VAR[ty] } as CSSProperties}>
-                  {t(TYPE_LABEL[ty])}
-                  <b>{st.counts[ty].toLocaleString()}</b>
-                </span>
-              ))}
-              <span className="st-chip-note">
-                {t('总集数')} {t('约 {n} 集', { n: st.epsWatched.toLocaleString() })}
-                {st.firstYear ? ` · ${t('自 {y} 年起', { y: st.firstYear })}` : ''}
-              </span>
-            </div>
+            {!unread && (
+              <>
+                {/* ── 状态胶囊行    (bgm 主页「动画 [在看 38] [看过 90]…」)── */}
+                <div className="st-chips">
+                  {TYPE_ORDER.filter((ty) => st.counts[ty] > 0).map((ty) => (
+                    <span key={ty} className="st-chip" style={{ '--c': TYPE_VAR[ty] } as CSSProperties}>
+                      {t(TYPE_LABEL[ty])}
+                      <b>{st.counts[ty].toLocaleString()}</b>
+                    </span>
+                  ))}
+                  <span className="st-chip-note">
+                    {t('总集数')} {t('约 {n} 集', { n: st.epsWatched.toLocaleString() })}
+                    {st.firstYear ? ` · ${t('自 {y} 年起', { y: st.firstYear })}` : ''}
+                  </span>
+                </div>
 
-            {/* ── 六色块 + 评分直方图(bgm 主页「收藏统计」)── */}
-            <div className="st-panel">
-              <div className="st-six">
-                <Box c="var(--box-pink)" n={st.total.toLocaleString()} l={t('收藏')} />
-                <Box c="var(--box-green)" n={st.counts[2].toLocaleString()} l={t('看过')} />
-                <Box c="var(--box-blue)" n={pct(finishRate)} l={t('完成率')} title={t('完成率 = 看过 ÷ (看过 + 抛弃)')} />
-                <Box c="var(--box-orange)" n={fmt2(st.myMean)} l={t('平均分')} title={st.siteMean !== null ? t('站均 {s}', { s: fmt2(st.siteMean) }) : undefined} />
-                <Box c="var(--box-purple)" n={fmt2(st.myStd)} l={t('标准差')} />
-                <Box c="var(--box-sky)" n={st.rated.toLocaleString()} l={t('评分数')} />
-              </div>
-              {st.rated > 0 && <Histogram hist={st.hist} />}
-            </div>
+                {/* ── 六色块 + 评分直方图(bgm 主页「收藏统计」)── */}
+                <div className="st-panel">
+                  <div className="st-six">
+                    <Box c="var(--box-pink)" n={st.total.toLocaleString()} l={t('收藏')} />
+                    <Box c="var(--box-green)" n={st.counts[2].toLocaleString()} l={t('看过')} />
+                    <Box c="var(--box-blue)" n={pct(finishRate)} l={t('完成率')} title={t('完成率 = 看过 ÷ (看过 + 抛弃)')} />
+                    <Box c="var(--box-orange)" n={fmt2(st.myMean)} l={t('平均分')} title={st.siteMean !== null ? t('站均 {s}', { s: fmt2(st.siteMean) }) : undefined} />
+                    <Box c="var(--box-purple)" n={fmt2(st.myStd)} l={t('标准差')} />
+                    <Box c="var(--box-sky)" n={st.rated.toLocaleString()} l={t('评分数')} />
+                  </div>
+                  {st.rated > 0 && <Histogram hist={st.hist} />}
+                </div>
+              </>
+            )}
 
             <div className="st-two">
               {/* ── 时间胶囊 ── */}
@@ -206,42 +217,44 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
               </div>
 
               {/* ── 换季对比 ── */}
-              <div className="st-sec">
-                <div className="st-sec-t">{t('换季对比')}</div>
-                <div className="st-cmp">
-                  {(
-                    [
-                      [t('本季'), cur, st.bySeason[cur]],
-                      [t('上季'), prev, st.bySeason[prev]],
-                    ] as [string, string, Bucket | undefined][]
-                  ).map(([label, key, b]) => {
-                    const done = b?.counts[2] ?? 0
-                    const drop = b?.counts[5] ?? 0
-                    return (
-                      <div key={key} className="col">
-                        <h4>
-                          {label} · {fmtSeason(key)}
-                        </h4>
-                        {(
-                          [
-                            [t('在看'), b?.counts[3] ?? 0],
-                            [t('看过'), done],
-                            [t('抛弃'), drop],
-                            [t('想看'), b?.counts[1] ?? 0],
-                            [t('完走率'), pct(done + drop ? done / (done + drop) : null)],
-                          ] as [string, number | string][]
-                        ).map(([k, v]) => (
-                          <div key={k} className="kv">
-                            <span>{k}</span>
-                            <b>{v}</b>
-                          </div>
-                        ))}
-                      </div>
-                    )
-                  })}
+              {!unread && (
+                <div className="st-sec">
+                  <div className="st-sec-t">{t('换季对比')}</div>
+                  <div className="st-cmp">
+                    {(
+                      [
+                        [t('本季'), cur, st.bySeason[cur]],
+                        [t('上季'), prev, st.bySeason[prev]],
+                      ] as [string, string, Bucket | undefined][]
+                    ).map(([label, key, b]) => {
+                      const done = b?.counts[2] ?? 0
+                      const drop = b?.counts[5] ?? 0
+                      return (
+                        <div key={key} className="col">
+                          <h4>
+                            {label} · {fmtSeason(key)}
+                          </h4>
+                          {(
+                            [
+                              [t('在看'), b?.counts[3] ?? 0],
+                              [t('看过'), done],
+                              [t('抛弃'), drop],
+                              [t('想看'), b?.counts[1] ?? 0],
+                              [t('完走率'), pct(done + drop ? done / (done + drop) : null)],
+                            ] as [string, number | string][]
+                          ).map(([k, v]) => (
+                            <div key={k} className="kv">
+                              <span>{k}</span>
+                              <b>{v}</b>
+                            </div>
+                          ))}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div className="st-note">{t('完走率 = 看过 ÷ (看过 + 抛弃)')}</div>
                 </div>
-                <div className="st-note">{t('完走率 = 看过 ÷ (看过 + 抛弃)')}</div>
-              </div>
+              )}
             </div>
 
             {/* ── 观看节奏 ── */}
@@ -250,134 +263,143 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
                 {t('观看节奏')}
                 <span className="hint">{t('最近一年,每格一天')}</span>
               </div>
-              <RhythmSection events={rhythmEvents} loading={tlLoading} now={now} />
-            </div>
-
-            {/* ── 时间轴 ── */}
-            <div className="st-sec">
-              <div className="st-sec-t">
-                {t(st.timelineUnit === 'season' ? '每季追番' : '每年追番')}
-                {st.timelineUnit === 'season' && <span className="hint">{t('点击柱子跳到该季归档(2014 年起)')}</span>}
-              </div>
-              {st.timeline.length ? (
-                <Timeline buckets={st.timeline} unit={st.timelineUnit} seasonList={seasonList} onOpenSeason={onOpenSeason} />
+              {tlFailed && !tl ? (
+                <div className="st-empty">{t(timelineError(tlFailed))}</div>
               ) : (
-                <div className="st-empty">{t('暂无数据')}</div>
+                <RhythmSection events={rhythmEvents} loading={tlLoading} now={now} />
               )}
             </div>
 
-            <div className="st-two">
-              {/* ── 题材偏好 ── */}
-              <div className="st-sec">
-                <div className="st-sec-t">{t('题材偏好')}</div>
-                {st.tags.length ? (
-                  <div className="st-tags">
-                    {st.tags.map((tg) => (
-                      <div key={tg.name} className="row" title={`${tg.name} · ${tg.n}`}>
-                        <span className="name">{tg.name}</span>
-                        <span className="track">
-                          <span className="bar" style={{ width: `${(tg.n / st.tags[0].n) * 100}%` }} />
-                        </span>
-                        <span className="n">{tg.n}</span>
-                      </div>
-                    ))}
+            {!unread && (
+              <>
+
+                {/* ── 时间轴 ── */}
+                <div className="st-sec">
+                  <div className="st-sec-t">
+                    {t(st.timelineUnit === 'season' ? '每季追番' : '每年追番')}
+                    {st.timelineUnit === 'season' && <span className="hint">{t('点击柱子跳到该季归档(2014 年起)')}</span>}
                   </div>
-                ) : (
-                  <div className="st-empty">{t('暂无数据')}</div>
+                  {st.timeline.length ? (
+                    <Timeline buckets={st.timeline} unit={st.timelineUnit} seasonList={seasonList} onOpenSeason={onOpenSeason} />
+                  ) : (
+                    <div className="st-empty">{t('暂无数据')}</div>
+                  )}
+                </div>
+
+                <div className="st-two">
+                  {/* ── 题材偏好 ── */}
+                  <div className="st-sec">
+                    <div className="st-sec-t">{t('题材偏好')}</div>
+                    {st.tags.length ? (
+                      <div className="st-tags">
+                        {st.tags.map((tg) => (
+                          <div key={tg.name} className="row" title={`${tg.name} · ${tg.n}`}>
+                            <span className="name">{tg.name}</span>
+                            <span className="track">
+                              <span className="bar" style={{ width: `${(tg.n / st.tags[0].n) * 100}%` }} />
+                            </span>
+                            <span className="n">{tg.n}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="st-empty">{t('暂无数据')}</div>
+                    )}
+                  </div>
+
+                  {/* ── 年度足迹 ── */}
+                  <div className="st-sec">
+                    <div className="st-sec-t">{t('年度足迹')}</div>
+                    {st.years.length ? (
+                      <table className="st-table">
+                        <thead>
+                          <tr>
+                            <th>{t('年份')}</th>
+                            <th className="num">{t('看过')}</th>
+                            <th className="num">{t('均分')}</th>
+                            <th>{t('最高分')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {st.years.slice(0, 14).map((y) => (
+                            <tr key={y.y}>
+                              <td>{y.y}</td>
+                              <td className="num">{y.done}</td>
+                              <td className="num">{fmt1(y.mean)}</td>
+                              <td className="best" title={y.best ? `${y.best.nameCn} · ${y.best.rate}` : ''}>
+                                {y.best ? (
+                                  <>
+                                    {y.best.nameCn}
+                                    <b>{y.best.rate}</b>
+                                  </>
+                                ) : (
+                                  '–'
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="st-empty">{t('暂无数据')}</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="st-two">
+                  <div className="st-sec">
+                    <div className="st-sec-t">{t('口味逆风盘')}</div>
+                    <DeviationSection d={st.deviation} />
+                  </div>
+                  <div className="st-sec">
+                    <div className="st-sec-t">{t('弃番解剖')}</div>
+                    <DropsSection d={st.drops} />
+                  </div>
+                </div>
+
+                <div className="st-two">
+                  <div className="st-sec">
+                    <div className="st-sec-t">{t('追新 vs 补番')}</div>
+                    <CatchupSection c={st.catchup} />
+                  </div>
+                  <div className="st-sec">
+                    <div className="st-sec-t">{t('冷门指数')}</div>
+                    <ObscureSection o={st.obscure} />
+                  </div>
+                </div>
+
+                <div className="st-sec">
+                  <div className="st-sec-t">
+                    {t('口味演变')}
+                    <span className="hint">{t('按首播年,看过/在看作品的题材占比')}</span>
+                  </div>
+                  <TasteSection ts={st.taste} />
+                </div>
+
+                <div className="st-sec">
+                  <div className="st-sec-t">{t('制作公司 / 导演 / 声优榜')}</div>
+                  <StaffSection items={items} />
+                </div>
+
+                <div className="st-sec">
+                  <div className="st-sec-t">{t('好友重合度')}</div>
+                  <FriendsSection items={items} friends={friends} />
+                </div>
+
+                {/* ── 9 分神作 ── */}
+                {st.best.length > 0 && (
+                  <div className="st-sec">
+                    <div className="st-sec-t">{t('我的神作(9 分以上)')}</div>
+                    <CoverGrid items={st.best} badge={(it) => String(it.rate)} />
+                  </div>
                 )}
-              </div>
 
-              {/* ── 年度足迹 ── */}
-              <div className="st-sec">
-                <div className="st-sec-t">{t('年度足迹')}</div>
-                {st.years.length ? (
-                  <table className="st-table">
-                    <thead>
-                      <tr>
-                        <th>{t('年份')}</th>
-                        <th className="num">{t('看过')}</th>
-                        <th className="num">{t('均分')}</th>
-                        <th>{t('最高分')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {st.years.slice(0, 14).map((y) => (
-                        <tr key={y.y}>
-                          <td>{y.y}</td>
-                          <td className="num">{y.done}</td>
-                          <td className="num">{fmt1(y.mean)}</td>
-                          <td className="best" title={y.best ? `${y.best.nameCn} · ${y.best.rate}` : ''}>
-                            {y.best ? (
-                              <>
-                                {y.best.nameCn}
-                                <b>{y.best.rate}</b>
-                              </>
-                            ) : (
-                              '–'
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <div className="st-empty">{t('暂无数据')}</div>
-                )}
-              </div>
-            </div>
-
-            <div className="st-two">
-              <div className="st-sec">
-                <div className="st-sec-t">{t('口味逆风盘')}</div>
-                <DeviationSection d={st.deviation} />
-              </div>
-              <div className="st-sec">
-                <div className="st-sec-t">{t('弃番解剖')}</div>
-                <DropsSection d={st.drops} />
-              </div>
-            </div>
-
-            <div className="st-two">
-              <div className="st-sec">
-                <div className="st-sec-t">{t('追新 vs 补番')}</div>
-                <CatchupSection c={st.catchup} />
-              </div>
-              <div className="st-sec">
-                <div className="st-sec-t">{t('冷门指数')}</div>
-                <ObscureSection o={st.obscure} />
-              </div>
-            </div>
-
-            <div className="st-sec">
-              <div className="st-sec-t">
-                {t('口味演变')}
-                <span className="hint">{t('按首播年,看过/在看作品的题材占比')}</span>
-              </div>
-              <TasteSection ts={st.taste} />
-            </div>
-
-            <div className="st-sec">
-              <div className="st-sec-t">{t('制作公司 / 导演 / 声优榜')}</div>
-              <StaffSection items={items} />
-            </div>
-
-            <div className="st-sec">
-              <div className="st-sec-t">{t('好友重合度')}</div>
-              <FriendsSection items={items} friends={friends} />
-            </div>
-
-            {/* ── 9 分神作 ── */}
-            {st.best.length > 0 && (
-              <div className="st-sec">
-                <div className="st-sec-t">{t('我的神作(9 分以上)')}</div>
-                <CoverGrid items={st.best} badge={(it) => String(it.rate)} />
-              </div>
+                <div className="st-note">
+                  {live ? t('数据来自你的 Bangumi 收藏') : null}
+                  {lib?.partial ? ` · ${t('收藏太多,超出 4000 部的部分未计入')}` : null}
+                </div>
+              </>
             )}
-
-            <div className="st-note">
-              {live ? t('数据来自你的 Bangumi 收藏') : null}
-              {lib?.partial ? ` · ${t('收藏太多,超出 4000 部的部分未计入')}` : null}
-            </div>
           </>
         )}
     </div>
@@ -405,10 +427,15 @@ const VERB: Record<CapsuleEvent['kind'], string> = {
   ep: '看过',
 }
 
+/** 镜像站没有转发,时间线接口是静态 404,重试没有用 */
+const NO_TIMELINE = /HTTP 404|bad payload|JSON/
+const timelineError = (msg: string) => (NO_TIMELINE.test(msg) ? '镜像站点不提供时间线' : '未能读取时间线,请稍后重试')
+
 function Capsule({ username, events: preset }: { username?: string; events?: CapsuleEvent[] }) {
   const [events, setEvents] = useState<CapsuleEvent[]>(preset ?? [])
   const [lastId, setLastId] = useState<number | null>(null)
   const [state, setState] = useState<'idle' | 'loading' | 'end' | 'error'>(preset ? 'end' : 'idle')
+  const [failed, setFailed] = useState('')
 
   const load = (until?: number) => {
     if (!username) return
@@ -419,7 +446,10 @@ function Capsule({ username, events: preset }: { username?: string; events?: Cap
         setLastId(id)
         setState(id === null || ev.length === 0 ? 'end' : 'idle')
       })
-      .catch(() => setState('error'))
+      .catch((e) => {
+        setFailed(String(e?.message ?? e))
+        setState('error')
+      })
   }
   useEffect(() => {
     if (preset) {
@@ -431,7 +461,17 @@ function Capsule({ username, events: preset }: { username?: string; events?: Cap
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username, preset])
 
-  if (state === 'error' && events.length === 0) return <div className="st-empty">{t('时间胶囊需要登录 bgm;镜像站点无此功能')}</div>
+  if (state === 'error' && events.length === 0)
+    return (
+      <div className="st-empty">
+        {t(timelineError(failed))}{' '}
+        {!NO_TIMELINE.test(failed) && (
+          <button className="iconbtn" onClick={() => load()}>
+            {t('重试')}
+          </button>
+        )}
+      </div>
+    )
   if (state !== 'loading' && events.length === 0) return <div className="st-empty">{t('还没有记录')}</div>
   return (
     <div className="st-cap">

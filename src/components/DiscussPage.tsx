@@ -17,6 +17,7 @@ import { boardText, buildBoard, downloadBlob, renderBoardPng, TIER_LABEL, TIERS,
 import { fmtSeason } from '../lib/seasons'
 import { daysToPremiere } from '../lib/airings'
 import { displayName, subName, t, wdFull } from '../lib/i18n'
+import { useKeys } from '../lib/keys'
 
 interface Props {
   season: string // 下季 yyyymm
@@ -103,19 +104,15 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
     [list, season],
   )
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      if (e.key === 'Escape') {
-        if (qrOpen) setQrOpen(false)
-        else if (boardOpen) setBoardOpen(false)
-        else onClose()
-      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(idx + 1)
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') go(idx - 1)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, go, idx, qrOpen, boardOpen])
+  useKeys((e) => {
+    if (e.key === 'Escape') {
+      if (qrOpen) setQrOpen(false)
+      else if (boardOpen) setBoardOpen(false)
+      else onClose()
+    } else if (qrOpen || boardOpen) return // 盖着二维码或共识榜时不翻页
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(idx + 1)
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') go(idx - 1)
+  }, true)
 
   useEffect(() => {
     curRef.current?.scrollIntoView({ block: 'nearest' })

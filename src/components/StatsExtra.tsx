@@ -8,7 +8,7 @@ import type { CapsuleEvent, LibItem } from '../lib/bgm'
 import { computeRhythm } from '../lib/rhythm'
 import { TYPE_ORDER, TYPE_VAR, type Catchup, type Deviation, type Drops, type Obscure, type Taste } from '../lib/stats'
 import { aggregateStaff, fetchStaff, type StaffInfo, type StaffRanks } from '../lib/staff'
-import { fetchFriendLibrary, overlap, type Overlap } from '../lib/friends'
+import { FriendError, fetchFriendLibrary, friendErrorText, overlap, type Overlap } from '../lib/friends'
 import { t, wdFull, wdShort } from '../lib/i18n'
 
 const fmt1 = (n: number | null) => (n === null ? '–' : n.toFixed(1))
@@ -370,6 +370,8 @@ export function StaffSection({ items }: { items: LibItem[] }) {
   )
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [ranks, setRanks] = useState<StaffRanks | null>(null)
+  const [failed, setFailed] = useState<LibItem[]>([])
+  const got = useRef(new Map<number, StaffInfo>())
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -377,21 +379,25 @@ export function StaffSection({ items }: { items: LibItem[] }) {
       alive.current = false
     }
   }, [])
-  const run = async () => {
-    const map = new Map<number, StaffInfo>()
-    setProgress({ done: 0, total: targets.length })
-    for (const [i, it] of targets.entries()) {
+  const run = async (list: LibItem[]) => {
+    const missed: LibItem[] = []
+    setFailed([])
+    setProgress({ done: 0, total: list.length })
+    for (const [i, it] of list.entries()) {
       if (!alive.current) return
       try {
-        map.set(it.id, await fetchStaff(it.id))
+        const info = await fetchStaff(it.id)
+        got.current.set(it.id, info)
+        if (info.noActors) missed.push(it)
       } catch {
-        /* 单条失败跳过 */
+        missed.push(it)
       }
-      setProgress({ done: i + 1, total: targets.length })
-      if (i % 10 === 9) setRanks(aggregateStaff(items, map)) // 边拉边出结果
+      setProgress({ done: i + 1, total: list.length })
+      if (i % 10 === 9) setRanks(aggregateStaff(items, got.current)) // 边拉边出结果
       await new Promise((r) => setTimeout(r, 120))
     }
-    setRanks(aggregateStaff(items, map))
+    setFailed(missed)
+    if (got.current.size) setRanks(aggregateStaff(items, got.current))
   }
   if (!targets.length) return <div className="st-empty">{t('暂无数据')}</div>
   const col = (title: string, rows: StaffRanks['studios'], link?: (id?: number) => string | undefined) => (
@@ -422,12 +428,20 @@ export function StaffSection({ items }: { items: LibItem[] }) {
       {!progress && (
         <div className="st-notice-row set-note">
           <span>{t('要拉取 {n} 部条目的制作与角色信息(官方 API,每部两次请求,结果缓存 30 天)', { n: targets.length })}</span>
-          <button className="iconbtn accent" onClick={run}>
+          <button className="iconbtn accent" onClick={() => run(targets)}>
             {t('开始统计')}
           </button>
         </div>
       )}
       {progress && progress.done < progress.total && <div className="st-note">{t('已拉取 {a} / {b}', { a: progress.done, b: progress.total })}</div>}
+      {failed.length > 0 && (
+        <div className="st-notice-row set-note">
+          <span>{t('{n} 部条目未能读取,以下结果不含这些条目', { n: failed.length })}</span>
+          <button className="iconbtn" onClick={() => run(failed)}>
+            {t('重试')}
+          </button>
+        </div>
+      )}
       {ranks && (
         <div className="st-three">
           {col(t('制作公司'), ranks.studios)}
@@ -443,15 +457,15 @@ export function StaffSection({ items }: { items: LibItem[] }) {
 // ── 好友重合度 ───────────────────────────────────────────────────────
 
 export function FriendsSection({ items, friends }: { items: LibItem[]; friends: string[] }) {
-  const [res, setRes] = useState<Record<string, Overlap | 'loading' | 'error'>>({})
+  const [res, setRes] = useState<Record<string, Overlap | 'loading' | FriendError['kind']>>({})
   if (!friends.length) return <div className="st-empty">{t('在「设置 → 好友」里填上 bgm 用户名,这里就能算口味相似度')}</div>
   const calc = async (u: string) => {
     setRes((r) => ({ ...r, [u]: 'loading' }))
     try {
       const lib = await fetchFriendLibrary(u)
       setRes((r) => ({ ...r, [u]: overlap(items, lib, u) }))
-    } catch {
-      setRes((r) => ({ ...r, [u]: 'error' }))
+    } catch (e) {
+      setRes((r) => ({ ...r, [u]: e instanceof FriendError ? e.kind : 'network' }))
     }
   }
   return (
@@ -482,10 +496,15 @@ export function FriendsSection({ items, friends }: { items: LibItem[]; friends: 
                 {o ? (o.corr === null ? t('样本不足') : o.corr.toFixed(2)) : '–'}
               </td>
               <td>
-                {o ? null : (
-                  <button className="iconbtn" disabled={r === 'loading'} onClick={() => calc(u)}>
-                    {r === 'loading' ? '…' : r === 'error' ? t('重试') : t('计算')}
-                  </button>
+                {o ? (
+                  o.partial && <span className="st-note">{t('对方收藏较多,每种状态只统计最近 1000 部')}</span>
+                ) : (
+                  <>
+                    {(r === 'private' || r === 'network') && <span className="st-note">{t(friendErrorText(r))} </span>}
+                    <button className="iconbtn" disabled={r === 'loading'} onClick={() => calc(u)}>
+                      {r === 'loading' ? '…' : r ? t('重试') : t('计算')}
+                    </button>
+                  </>
                 )}
               </td>
             </tr>

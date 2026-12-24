@@ -21,6 +21,7 @@ interface Props {
   archive?: boolean // 历史季度:不做已播灰显
   cursor: MonthCursor // 由 App 持有,键盘快捷键可翻页
   resetTo: MonthCursor // "回到本月/季首月"的目标
+  resetLabel: string
   onCursor: (c: MonthCursor) => void
   onJumpDay?: (offset: number) => void // 点日期跳日视图;归档季没有日视图
   phone: boolean
@@ -48,7 +49,7 @@ interface Cell {
 const TILES = { desktop: 12, phone: 4 }
 
 /** 月视图:封面月历。在追的写出集数和片名,其余是封面墙,整个月一屏看完 */
-export default function MonthView({ shows, tracking, settings, now, archive, cursor, resetTo, onCursor, onJumpDay, phone, onOpen }: Props) {
+export default function MonthView({ shows, tracking, settings, now, archive, cursor, resetTo, resetLabel, onCursor, onJumpDay, phone, onOpen }: Props) {
   const today = airDay(now, settings) // 凌晨播的归前一天,与周、日视图同一套日界
   const [grown, setGrown] = useState<Set<string>>(new Set())
   const tiles = phone ? TILES.phone : TILES.desktop
@@ -150,7 +151,7 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
         <span className="reset-slot">
           {(cursor.y !== resetTo.y || cursor.mo !== resetTo.mo) && (
             <button className="iconbtn" onClick={() => onCursor(resetTo)}>
-              {t(archive ? '回到季首月' : '回到本月')}
+              {resetLabel}
             </button>
           )}
         </span>

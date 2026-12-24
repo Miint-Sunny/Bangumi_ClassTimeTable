@@ -1,6 +1,7 @@
 import type { AirFix, Show } from '../types'
 import type { CalItem } from './api'
 import type { BdBundle, BdItem } from './bangumiData'
+import { fetchDataFile } from './dataFile'
 import { seasonStartOf } from './seasons'
 import { epTime } from './schedule'
 import { DAY_MS, JST, nextSeason, pad, partsInZone } from './time'
@@ -49,21 +50,17 @@ export interface EnhanceData {
   upcoming?: YucTable
 }
 
+/** 读不到会抛错:没有校正数据时一成多的番位置不对,上层要告诉用户 */
 export async function fetchEnhance(): Promise<EnhanceData> {
-  try {
-    const resp = await fetch(`${import.meta.env.BASE_URL}data/enhance.json`)
-    if (!resp.ok) return { entries: {}, regions: {} }
-    const data = await resp.json()
-    const up = data.upcoming
-    return {
-      entries: data.entries ?? {},
-      regions: data.regions ?? {},
-      upcoming: up && Array.isArray(up.shows) && up.shows.length ? up : undefined,
-    }
-  } catch {
-    return { entries: {}, regions: {} }
+  const data = await fetchDataFile('enhance.json')
+  const up = data.upcoming
+  return {
+    entries: data.entries ?? {},
+    regions: data.regions ?? {},
+    upcoming: up && Array.isArray(up.shows) && up.shows.length ? up : undefined,
   }
 }
+export const NO_ENHANCE: EnhanceData = { entries: {}, regions: {} }
 
 const isoWeekdayOf = (iso: string): number => {
   const [y, m, d] = iso.split('-').map(Number)
@@ -111,7 +108,7 @@ export function buildUpcoming(bd: BdBundle, enhData: EnhanceData, now: number): 
       sites: [],
       fromCalendar: false,
       airFix: e?.air,
-      region: regionOf(undefined, enhData.regions[String(u.id)]),
+      region: undefined, // yuc 只收日本动画
       upcoming: true,
       firstAirDate: u.startDate ?? undefined,
       ...known, // 排期以 bangumi-data 为准,下面几项 yuc 更全
@@ -154,19 +151,19 @@ function fromBd(b: BdItem, bd: BdBundle, enhData: EnhanceData): Show {
     pvUrl: e?.pv,
     sourceType: e?.sourceType ?? lite?.s,
     airFix: e?.air,
-    region: regionOf(b.origin, enhData.regions[String(b.bgmId)]),
+    region: regionOf(b, e, enhData.regions[String(b.bgmId)]),
   }
 }
 
 /**
- * 产地归一:undefined = 实锤日本(bd/yuc 收录或官方标注);
- * 'cn' 中国;'unknown' 无可靠信号(诚实标未知,不硬归日本);其余('us'/'kr'/'xx')海外。
+ * 产地归一:undefined = 有依据的日本作品(bangumi-data / yuc 收录,或官方标注);
+ * 'cn' 中国;'unknown' 没有可靠信号(不硬归日本);其余('us'/'kr'/'xx')海外。
  */
-const regionOf = (bdOrigin: string | undefined, marked: string | undefined): string | undefined => {
-  if (bdOrigin) return bdOrigin.startsWith('zh') ? 'cn' : 'xx' // bangumi-data lang 权威
-  if (!marked || marked === 'ja') return undefined
-  if (marked === 'ja?') return 'unknown'
-  return marked
+function regionOf(b: BdItem | undefined, e: EnhanceEntry | undefined, marked: string | undefined): string | undefined {
+  if (b?.origin) return b.origin.startsWith('zh') ? 'cn' : 'xx' // bangumi-data lang 权威
+  if (marked) return marked === 'ja' ? undefined : marked === 'ja?' ? 'unknown' : marked
+  // yuc 只收日本动画;单有放送时刻(bgm.wiki 各国都收)不算依据
+  return b || e?.tags || e?.pv || e?.sourceType ? undefined : 'unknown'
 }
 
 /** 三源合并:calendar(本周在播骨架) × bangumi-data(精确时间/平台) × yuc 增强 */
@@ -204,7 +201,7 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
       pvUrl: e?.pv,
       sourceType: e?.sourceType ?? lite?.s,
       airFix: e?.air,
-      region: regionOf(b?.origin, enhData.regions[String(c.id)]),
+      region: regionOf(b, e, enhData.regions[String(c.id)]),
     })
   }
 

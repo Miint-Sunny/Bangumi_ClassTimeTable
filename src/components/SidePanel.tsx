@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
 import type { SubjectInfo } from '../lib/api'
 import { airedEps, behindCount, continuity, isTracked } from '../lib/progress'
@@ -16,6 +16,7 @@ const MAX_WIDTH = 900
 interface Props {
   openShow: Show | null
   shows: Show[]
+  carried: Show[] // 前两季还没看完的,只进补番清单
   tracking: Tracking
   settings: Settings
   now: number
@@ -50,17 +51,30 @@ export default function SidePanel(props: Props) {
   const onGripDown = (e: ReactPointerEvent) => {
     e.preventDefault()
     const right = ref.current?.getBoundingClientRect().right ?? e.clientX + width
-    const move = (ev: PointerEvent) => setDragW(Math.min(MAX_WIDTH, Math.max(140, right - ev.clientX)))
-    const up = (ev: PointerEvent) => {
+    const id = e.pointerId // 只认这一根手指
+    const move = (ev: PointerEvent) => ev.pointerId === id && setDragW(Math.min(MAX_WIDTH, Math.max(140, right - ev.clientX)))
+    const stop = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
       setDragW(null)
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      stop()
       const w = right - ev.clientX
       onResizeEnd(w < MIN_WIDTH ? null : Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, w))))
     }
+    const cancel = (ev: PointerEvent) => ev.pointerId === id && stop() // 手势被系统打断:不改宽度
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
   }
+
+  // 换一部番、关掉详情:从头看起
+  useLayoutEffect(() => {
+    ref.current?.scrollTo(0, 0)
+  }, [openShow?.id])
 
   const willCollapse = dragW !== null && dragW < MIN_WIDTH
 
@@ -140,10 +154,21 @@ function DashBody(props: Props) {
   })()
 
   // 不再按条数截断:清单在限高滚动区里完整可见(欠得多的番不会凭空消失)
-  const behindList = shows
+  // 正在点「+1 / 补齐」时顺序先不动:一换位,连点的第二下就落到另一部上了
+  const [held, setHeld] = useState<number[] | null>(null)
+  const release = useRef(0)
+  useEffect(() => () => window.clearTimeout(release.current), [])
+  const behindList = [...shows, ...props.carried]
     .map((s) => ({ s, behind: behindCount(s, tracking, now) }))
-    .filter((x) => x.behind > 0)
-    .sort((a, b) => b.behind - a.behind)
+    .filter((x) => x.behind > 0 || held?.includes(x.s.id))
+    .sort((a, b) => (held ? held.indexOf(a.s.id) - held.indexOf(b.s.id) : b.behind - a.behind))
+  const idle = tracked.length === 0 && behindList.length === 0 // 没在追的,也没有上一季欠下的
+  const bump = (id: number, ep: number) => {
+    setHeld(behindList.map((x) => x.s.id))
+    window.clearTimeout(release.current)
+    release.current = window.setTimeout(() => setHeld(null), 2500)
+    onSetWatched(id, ep)
+  }
 
   const upcoming = tracked
     .map((s) => ({ s, nx: nextEpisode(s, now) }))
@@ -188,8 +213,8 @@ function DashBody(props: Props) {
   }
 
   return (
-    <div className={`dash${tracked.length > 0 ? ' quad' : ''}`}>
-      {tracked.length === 0 ? (
+    <div className={`dash${idle ? '' : ' quad'}`}>
+      {idle ? (
         <>
           <div className="dash-hint">
             {t('点击课表里的番剧卡片,详情会在这里展开。')}
@@ -210,7 +235,7 @@ function DashBody(props: Props) {
           <div className={`dm-sec cap sec-backlog${grown.backlog ? ' grow' : ''}`}>
             <div className="sec-t">
               {t('补番清单')}
-              {behindList.length > 0 ? t('(欠 {n} 集)', { n: behindList.reduce((a, x) => a + x.behind, 0) }) : ''}
+              {behindList.some((x) => x.behind > 0) ? t('(欠 {n} 集)', { n: behindList.reduce((a, x) => a + x.behind, 0) }) : ''}
               {behindList.length > 0 && growBtn('backlog')}
             </div>
             {behindList.length === 0 ? (
@@ -228,11 +253,11 @@ function DashBody(props: Props) {
                       <span className="prog">
                         {watched}/{aired}
                       </span>
-                      <span className="behind">-{behind}</span>
-                      <button className="mini" title={t('看了一集')} onClick={() => onSetWatched(s.id, watched + 1)}>
+                      <span className="behind">{behind > 0 ? `-${behind}` : '✓'}</span>
+                      <button className="mini" title={t('看了一集')} disabled={behind === 0} onClick={() => bump(s.id, watched + 1)}>
                         +1
                       </button>
-                      <button className="mini" title={t('补到已播')} onClick={() => onSetWatched(s.id, aired ?? watched)}>
+                      <button className="mini" title={t('补到已播')} disabled={behind === 0} onClick={() => bump(s.id, aired ?? watched)}>
                         {t('补齐')}
                       </button>
                     </div>

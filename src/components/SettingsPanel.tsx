@@ -3,8 +3,10 @@ import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
 import { clearApiCache } from '../lib/api'
 import { makeBackup, readBackup, restoreBackup } from '../lib/backup'
+import { friendErrorText, type FriendError } from '../lib/friends'
 import { LANGS, t, wdFull } from '../lib/i18n'
-import type { Persisted } from '../lib/store'
+import { useEscape } from '../lib/keys'
+import { THEMES, type Persisted } from '../lib/store'
 import type { SyncState } from '../lib/sync'
 import { syncLines } from '../lib/syncText'
 import type { OauthConf } from '../lib/oauth'
@@ -14,7 +16,7 @@ export const BGM_DOMAINS = ['bgm.tv', 'bangumi.tv', 'chii.in']
 
 interface Props {
   settings: Settings
-  friendErrors: Record<string, string>
+  friendErrors: Record<string, FriendError['kind']>
   account: BgmAccount | null
   sync: SyncState
   nameOf: (id: number) => string
@@ -47,6 +49,7 @@ export default function SettingsPanel({
   onAbout,
   onClose,
 }: Props) {
+  useEscape(onClose)
   const [name, setName] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [token, setToken] = useState('')
@@ -186,14 +189,7 @@ export default function SettingsPanel({
         <div className="set-row">
           <span className="lbl">{t('主题')}</span>
           <span className="seg small">
-            {(
-              [
-                ['bgm-dark', 'Bangumi深色'],
-                ['dark', '深色'],
-                ['contrast', '高对比深色'],
-                ['light', '白色'],
-              ] as const
-            ).map(([k, label]) => (
+            {THEMES.map(([k, label]) => (
               <button key={k} className={settings.theme === k ? 'on' : ''} onClick={() => onChange({ theme: k })}>
                 {t(label)}
               </button>
@@ -271,7 +267,7 @@ export default function SettingsPanel({
               ✕
             </button>
             <span>{f}</span>
-            {friendErrors[f] && <span className="err">{friendErrors[f]}</span>}
+            {friendErrors[f] && <span className="err">{t(friendErrorText(friendErrors[f]))}</span>}
           </div>
         ))}
 
@@ -308,8 +304,7 @@ export default function SettingsPanel({
           <button
             className="iconbtn"
             onClick={() => {
-              clearApiCache()
-              location.reload()
+              void clearApiCache().then(() => location.reload())
             }}
           >
             {t('清缓存并刷新')}

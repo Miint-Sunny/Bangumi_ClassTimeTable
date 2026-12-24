@@ -3,6 +3,7 @@ import type { FriendsMap, Show, Tracking } from '../types'
 import { airedEps, behindCount, continuity } from '../lib/progress'
 import { epCountable, totalEps, type Occurrence } from '../lib/schedule'
 import { displayName, subName, t } from '../lib/i18n'
+import { thumb } from '../lib/api'
 import { MIN_VOTES } from '../lib/score'
 
 interface Props {
@@ -30,7 +31,7 @@ export function Cover({ show, mark }: { show: Show; mark?: Mark }) {
   const ok = show.image && show.image !== failed
   return (
     <span className="cover">
-      {ok ? <img src={show.image} loading="lazy" alt="" onError={() => setFailed(show.image)} /> : <span className="ph">{displayName(show)}</span>}
+      {ok ? <img src={thumb(show.image!)} loading="lazy" alt="" onError={() => setFailed(show.image)} /> : <span className="ph">{displayName(show)}</span>}
       {mark ? <span className={`ribbon ${mark}`}>{t(mark === 'final' ? '最终话' : '首播')}</span> : null}
     </span>
   )
