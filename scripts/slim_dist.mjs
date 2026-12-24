@@ -1,5 +1,5 @@
 // 构建后精简 dist/data/enhance.json。public/ 里的原件是数据存档,不改。
-// 前端只读 entries 的 tags / pv / sourceType / air,以及 regions 和 upcoming(src/lib/merge.ts)。
+// 前端只读 entries 的 tags / pv / sourceType / air,以及 regions、once 和 upcoming(src/lib/merge.ts)。
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

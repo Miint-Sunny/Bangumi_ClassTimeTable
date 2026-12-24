@@ -47,6 +47,8 @@ export interface EnhanceData {
   entries: EnhanceMap
   /** 产地判定(scripts/mark_region.py):非 ja 前缀 = 非日本作品(cn/us/xx…) */
   regions: Record<string, string>
+  /** 只放一次的内容(剧场版、纪念曲影像等,scripts/watch.py 判定):放送表把它们当周更列着,课表不收 */
+  once?: Record<string, unknown>
   upcoming?: YucTable
 }
 
@@ -57,6 +59,7 @@ export async function fetchEnhance(): Promise<EnhanceData> {
   return {
     entries: data.entries ?? {},
     regions: data.regions ?? {},
+    once: data.once,
     upcoming: up && Array.isArray(up.shows) && up.shows.length ? up : undefined,
   }
 }
@@ -189,6 +192,7 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
 
   for (const c of cal) {
     seen.add(c.id)
+    if (enhData.once?.[c.id]) continue
     const b = bd.byId.get(c.id)
     const e = enh[String(c.id)]
     const lite = bd.subjects[String(c.id)]
