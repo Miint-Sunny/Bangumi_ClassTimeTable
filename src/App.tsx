@@ -17,7 +17,7 @@ import {
 } from './lib/bgm'
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, refreshIfNeeded, type OauthConf } from './lib/oauth'
 import { withViewTransition } from './lib/anim'
-import { LANGS, setLang, t, type Lang } from './lib/i18n'
+import { setLang, t } from './lib/i18n'
 import Dropdown from './components/Dropdown'
 import ErrorBoundary from './components/ErrorBoundary'
 import Icon from './components/Icon'
@@ -25,7 +25,7 @@ import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
 import { buildShows, buildUpcoming, fetchEnhance, type Upcoming } from './lib/merge'
-import { behindCount, continuity, isTracked, type Continuity } from './lib/progress'
+import { continuity, isTracked, type Continuity } from './lib/progress'
 import { hasEnded } from './lib/schedule'
 import { weightedScore } from './lib/score'
 import { currentSeason, displayTz, lateNightRef, partsInZone, seasonStartInstant } from './lib/time'
@@ -39,7 +39,7 @@ import MonthView, { type MonthCursor } from './components/MonthView'
 import DetailModal from './components/DetailModal'
 import SidePanel, { MiniCal } from './components/SidePanel'
 import KeepPlace from './components/KeepPlace'
-import SettingsPanel, { BGM_DOMAINS } from './components/SettingsPanel'
+import SettingsPanel from './components/SettingsPanel'
 
 /**
  * 课表以外的页面点到才下载。发版后,还开着的旧标签页要的旧文件名已经不在了:自动刷新一次换到新版
@@ -114,13 +114,6 @@ const REP_OPTS: { v: number; label: string }[] = [
   { v: 7.5, label: '≥7.5' },
 ]
 
-const THEMES: [Settings['theme'], string][] = [
-  ['bgm-dark', 'Bangumi深色'],
-  ['dark', '深色'],
-  ['contrast', '高对比深色'],
-  ['light', '白色'],
-]
-
 type Page = 'timetable' | 'stats' | 'discuss' | 'join'
 const PAGE_HASH: Record<Page, string> = { timetable: '', stats: '#stats', discuss: '#discuss', join: '#join' }
 const pageOfHash = (): Page =>
@@ -168,7 +161,7 @@ export default function App() {
   const [friendErrors, setFriendErrors] = useState<Record<string, string>>({})
   const [now, setNow] = useState(() => Date.now())
   const [account, setAccount] = useState<BgmAccount | null>(() => loadAccount())
-  const [syncState, setSyncState] = useState<{ msg: string; busy: boolean }>({ msg: '', busy: false })
+  const [syncState, setSyncState] = useState<{ msg: string; busy: boolean; err?: boolean }>({ msg: '', busy: false })
   const [oauthConf, setOauthConf] = useState<OauthConf | null>(null)
   const oauthRef = useRef<OauthConf | null>(null)
 
@@ -250,7 +243,7 @@ export default function App() {
     const fresh = await refreshIfNeeded(oauthRef.current, acc)
     if (!fresh) {
       setAccount({ ...acc, invalid: true })
-      setSyncState({ msg: t('登录已过期,请重新登录'), busy: false })
+      setSyncState({ msg: t('登录已过期，请重新登录'), busy: false, err: true })
       return null
     }
     if (fresh !== acc) {
@@ -297,15 +290,15 @@ export default function App() {
       if (!acc.mergedOnce) setAccount((a) => (a ? { ...a, mergedOnce: true } : a))
       const at = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
       setSyncState({
-        msg: t('已同步 {t}', { t: at }) + (pushIds.length ? t(' · 推回 {n} 条', { n: pushIds.length }) : ''),
+        msg: t('上次同步：{t}', { t: at }) + (pushIds.length ? t(' · 已上传 {n} 条更改', { n: pushIds.length }) : ''),
         busy: false,
       })
     } catch (e) {
       if (e instanceof BgmAuthError) {
         setAccount((a) => (a ? { ...a, invalid: true } : a))
-        setSyncState({ msg: t('令牌已失效,请重新连接'), busy: false })
+        setSyncState({ msg: t('令牌已失效，请重新登录'), busy: false, err: true })
       } else {
-        setSyncState({ msg: t('同步失败:{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false })
+        setSyncState({ msg: t('无法同步：{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false, err: true })
       }
     } finally {
       syncingRef.current = false
@@ -346,7 +339,7 @@ export default function App() {
         if (acc && alive) setAccount(acc) // 触发首次双向合并
       } catch (e) {
         if (!alive) return
-        setSyncState({ msg: t('Bangumi 登录失败:{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false })
+        setSyncState({ msg: t('无法登录 Bangumi：{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false, err: true })
         setShowSettings(true) // 让错误立刻可见
       }
     })()
@@ -637,11 +630,11 @@ export default function App() {
     if (!effShows) return null
     // 只数本季在播的(账号同步后 tracking 会含跨季收藏,不能全量数)
     const watching = effShows.filter((s) => tracking.status[s.id] === 'watching').length
-    const behindTotal = effShows.reduce((acc, s) => acc + behindCount(s, tracking, now), 0)
     // "本季在播"不算还没开播的(排期数据提前一百天就收录下季)和已经播完的
     const airing = (s: Show) => (!s.begin || s.begin <= now) && !hasEnded(s, now)
     const total = archive || upcomingSel ? effShows.length : effShows.filter(airing).length
-    return { total, watching, behindTotal }
+    const n = (f: (id: number) => boolean) => effShows.filter((s) => f(s.id)).length
+    return { total, watching, mine: n((id) => isTracked(tracking, id)), wish: n((id) => tracking.status[id] === 'wish') }
   }, [effShows, tracking, now, archive, upcomingSel])
 
   const setStatus = useCallback(
@@ -900,48 +893,16 @@ export default function App() {
             ]}
           />
         </h1>
-        {stats && (
-          <span className="stats">
-            {t(upcomingSel ? '下季新番' : archive ? '该季收录' : '本季在播')} <b>{stats.total}</b> {t('部')}
-            {upcomingSel && daysToSeason > 0 ? ` · ${t('距开播 {n} 天', { n: daysToSeason })}` : ''} · {t('在看')}{' '}
-            <b>{stats.watching}</b>
-            {stats.behindTotal > 0 && (
-              <>
-                {' '}
-                <span className="behind-total">{t('欠了 {n} 集没看', { n: stats.behindTotal })}</span>
-              </>
-            )}
-          </span>
-        )}
         <PageNav items={navItems} current={navCurrent} onGo={goNav} />
         <span className="spacer" />
-        <span className="domains" title={t('Bangumi 各域名登录互不相通,选常用的')}>
-          {BGM_DOMAINS.map((d) => (
-            <a key={d} href={`https://${d}`} target="_blank" rel="noreferrer">
-              {d}
-            </a>
-          ))}
-        </span>
-        <Dropdown
-          className="season-sel theme-sel"
-          title={t('色彩模式')}
-          align="right"
-          value={settings.theme}
-          onChange={(v) => patchSettings({ theme: v as Settings['theme'] })}
-          groups={[{ options: THEMES.map(([k, label]) => ({ value: k, label: t(label) })) }]}
-        />
-        <Dropdown
-          className="season-sel lang-sel"
-          title={t('语言')}
-          align="right"
-          value={settings.lang}
-          onChange={(v) => patchSettings({ lang: v as Lang })}
-          groups={[{ options: LANGS.map(([k, label]) => ({ value: k, label })) }]}
-        />
-        <button className="iconbtn" onClick={() => setShowAbout(true)}>
-          {t('关于')}
-        </button>
+        {!phone && page === 'timetable' && (
+          <label className="searchbox">
+            <Icon name="search" />
+            <input type="search" className="search" placeholder={t('搜索标题或标签')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+        )}
         <button className="iconbtn" onClick={() => setShowSettings(true)}>
+          <Icon name="gear" />
           {t('设置')}
         </button>
       </header>
@@ -1005,11 +966,15 @@ export default function App() {
             groups={[{ options: FILTERS.map((f) => ({ value: f.k, label: t(f.label) })) }]}
           />
         ) : (
-          FILTERS.map((f) => (
-            <button key={f.k} className={`chip${filter === f.k ? ' on' : ''}`} onClick={() => setFilter(f.k)}>
-              {t(f.label)}
-            </button>
-          ))
+          <span className="seg who">
+            {FILTERS.map((f) => (
+              <button key={f.k} className={filter === f.k ? (f.k === 'all' ? 'on' : 'on sel') : ''} onClick={() => changeFilter(f.k)}>
+                {f.k === 'watching' || f.k === 'wish' ? <b className={`sw ${f.k}`} /> : null}
+                {t(f.label)}
+                {stats ? <i>{{ all: stats.total, mine: stats.mine, watching: stats.watching, wish: stats.wish }[f.k]}</i> : null}
+              </button>
+            ))}
+          </span>
         )}
 
         <span className="adv-wrap">
@@ -1018,8 +983,9 @@ export default function App() {
             title={t('按范围、产地、评分、来源或题材筛选')}
             onClick={() => setAdvOpen((v) => !v)}
           >
+            <Icon name="sliders" />
             {t('筛选')}
-            {advCount > 0 ? ` ${advCount}` : ''} ▾
+            {advCount > 0 ? <b className="cnt">{advCount}</b> : null}
           </button>
           {advOpen && (
             <div className="filter-pop">
@@ -1098,12 +1064,10 @@ export default function App() {
                   </span>
                 </div>
               )}
-              {phone && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('时区')}</span>
-                  {tzSeg}
-                </div>
-              )}
+              <div className="fp-row">
+                <span className="fp-t">{t('时区')}</span>
+                {tzSeg}
+              </div>
               <div className="fp-row">
                 <button className="iconbtn" disabled={advCount === 0} onClick={clearAdv}>
                   {t('清除筛选')}
@@ -1118,7 +1082,7 @@ export default function App() {
             {t('搜索')}
           </button>
         )}
-        {(!phone || searchOpen) && (
+        {phone && searchOpen && (
           <input
             type="search"
             className="search"
@@ -1129,9 +1093,6 @@ export default function App() {
           />
         )}
 
-        <span className="spacer" style={{ flex: 1 }} />
-
-        {!phone && tzSeg}
         {wide && (
           <button
             className="iconbtn"
@@ -1189,19 +1150,13 @@ export default function App() {
         </div>
       ) : loadError ? (
         <div className="error-box">
-          {t('数据加载失败:')}
-          {loadError}
-          <br />
-          {t('请检查网络后')}
-          <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault()
-              location.reload()
-            }}
-          >
-            {t('重试')}
-          </a>
+          {t('无法加载课表数据。请检查网络连接后重试。')}
+          <div className="error-actions">
+            <button className="iconbtn accent" onClick={() => location.reload()}>
+              {t('重试')}
+            </button>
+          </div>
+          <p className="error-detail">{t('详细信息：{e}', { e: loadError })}</p>
         </div>
       ) : effShows === null ? (
         <div className="loading">

@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import { useRef, useState } from 'react'
 import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
@@ -13,7 +14,7 @@ interface Props {
   settings: Settings
   friendErrors: Record<string, string>
   account: BgmAccount | null
-  sync: { msg: string; busy: boolean }
+  sync: { msg: string; busy: boolean; err?: boolean }
   oauth: OauthConf | null
   onOauthLogin: () => void
   onLogin: (token: string) => Promise<void>
@@ -67,8 +68,8 @@ export default function SettingsPanel({
         /40[13]/.test(msg)
           ? t('令牌无效或已过期')
           : /HTTP 5\d\d/.test(msg)
-            ? t('bgm.tv 接口暂时不可用,请稍后再试')
-            : t('验证失败,请检查网络后重试'),
+            ? t('Bangumi 服务暂不可用，请稍后重试')
+            : t('无法验证令牌，请检查网络连接后重试'),
       )
     } finally {
       setVerifying(false)
@@ -91,13 +92,13 @@ export default function SettingsPanel({
     try {
       const raw = JSON.parse(await file.text())
       const data = raw?.data ?? raw // 兼容裸 Persisted 格式
-      if (!data?.tracking || !data?.settings) throw new Error(t('不是有效的备份文件'))
+      if (!data?.tracking || !data?.settings) throw new Error(t('文件不是有效的备份'))
       const n = Object.keys(data.tracking.status ?? {}).length
-      if (!window.confirm(t('导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态),确定?', { n }))) return
+      if (!window.confirm(t('导入追番数据？本机现有的追番记录和设置将被覆盖，且无法恢复。备份中包含 {n} 部番剧的追番状态。', { n }))) return
       localStorage.setItem('btt:v1', JSON.stringify(data))
       location.reload()
     } catch (e) {
-      window.alert(t('导入失败:{e}', { e: e instanceof Error ? e.message : String(e) }))
+      window.alert(t('无法导入追番数据：{e}', { e: e instanceof Error ? e.message : String(e) }))
     }
   }
 
@@ -105,12 +106,13 @@ export default function SettingsPanel({
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <button className="close" onClick={onClose} aria-label={t('关闭')}>
-          ×
+          <Icon name="close" />
         </button>
-        <h2 style={{ margin: '0 0 10px', fontWeight: 'normal', fontSize: 16, color: 'var(--pink-strong)' }}>
+        <h2 className="modal-t">
           {t('设置')}
         </h2>
 
+        <h3 className="set-h">{t('账号')}</h3>
         <div className="set-row">
           <span className="lbl">Bangumi</span>
           {account && !account.invalid ? (
@@ -119,10 +121,10 @@ export default function SettingsPanel({
               <b>{account.nickname}</b>
               <span className="dim">@{account.username}</span>
               <button className="iconbtn" disabled={sync.busy} onClick={onSyncNow}>
-                {t(sync.busy ? '同步中…' : '↻ 立即同步')}
+                {t(sync.busy ? '正在同步…' : '立即同步')}
               </button>
               <button className="iconbtn" onClick={onLogout}>
-                {t('断开')}
+                {t('退出登录')}
               </button>
             </span>
           ) : (
@@ -130,7 +132,7 @@ export default function SettingsPanel({
               {oauth && (
                 <>
                   <button className="iconbtn accent" onClick={onOauthLogin}>
-                    {t('用 Bangumi 登录')}
+                    {t('使用 Bangumi 登录')}
                   </button>
                   <span className="or">{t('或')}</span>
                 </>
@@ -138,48 +140,50 @@ export default function SettingsPanel({
               <input
                 type="password"
                 value={token}
-                placeholder={t('粘贴访问令牌(token)')}
+                placeholder={t('访问令牌')}
                 onChange={(e) => setToken(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && doLogin()}
               />
               <button className="iconbtn" disabled={verifying || !token.trim()} onClick={doLogin}>
-                {t(verifying ? '验证中…' : '连接')}
+                {t(verifying ? '正在验证…' : '登录')}
               </button>
             </span>
           )}
         </div>
         {account?.invalid && (
           <div className="set-sub err">
-            {t(account.kind === 'oauth' ? '登录已过期,请重新登录。' : '令牌已失效或被吊销,请生成新令牌后重新粘贴。')}
+            {t(account.kind === 'oauth' ? '登录已过期，请重新登录' : '令牌已失效，请重新生成令牌后登录')}
           </div>
         )}
         {loginErr && <div className="set-sub err">{loginErr}</div>}
         {account && !account.invalid && sync.msg && (
-          <div className={`set-sub${sync.msg.includes('失败') ? ' err' : ''}`}>{sync.msg}</div>
+          <div className={`set-sub${sync.err ? ' err' : ''}`}>{sync.msg}</div>
         )}
-        {!account && sync.msg.includes('登录失败') && <div className="set-sub err">{sync.msg}</div>}
+        {!account && sync.err && <div className="set-sub err">{sync.msg}</div>}
         {!account && (
           <div className="set-sub">
-            {oauth && <>{t('「用 Bangumi 登录」跳转 bgm.tv 授权(需在 bgm.tv 域名下登录过),令牌 7 天有效、自动续期。 ')}</>}
-            {t('也可在')}{' '}
+            {oauth && <>{t('使用 Bangumi 登录时，需先在 bgm.tv 域名下登录。')}</>}
+            {t('访问令牌的生成页面：')}{' '}
             <a href="https://next.bgm.tv/demo/access-token" target="_blank" rel="noreferrer">
               next.bgm.tv/demo/access-token
-            </a>{' '}
+            </a>
+            <br />
             {t(
-              '生成个人令牌(建议选一年有效期)粘贴连接。令牌只保存在本机浏览器,不进备份文件,可随时吊销。 连接后:应用内的追番改动即时写回 bgm.tv;bgm.tv 侧的改动每半小时拉取合并(以 bgm 为准)。 首次连接会双向合并(状态本机优先、进度取较大值)。bgm 的「搁置」在课表按未追显示; 本地取消追番不会删除 bgm 收藏。',
+              '令牌仅保存在本机浏览器中，不会写入备份文件。登录后，追番状态和进度与 Bangumi 收藏双向同步；首次同步时，状态以本机为准，进度取较大值。在本站取消追番不会删除 Bangumi 收藏。Bangumi 中标为“搁置”的番剧不会显示在“我的课表”中。',
             )}
           </div>
         )}
 
+        <h3 className="set-h">{t('显示')}</h3>
         <div className="set-row">
           <span className="lbl">{t('主题')}</span>
           <span className="seg small">
             {(
               [
-                ['bgm-dark', 'Bangumi深色'],
+                ['bgm-dark', 'Bangumi 深色'],
                 ['dark', '深色'],
-                ['contrast', '高对比深色'],
-                ['light', '白色'],
+                ['contrast', '高对比度'],
+                ['light', '浅色'],
               ] as const
             ).map(([k, label]) => (
               <button key={k} className={settings.theme === k ? 'on' : ''} onClick={() => onChange({ theme: k })}>
@@ -201,7 +205,7 @@ export default function SettingsPanel({
         </div>
 
         <div className="set-row">
-          <span className="lbl">{t('周起始')}</span>
+          <span className="lbl">{t('每周起始日')}</span>
           <span className="seg small">
             <button className={settings.weekStart === 1 ? 'on' : ''} onClick={() => onChange({ weekStart: 1 })}>
               {wdFull(1)}
@@ -213,13 +217,13 @@ export default function SettingsPanel({
         </div>
 
         <div className="set-row">
-          <span className="lbl">{t('深夜表记')}</span>
+          <span className="lbl">{t('凌晨时段')}</span>
           <span className="seg small">
             <button
               className={settings.lateNightCutoff > 0 ? 'on' : ''}
               onClick={() => settings.lateNightCutoff === 0 && onChange({ lateNightCutoff: 2 })}
             >
-              {t('凌晨归前日')}
+              {t('计入前一天')}
             </button>
             <button
               className={settings.lateNightCutoff === 0 ? 'on' : ''}
@@ -231,20 +235,22 @@ export default function SettingsPanel({
           {settings.lateNightCutoff > 0 && (
             <Dropdown
               className="cut-sel"
-              title={t('几点之前算前一天的深夜档')}
+              title={t('计入前一天的截止时间')}
               value={String(settings.lateNightCutoff)}
               onChange={(v) => onChange({ lateNightCutoff: +v })}
-              groups={[{ options: [1, 2, 3, 4, 5, 6].map((h) => ({ value: String(h), label: t('{h}:00 前(表记到 {e}:59)', { h, e: 23 + h }) })) }]}
+              groups={[{ options: [1, 2, 3, 4, 5, 6].map((h) => ({ value: String(h), label: t('{h}:00 之前（最晚显示为 {e}:59）', { h, e: 23 + h }) })) }]}
             />
           )}
         </div>
 
+        <h3 className="set-h">{t('好友')}</h3>
         <div className="set-row">
-          <span className="lbl">{t('好友')}</span>
+          <span className="lbl">{t('用户名')}</span>
           <span className="friend-add">
             <input
               value={name}
-              placeholder={t('bgm 用户名(个人页 URL 尾段)')}
+              placeholder={t('Bangumi 用户名')}
+              title={t('用户名为个人主页链接的末段')}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && addFriend()}
             />
@@ -263,20 +269,21 @@ export default function SettingsPanel({
           </div>
         ))}
 
-        <div className="set-row" style={{ marginTop: 16 }}>
+        <h3 className="set-h">{t('数据')}</h3>
+        <div className="set-row">
           <span className="lbl">{t('导出')}</span>
           <button className="iconbtn" onClick={onExportIcs}>
-            {t('📅 导出我的追番日历(.ics)')}
+            {t('导出追番日历（.ics）')}
           </button>
         </div>
 
         <div className="set-row">
           <span className="lbl">{t('备份')}</span>
           <button className="iconbtn" onClick={exportBackup}>
-            {t('⤓ 导出追番数据')}
+            {t('导出追番数据')}
           </button>
           <button className="iconbtn" onClick={() => fileRef.current?.click()}>
-            {t('⤒ 导入')}
+            {t('导入追番数据…')}
           </button>
           <input
             ref={fileRef}
@@ -292,7 +299,7 @@ export default function SettingsPanel({
         </div>
 
         <div className="set-row">
-          <span className="lbl">{t('数据')}</span>
+          <span className="lbl">{t('缓存')}</span>
           <button
             className="iconbtn"
             onClick={() => {
@@ -300,7 +307,7 @@ export default function SettingsPanel({
               location.reload()
             }}
           >
-            {t('清缓存并刷新')}
+            {t('清除缓存并刷新')}
           </button>
         </div>
 
@@ -317,15 +324,15 @@ export default function SettingsPanel({
         </div>
 
         <div className="set-note">
-          {t('数据来源:Bangumi 官方 API(每 6 小时缓存)· bangumi-data 数据集(随站点每日更新)· 每集精确时刻来自')}{' '}
+          {t('数据来自 Bangumi、bangumi-data、yuc.wiki 和')}{' '}
           <a href="https://bgm.wiki" target="_blank" rel="noreferrer">
             番組維基 bgm.wiki
           </a>
-          {t('(经其开发者 API 每日同步,致谢其编辑者社区)· 可选的 yuc.wiki 增强数据由 AI 辅助的 refresh-data skill 人工触发生成,不做自动抓取。')}
+          {t('。yuc.wiki 的数据由人工整理，不自动抓取。')}
           <br />
-          {t('追番状态与进度保存在本机浏览器(localStorage);连接 Bangumi 账号(上方一键登录或个人令牌)后与 bgm.tv 收藏双向同步。')}
+          {t('追番记录保存在本机浏览器中，清除浏览器数据后将丢失。登录 Bangumi 后可同步。')}
           <br />
-          {t('好友进度读取的是对方在 bgm.tv 上公开的收藏,仅"在看"状态,缓存 1 小时。')}
+          {t('好友进度来自对方在 Bangumi 公开的“在看”收藏，最多延迟 1 小时。')}
         </div>
       </div>
     </div>

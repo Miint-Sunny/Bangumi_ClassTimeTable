@@ -89,10 +89,8 @@ export interface Settings {
   lateNightCutoff: number // 深夜表记:凌晨 N 点前归前一天(显示 24+ 小时);0 = 按实际日期
   weekStart: 1 | 7 // 周一或周日开头
   friends: string[] // bgm 用户名
-  fullRows: boolean // 周课表里"白天 / 时刻未定"两行:true = 全部展开成大卡片,false = 收成封面墙
   panelOpen: boolean // 宽屏右侧面板展开/收起
-  panelWidth: number // 周/月视图下的面板宽度
-  panelWidthDay: number // 日视图下的面板宽度(当日信息少,默认更宽)
+  panelWidth: number // 右侧面板拖动后固定的宽度;0 = 没拖动过,随窗口变化
 }
 
 /** Bangumi 账号(个人令牌或 OAuth)。存独立的 localStorage 键,不随备份导出。 */

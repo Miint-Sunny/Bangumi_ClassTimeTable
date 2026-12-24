@@ -54,10 +54,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lateNightCutoff: 2, // 默认凌晨 2:00 前归前日(表记到 25:59)
   weekStart: 1,
   friends: [],
-  fullRows: false,
   panelOpen: true,
-  panelWidth: 380,
-  panelWidthDay: 640,
+  panelWidth: 0,
 }
 
 export function loadPersisted(): Persisted {
@@ -66,8 +64,11 @@ export function loadPersisted(): Persisted {
     if (raw) {
       const p = JSON.parse(raw)
       const settings = { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) }
-      // 旧默认值一次性升级(560 是曾经的出厂日视图宽度,手动拖到正好 560 的概率可忽略)
-      if (settings.panelWidthDay === 560) settings.panelWidthDay = 640
+      // 380 是以前写进每个人设置里的默认宽度,不代表拖动过
+      if (settings.panelWidth === 380) settings.panelWidth = 0
+      // 已经停用的设置项,读到就丢掉
+      delete (settings as Record<string, unknown>).fullRows
+      delete (settings as Record<string, unknown>).panelWidthDay
       // 旧布尔版深夜表记迁移:开着的迁到新默认 2 点边界,关着的保持按实际日期
       if ('lateNight' in settings && !('lateNightCutoff' in (p.settings ?? {}))) {
         settings.lateNightCutoff = (settings as Record<string, unknown>).lateNight ? 2 : 0
