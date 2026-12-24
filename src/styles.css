@@ -1181,7 +1181,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 .cl-row { display: flex; border-bottom: 1px solid var(--border-soft); align-items: baseline; padding: 8px 0; gap: 12px; }
 .cl-row:last-child { border-bottom: none; }
 .cl-date { color: var(--text-subtle); flex-shrink: 0; font-size: 12px; font-family: inherit; font-variant-numeric: tabular-nums; width: 80px; }
-.cl-text { color: var(--text-soft); min-width: 0; font-size: 13px; line-height: 21px; }
+.cl-text { color: var(--text-soft); min-width: 0; font-size: 13px; line-height: 21px; white-space: pre-line; }
 .changelog .cl-row:first-child .cl-text { color: var(--text); }
 .cut-sel {
   color: var(--text);
