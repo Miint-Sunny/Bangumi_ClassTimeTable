@@ -206,8 +206,8 @@ def settle(item: dict, answers: list[dict | None], field: str, check) -> tuple[o
     return (None, wrong) if wrong else (values[0], str(answers[0].get("reason") or ""))
 
 
-def judge(kind: str, rule: str, items: list[dict], field: str, check, size: int = 10) -> dict[int, tuple[object, str]]:
-    """逐条复核 → {k: (值, 理由)}。材料没变就用上次的结论,不管当时有没有采用;只有没收到回答的才重问"""
+def judge(kind: str, rule: str, items: list[dict], field: str, check, size: int = 10, use_ai: bool = True) -> dict[int, tuple[object, str]]:
+    """逐条复核 → {k: (值, 理由)}。材料没变就用上次的结论,不管当时有没有采用;只有没收到回答的才重问。不用 AI 时只给以前问过的"""
     kept = load("judged.json", {})
     key = lambda it: kind + ":" + hashlib.sha256(json.dumps(it, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]  # noqa: E731
     out, todo = {}, []
@@ -215,7 +215,7 @@ def judge(kind: str, rule: str, items: list[dict], field: str, check, size: int 
         old = kept.get(key(it))
         if old:
             out[it["k"]] = (old["value"], old["reason"])
-        else:
+        elif use_ai:
             todo.append(it)
     parts = [todo[i:i + size] for i in range(0, len(todo), size)]
     jobs = [(m, t, p) for m, t in MODELS for p in parts]
@@ -308,7 +308,7 @@ def import_season(season: str, page: Path, offline: bool, use_ai: bool) -> dict:
             shows[it["k"]]["bangumi"] = {"id": str(sid), "url": f"https://bgm.tv/subject/{sid}", "type": "tv", "title_ja": it["title_jp"],
                                          "title_zh_hans": [], "begin": None, "matched_by": "human"}
     todo = [it for it in todo if not shows[it["k"]]["bangumi"]]
-    verdict = judge("match", MATCH_RULE, todo, "id", check_match, size=8) if use_ai else {}
+    verdict = judge("match", MATCH_RULE, todo, "id", check_match, size=8, use_ai=use_ai)
     ai, human = [], []
     for it in todo:
         sid, reason = verdict.get(it["k"], (None, "没有经过 AI 复核"))
@@ -395,15 +395,16 @@ def review_live(use_ai: bool) -> dict:
     todo = [{"k": c["id"], "cn": c.get("nameCn"), "jp": c.get("name"), "eps": (subj.get(str(c["id"])) or {}).get("e"),
              "genres": (subj.get(str(c["id"])) or {}).get("g") or [], "region": region.get(str(c["id"]), "ja")}
             for c in live["calendar"] if c["id"] not in dated]
-    verdict = judge("once", ONCE_RULE, todo, "kind", lambda _i, v: None if v in ("series", "once") else "材料不足", size=12) if use_ai else {}
+    verdict = judge("once", ONCE_RULE, todo, "kind", lambda _i, v: None if v in ("series", "once") else "材料不足", size=12, use_ai=use_ai)
     said = confirmed("once")
     for it in todo:
         if str(it["k"]) in said:
             verdict[it["k"]] = ("once" if said[str(it["k"])] else "series", "人工确认")
     once = [(it, verdict[it["k"]][1]) for it in todo if verdict.get(it["k"], (None,))[0] == "once"]
+    unanswered = {str(it["k"]) for it in todo if verdict.get(it["k"], (None, NO_REPLY))[1] == NO_REPLY}
     names = [(i.get("bgmId") or i.get("id"), v) for i in live["items"] + live["calendar"] for f in ("title", "titleCn", "titleEn", "name", "nameCn")
              if (v := i.get(f)) and html.unescape(v) != v]
-    return {"checked": len(todo), "once": once, "names": sorted(set(names))}
+    return {"checked": len(todo), "once": once, "open": unanswered, "names": sorted(set(names))}
 
 
 # ── 主流程 ───────────────────────────────────────────────────────
@@ -431,6 +432,13 @@ def report(today: date, seasons: list, live: dict, dates: dict) -> str:
     return "\n".join(out)
 
 
+def merge_once(old: dict, live: dict, today: date) -> dict:
+    """只放一次的标记:以这次的结论为准;这次没有结论的(跳过 AI、AI 没有回答)沿用已有标记"""
+    new = {str(it["k"]): {"by": "ai", "at": today.isoformat(), "reason": why} for it, why in live["once"]}
+    keep = {k: v for k, v in old.items() if k in live["open"]}
+    return dict(sorted((keep | new).items(), key=lambda x: int(x[0])))
+
+
 def apply(seasons: list, live: dict, dates: dict, today: date) -> list[str]:
     done = []
     for season, _, r in seasons:
@@ -441,7 +449,7 @@ def apply(seasons: list, live: dict, dates: dict, today: date) -> list[str]:
         subprocess.run([sys.executable, str(Path(__file__).with_name("make_enhance.py")), str(base)], check=True)
         done.append(str(base.relative_to(ROOT)))
     enh = json.loads(ENHANCE.read_text(encoding="utf-8"))
-    enh["once"] = {str(it["k"]): {"by": "ai", "at": today.isoformat(), "reason": why} for it, why in sorted(live["once"], key=lambda x: x[0]["k"])}
+    enh["once"] = merge_once(enh.get("once") or {}, live, today)
     iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
     # was 是数据集当时的写法:上游改对以后这条自动失效,不会把对的又改错
     enh["begin"] = {str(i["bgmId"]): {"at": iso(at), "was": iso(datetime.fromtimestamp(i["begin"] / 1000, timezone.utc)), "by": "watch", "reason": why}
@@ -454,7 +462,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     p.add_argument("--apply", action="store_true", help="把通过核对的结果写进数据文件")
     p.add_argument("--offline", action="store_true", help="只用留底,不向来源网站请求")
-    p.add_argument("--no-ai", action="store_true", help="跳过 AI 复核")
+    p.add_argument("--no-ai", action="store_true", help="不向 AI 提问,只用以前的结论")
     p.add_argument("--today", type=date.fromisoformat, default=datetime.now(JST).date(), help="按这一天运行,测试用")
     a = p.parse_args()
 

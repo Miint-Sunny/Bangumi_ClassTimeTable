@@ -122,6 +122,22 @@ class Verdict(unittest.TestCase):
             self.assertIsNone(run())
             self.assertEqual(ask.call_count, 2 * n, "没收到回答才重问;没把握的不重问")
 
+    def test_skipping_ai_keeps_earlier_answers(self):
+        """--no-ai:不再问,但以前的结论照用"""
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(watch, "CACHE", Path(d)), \
+             mock.patch.object(watch, "ask", return_value=[{"k": 1, "id": 10, "sure": True, "reason": "标题一致"}]) as ask:
+            watch.judge("match", "", [self.item], "id", watch.check_match)
+            asked = ask.call_count
+            got = watch.judge("match", "", [self.item, self.item | {"k": 2, "first": "2027-01-09"}], "id", watch.check_match, use_ai=False)
+            self.assertEqual((got, ask.call_count), ({1: (10, "标题一致")}, asked), "问过的照用,没问过的没有结论")
+
+    def test_marks_without_a_new_answer_stay(self):
+        """跳过 AI、或 AI 没有回答时,文件里已有的标记不能被清掉;有了新结论才改"""
+        old = {str(k): {"by": "ai", "at": "2026-12-01", "reason": "旧"} for k in (1, 2, 3)}
+        live = {"once": [({"k": 4}, "只有一话")], "open": {"1"}}
+        got = watch.merge_once(old, live, date(2026, 12, 24))
+        self.assertEqual({k: v["reason"] for k, v in got.items()}, {"1": "旧", "4": "只有一话"}, "2 有了新结论,3 已不在列表里")
+
     def test_broken_reply_is_no_answer(self):
         for out in ("", "抱歉,无法判断", "[{坏的", '{"k":1}'):
             with mock.patch.object(watch.subprocess, "run", return_value=mock.Mock(stdout=out)):
