@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { load } from './helper.mjs'
 import worker, { Room } from '../worker/worker.js'
 
-const { Outbox, RoomError, RoomLink } = await load('/src/lib/room.ts')
+const { Outbox, RoomError, RoomLink, setCurrent } = await load('/src/lib/room.ts')
 
 const SITE = 'https://bgmtimetable.com'
 const socket = (mid) => ({ sent: [], closed: 0, deserializeAttachment: () => ({ mid, at: Date.now() }), send(s) { this.sent.push(JSON.parse(s)) }, close(code) { this.closed = code } })
@@ -117,6 +117,17 @@ test('有变化就推给所有连接;关房后断开连接、房间不复存在'
   assert.deepEqual([ws.closed, (await r.state()).status], [4404, 404])
 })
 
+test('只有在线名单变化时,状态的 at 仍然递增', async () => {
+  const r = await site().create()
+  const a = await r.join({ nick: '小明' })
+  const before = await r.state()
+  r.raw.sockets.push(socket(a.mid))
+  r.raw.room.polled.clear()
+  const after = await r.state()
+  assert.equal(after.rev, before.rev)
+  assert.ok(after.at > before.at)
+})
+
 test('离开后凭凭据回来,其他人看到的在线名单跟着更新', async () => {
   const r = await site().create()
   const a = await r.join({ nick: '小明' })
@@ -211,6 +222,13 @@ test('排队:一次一个请求,同一项只送最后的意图,断网后补上',
   assert.deepEqual([out.pending.size, out.fails], [0, 0])
 })
 
+test('应答内容不完整时按网络错误处理,不当成空状态', async (t) => {
+  for (const body of ['', '{"code":"ABCDEF","tal']) {
+    t.mock.method(globalThis, 'fetch', async () => new Response(body, { headers: { 'Content-Type': 'application/json' } }))
+    await assert.rejects(setCurrent('ABCDEF', 'k', 1, [1], 1), (e) => e instanceof RoomError && e.status === 0)
+  }
+})
+
 test('被拒绝的不重试,后面的照常送', async () => {
   const fatal = []
   const done = []
@@ -234,6 +252,9 @@ test('晚到的旧状态不会把页面切回上一部', () => {
   link.push({ rev: 5, current: 2 })
   link.push({ rev: 4, current: 1 })
   assert.equal(link.state.current, 2)
-  link.push({ rev: 5, current: 2, online: ['a'] })
-  assert.deepEqual(link.state.online, ['a'], '同一版本的在线名单照收')
+  link.push({ rev: 5, at: 20, current: 2, online: ['a', 'b'] })
+  link.push({ rev: 5, at: 10, current: 2, online: ['a'] })
+  assert.deepEqual(link.state.online, ['a', 'b'], '同一版本中,较早生成的在线名单不覆盖较新的')
+  link.push({ rev: 5, at: 30, current: 2, online: ['a'] })
+  assert.deepEqual(link.state.online, ['a'])
 })

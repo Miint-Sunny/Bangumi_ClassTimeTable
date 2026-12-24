@@ -14,7 +14,8 @@ export const VOTE_LABEL: Record<Vote, string> = { wish: '想看', maybe: '观望
 export interface RoomState {
   code: string
   season: string
-  rev: number // 每次改动加一;比手上旧的一律丢掉
+  rev: number // 每次改动加一
+  at: number // 服务端生成这份状态的时刻,严格递增;在线名单变化时只有它变
   current: number | null
   order: number[]
   tally: Record<string, Record<Vote, string[]>>
@@ -55,8 +56,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new RoomError(0, e instanceof Error ? e.message : String(e))
   }
   if (!(resp.headers.get('Content-Type') ?? '').includes('json')) throw new RoomError(resp.status, resp.status >= 500 ? `HTTP ${resp.status}` : 'no room service')
-  const data = await resp.json().catch(() => ({}))
-  if (!resp.ok) throw new RoomError(resp.status, String(data?.error ?? `HTTP ${resp.status}`), data)
+  const data = await resp.json().catch(() => null)
+  if (!resp.ok) throw new RoomError(resp.status, String(data?.error ?? `HTTP ${resp.status}`), data ?? {})
+  if (!data) throw new RoomError(0, 'incomplete response') // 传输中断,只收到一部分:当作网络错误重试,不能当成空状态
   return data as T
 }
 const post = <T>(path: string, body: unknown, hostKey?: string) =>
@@ -218,7 +220,8 @@ export class RoomLink {
 
   /** 收下一份状态:HTTP 回包、推送、轮询都从这里进,旧的不要 */
   push(s: RoomState) {
-    if (this.stopped || (this.state && s.rev < this.state.rev)) return
+    const cur = this.state
+    if (this.stopped || (cur && (s.rev < cur.rev || (s.rev === cur.rev && s.at < cur.at)))) return
     this.state = s
     this.on.change()
   }

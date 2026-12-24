@@ -277,6 +277,7 @@ function upgradeRoom({ hostKey, ...old }) {
 export class Room {
   constructor(state) {
     this.state = state
+    this.clock = 0
     this.polled = new Map() // 没有 WebSocket、靠轮询的成员:mid → 上次请求时刻;只用来算在线,休眠丢了也无妨
     // ping 由运行时代答,不唤醒对象
     if (globalThis.WebSocketRequestResponsePair) state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
@@ -342,10 +343,13 @@ export class Room {
       if (t.wish.length + t.maybe.length + t.skip.length) tally[id] = t
     }
     const members = Object.entries(room.members)
+    // 在线名单变化时 rev 不变。应答和推送可能乱序到达,客户端靠 at 判断同一版本中哪一份较新,因此必须严格递增
+    this.clock = Math.max(this.clock + 1, Date.now())
     return {
       code: room.code,
       season: room.season,
       rev: room.rev,
+      at: this.clock,
       current: room.current,
       order: room.order,
       tally,
@@ -442,10 +446,16 @@ export class Room {
   }
 
   async join(room, body) {
+    const entered = await this.enter(room, body)
+    return typeof entered === 'string' ? this.welcome(room, entered) : entered
+  }
+
+  /** 进房或重进,返回 mid;进不去时返回错误应答 */
+  async enter(room, body) {
     const me = this.member(room, body)
     if (me) {
       this.seen(room, body.mid)
-      return this.welcome(room, body.mid)
+      return body.mid
     }
     const nick = cleanNick(body.nick)
     if (!nick) return roomJson({ error: 'nick' }, 400)
@@ -455,7 +465,7 @@ export class Room {
       // 换了设备或清过浏览器数据的本人:原来那台不在线、且本人确认过,才接着用原来的名字和票
       const [mid, m] = taken
       const old = body.v === undefined
-      if (old && m.legacy) return this.welcome(room, mid)
+      if (old && m.legacy) return mid
       const free = mid !== HOST && !online.has(mid)
       if (!free || body.takeover !== true) return roomJson({ error: 'nick taken', free }, 409)
       m.token = randomCode(24)
@@ -477,7 +487,7 @@ export class Room {
   async seat(room, mid) {
     this.polled.set(mid, Date.now())
     await this.save(room)
-    return this.welcome(room, mid)
+    return mid
   }
 
   /** 状态平铺在外层:旧页面把整个回包当状态用 */
@@ -489,10 +499,9 @@ export class Room {
   async vote(room, body) {
     if (body.mid === undefined && body.nick) {
       // 旧页面:按昵称找到自己(没有就补报到),再当作最新的一票
-      const joined = await this.join(room, { nick: body.nick })
-      if (!joined.ok) return joined
-      const { mid, token } = await joined.json()
-      body = { ...body, mid, token, seq: (room.votes[body.id]?.[mid]?.seq ?? 0) + 1 }
+      const mid = await this.enter(room, { nick: body.nick })
+      if (typeof mid !== 'string') return mid
+      body = { ...body, mid, token: room.members[mid].token, seq: (room.votes[body.id]?.[mid]?.seq ?? 0) + 1 }
     }
     if (!this.member(room, body)) return roomJson({ error: 'not a member' }, 403)
     const { mid, id, v } = body
