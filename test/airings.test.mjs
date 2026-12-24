@@ -6,7 +6,10 @@ import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { at, fresh, load } from './helper.mjs'
 
-const json = (f) => JSON.parse(readFileSync(new URL(`../public/data/${f}`, import.meta.url)))
+// live.json 和 enhance.json 每天自动更新,换季后会移除上一季的番剧。部署前必须通过这些测试,
+// 如果直接读取它们,换季后测试失败,网站就无法更新。因此固定使用 2026-12-24 的副本。
+// 历史季归档不会每天变化,仍读取 public/data。
+const json = (f) => JSON.parse(readFileSync(new URL(f.startsWith('season-') ? `../public/data/${f}` : `./fixtures/${f}`, import.meta.url)))
 const NOW = at('2026-12-24T03:00:00Z')
 const SETTINGS = { theme: 'light', lang: 'zh-Hans', tzMode: 'jst', lateNightCutoff: 2, weekStart: 1, friends: [] }
 
