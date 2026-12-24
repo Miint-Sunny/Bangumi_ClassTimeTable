@@ -15,8 +15,9 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches
       .keys()
-      // 只清自己的旧版本:镜像站和同一域名下的其他应用共用一处缓存
-      .then((keys) => Promise.all(keys.filter((k) => /^btt-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
+      // 只清自己的旧版本:镜像站和同一域名下的其他应用共用一处缓存。
+      // btt-static-v1 是 v1.8 及更早版本的缓存,里面有接口响应和带授权码的网址,必须删除
+      .then((keys) => Promise.all(keys.filter((k) => /^btt-(static-)?v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })

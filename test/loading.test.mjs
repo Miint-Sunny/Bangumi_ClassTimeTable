@@ -99,6 +99,7 @@ test('时间线、收藏里的名称也还原转义', async () => {
 test('Service Worker:回调网址不进缓存;只清自己的旧版本;装好后立刻断网也打得开', async () => {
   const caches = fakeCaches()
   await caches.open('btt-v1')
+  await caches.open('btt-static-v1') // v1.8 及更早版本的缓存名
   await caches.open('btt-data')
   await caches.open('other-app')
   const on = {}
