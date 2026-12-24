@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
 import { hhmm } from '../lib/time'
 import { firstAirDay } from '../lib/airings'
@@ -70,6 +70,16 @@ export default function WeekView({
     box.scrollTop = Math.max(0, from - head)
   }, [showToday, layout])
 
+  // 版面不超过 640 像素时(见 styles.css),格子里只有封面,宽度随列宽变化,约为版面的八分之一
+  const [coverWidth, setCoverWidth] = useState<number>()
+  useEffect(() => {
+    const box = document.querySelector('.view-area')
+    if (!box) return
+    const ro = new ResizeObserver(([e]) => setCoverWidth(e.contentRect.width > 640 ? undefined : Math.round(e.contentRect.width / 80) * 10))
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [])
+
   // 中文的星期名分成“周”和数字两段,手机上标签窄,只显示数字
   const dayName = (wd: number) =>
     getLang().startsWith('zh') ? (
@@ -110,6 +120,7 @@ export default function WeekView({
       occ={c.occ}
       aired={c.aired}
       selected={c.show.id === openId}
+      coverWidth={coverWidth}
       onOpen={onOpen}
     />
   )

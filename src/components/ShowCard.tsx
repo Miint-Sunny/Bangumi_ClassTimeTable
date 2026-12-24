@@ -18,6 +18,7 @@ interface Props {
   note?: string // 停更区的说明,如"已完结"
   selected?: boolean // 侧栏正在显示这部
   premiere?: string // 下季卡片:首播日,如 "1/9"
+  coverWidth?: number // 封面的显示宽度,用于选择图片尺寸
   onOpen: (id: number) => void
 }
 
@@ -69,12 +70,12 @@ export function Name({ text }: { text: string }) {
 }
 
 /** 封面:没有图、或图没加载出来时直接写片名,比统一的占位字有用;首播、完结在底边加一条角标 */
-export function Cover({ show, mark }: { show: Show; mark?: Mark }) {
+export function Cover({ show, mark, width = 48 }: { show: Show; mark?: Mark; width?: number }) {
   const [failed, setFailed] = useState<string>() // 加载失败的那个地址:断网、bgm 图床挂了
   const ok = show.image && show.image !== failed
   return (
     <span className="cover">
-      {ok ? <img loading="lazy" alt="" {...coverSrc(show.image!, '(max-width: 680px) 12vw, 48px')} onError={() => setFailed(show.image)} /> : <span className="ph">{displayName(show)}</span>}
+      {ok ? <img loading="lazy" alt="" {...coverSrc(show.image!, `${width}px`)} onError={() => setFailed(show.image)} /> : <span className="ph">{displayName(show)}</span>}
       {mark ? <span className={`ribbon ${mark}`}>{t(mark === 'final' ? '完结' : '首播')}</span> : null}
     </span>
   )
@@ -124,6 +125,7 @@ export default function ShowCard({
   note,
   selected,
   premiere,
+  coverWidth,
   onOpen,
 }: Props) {
   const status = tracking.status[show.id] ?? 'none'
@@ -168,7 +170,7 @@ export default function ShowCard({
       title={[show.nameJp, prog?.tip].filter(Boolean).join('\n')}
       aria-label={[displayName(show), second, note, behind > 0 ? t('未观看 {n} 话', { n: behind }) : ''].filter(Boolean).join(' ')}
     >
-      <Cover show={show} />
+      <Cover show={show} width={coverWidth} />
       <span className="body">
         <span className="title"><Name text={displayName(show)} /></span>
         <span className="info">
