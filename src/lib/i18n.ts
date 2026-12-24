@@ -690,6 +690,10 @@ const DICT: Record<string, [string, string, string]> = {
   '放送校正数据未加载，部分时间可能不准确': ['放送校正資料未載入，部分時間可能不準確', '放送補正データが未読み込みのため、時刻が不正確な場合があります', 'Schedule fixes not loaded. Some times may be wrong.'],
   重新加载: ['重新載入', '再読み込み', 'Reload'],
   '{n} 部番剧因筛选条件未显示': ['{n} 部番劇因篩選條件未顯示', '{n} 作品が絞り込みで非表示です', 'Shows hidden by filters: {n}'],
+  全部保留本机: ['全部保留本機', 'すべてこの端末の内容を使う', 'Keep all from this device'],
+  '全部保留 Bangumi': ['全部保留 Bangumi', 'すべて Bangumi の内容を使う', 'Keep all from Bangumi'],
+  '全部保留本机？{n} 项记录将以本机内容覆盖 Bangumi，无法撤销。': ['全部保留本機？{n} 項記錄將以本機內容覆蓋 Bangumi，無法復原。', 'すべてこの端末の内容を使いますか？{n} 件の記録で Bangumi を上書きします。元に戻せません。', 'Keep all from this device? {n} records will overwrite Bangumi. This cannot be undone.'],
+  '全部保留 Bangumi？{n} 项记录将以 Bangumi 内容覆盖本机，无法撤销。': ['全部保留 Bangumi？{n} 項記錄將以 Bangumi 內容覆蓋本機，無法復原。', 'すべて Bangumi の内容を使いますか？{n} 件の記録でこの端末を上書きします。元に戻せません。', 'Keep all from Bangumi? {n} records will overwrite this device. This cannot be undone.'],
   '。yuc.wiki 的季度新番表经 AI 和人工复核后导入。': ['。yuc.wiki 的季度新番表經 AI 和人工複核後匯入。', '。yuc.wiki のシーズン新作表は、AI と人の確認を経て取り込んでいます。', '. The yuc.wiki season list is imported after review by AI and a person.'],
 }
 

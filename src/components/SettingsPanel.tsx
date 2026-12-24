@@ -30,6 +30,7 @@ interface Props {
   onLogout: () => void
   onSyncNow: () => void
   onResolve: (c: Conflict, side: 'local' | 'remote') => void
+  onResolveAll: (side: 'local' | 'remote') => void
   onChange: (patch: Partial<Settings>) => void
   onExportIcs: () => void
   onAbout: () => void
@@ -50,6 +51,7 @@ export default function SettingsPanel({
   onLogout,
   onSyncNow,
   onResolve,
+  onResolveAll,
   onChange,
   onExportIcs,
   onAbout,
@@ -67,6 +69,14 @@ export default function SettingsPanel({
   const [token, setToken] = useState('')
   const [verifying, setVerifying] = useState(false)
   const [loginErr, setLoginErr] = useState('')
+
+  const resolveAll = (side: 'local' | 'remote') => {
+    const ask =
+      side === 'local'
+        ? '全部保留本机？{n} 项记录将以本机内容覆盖 Bangumi，无法撤销。'
+        : '全部保留 Bangumi？{n} 项记录将以 Bangumi 内容覆盖本机，无法撤销。'
+    if (window.confirm(t(ask, { n: sync.conflicts.length }))) onResolveAll(side)
+  }
 
   const addFriend = () => {
     const n = name.trim()
@@ -183,19 +193,34 @@ export default function SettingsPanel({
               )}
             </div>
           ))}
-        {account &&
-          sync.conflicts.map((c) => (
-            <div key={`${c.id}-${c.field}`} className="set-sub">
-              {t('《{name}》的{field}不一致：', { name: nameOf(c.id), field: conflictField(c) })}
-              <span className="bgm-acc">
+        {account && sync.conflicts.length > 0 && (
+          <div className="sync-choose">
+            {/* 旧版本升级后的首次同步可能列出几十项:超过 3 项给批量按钮,列表限高滚动 */}
+            {sync.conflicts.length > 3 && (
+              <div className="bgm-acc sync-all">
                 {(['local', 'remote'] as const).map((side) => (
-                  <button key={side} className="iconbtn" onClick={() => onResolve(c, side)}>
-                    {t(side === 'local' ? '保留本机：{v}' : '保留 Bangumi：{v}', { v: conflictValue(c, side) })}
+                  <button key={side} className="iconbtn" onClick={() => resolveAll(side)}>
+                    {t(side === 'local' ? '全部保留本机' : '全部保留 Bangumi')}
                   </button>
                 ))}
-              </span>
+              </div>
+            )}
+            <div className="sync-list">
+              {sync.conflicts.map((c) => (
+                <div key={`${c.id}-${c.field}`} className="sync-item">
+                  <div>{t('《{name}》的{field}不一致：', { name: nameOf(c.id), field: conflictField(c) })}</div>
+                  <div className="bgm-acc">
+                    {(['local', 'remote'] as const).map((side) => (
+                      <button key={side} className="iconbtn" onClick={() => onResolve(c, side)}>
+                        {t(side === 'local' ? '保留本机：{v}' : '保留 Bangumi：{v}', { v: conflictValue(c, side) })}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
+        )}
         {!account && (
           <div className="set-sub">
             {oauth && <>{t('使用 Bangumi 登录时，需先在 bgm.tv 域名下登录。')}</>}

@@ -1166,6 +1166,7 @@ export default function App() {
           onLogout={() => engine.logout()}
           onSyncNow={() => void engine.sync(true)}
           onResolve={(c, side) => engine.resolve(c, side)}
+          onResolveAll={(side) => engine.resolveAll(side)}
           onChange={patchSettings}
           onExportIcs={exportIcs}
           onAbout={() => {
