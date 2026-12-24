@@ -968,7 +968,7 @@ export default function App() {
         <div className="notices">
           {!local.saved && (
             <Notice err action={t('导出追番数据')} onAction={() => downloadBackup(local.get())}>
-              {t('浏览器存储空间不足，最近的改动未保存')}
+              {t('存储空间不足，最近的改动未保存')}
             </Notice>
           )}
           {(failedCount > 0 || conflictCount > 0) && (
