@@ -1985,8 +1985,12 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 }
 .mg-cell.out > * { opacity: .35; }
 @media (min-width: 721px) {
-  /* 平板、横屏小窗口高度不够时在面板内滚动,否则超出窗口的选项点不到(148 = 页头、工具条和一行提示) */
-  .filter-pop { left: auto; right: 0; max-height: calc(100dvh - 148px); overflow-y: auto; }
+  .filter-pop { left: auto; right: 0; }
+}
+/* 平板、横屏小窗口高度不够时在面板内滚动,否则超出窗口的选项点不到(148 = 页头、工具条和一行提示)。
+   只用于矮窗口:滚动容器会改变圆角的抗锯齿,高窗口里面板本来就放得下 */
+@media (min-width: 721px) and (max-height: 800px) {
+  .filter-pop { max-height: calc(100dvh - 148px); overflow-y: auto; }
 }
 @media (max-width: 720px) {
   .site-header .page-nav { order: 1; width: 100%; gap: 0; margin: 4px 0 0; }
