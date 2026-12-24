@@ -16,6 +16,7 @@ import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
 import { buildShows, buildUpcoming, fetchEnhance, NO_ENHANCE, withOverride, type Upcoming } from './lib/merge'
 import { daysToPremiere } from './lib/airings'
+import { pickDiscussion, type SeasonSource } from './lib/discuss'
 import { behindCount, continuity, isTracked, type Continuity } from './lib/progress'
 import { hasEnded } from './lib/schedule'
 import { weightedScore } from './lib/score'
@@ -107,8 +108,6 @@ type Page = 'timetable' | 'stats' | 'discuss' | 'join'
 const PAGE_HASH: Record<Page, string> = { timetable: '', stats: '#stats', discuss: '#discuss', join: '#join' }
 const pageOfHash = (): Page =>
   location.hash === '#stats' ? 'stats' : location.hash === '#discuss' ? 'discuss' : location.hash.startsWith('#join/') ? 'join' : 'timetable'
-/** 参会者链接 #join/房间码 */
-const joinCodeOfHash = () => /^#join\/([A-Za-z0-9]{6})$/.exec(location.hash)?.[1]?.toUpperCase() ?? ''
 
 const local = new LocalStore()
 const patchSettings = (patch: Partial<Settings>) => local.update({ settings: { ...local.get().settings, ...patch } })
@@ -150,6 +149,7 @@ export default function App() {
   const [page, setPage] = useState<Page>(() => pageOfHash())
   // 下季新番(收录够多才有,见 merge.ts buildUpcoming):作为季度选择里的"下季"一项走周表
   const [nextUp, setNextUp] = useState<Upcoming | null>(null)
+  const [seasonSrc, setSeasonSrc] = useState<SeasonSource | null>(null) // 讨论会自己选季度(lib/discuss.ts)
   const pageRef = useRef(page)
   const [friendsMap, setFriendsMap] = useState<FriendsMap>(new Map())
   const [friendErrors, setFriendErrors] = useState<Record<string, FriendError['kind']>>({})
@@ -272,6 +272,7 @@ export default function App() {
           })
         if (bd.calendar?.length) put(bd.calendar)
         setNextUp(buildUpcoming(bd, enh, Date.now()))
+        setSeasonSrc({ bd, enh })
         try {
           const cal = await fetchCalendar()
           if (alive) put(cal)
@@ -395,6 +396,9 @@ export default function App() {
   // 页面开着跨过季度线:下季变成当季,前瞻收起,停在那一季的切回当季
   const upcoming = nextUp && nextUp.season > season.yyyymm ? nextUp : null
   const previewShows = upcoming?.shows ?? NO_SHOWS
+  const hour = Math.floor(now / 3600_000)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const discussion = useMemo(() => seasonSrc && pickDiscussion(seasonSrc, now), [seasonSrc, hour])
   useEffect(() => {
     if (seasonSel === season.yyyymm) setSeasonSel('live')
   }, [seasonSel, season.yyyymm])
@@ -408,7 +412,7 @@ export default function App() {
   // 下季新番里每日数据包还没带上封面 / 想看人数的,进到那一季才逐条懒拉(7 天缓存)
   const enrichedUp = useRef(new Set<number>())
   useEffect(() => {
-    if (!upcomingSel && page !== 'discuss') return
+    if (!upcomingSel) return
     const targets = previewShows.filter((s) => (!s.image || s.wish === undefined) && !packed.current.has(s.id) && !enrichedUp.current.has(s.id))
     if (targets.length === 0) return
     let alive = true
@@ -425,7 +429,7 @@ export default function App() {
     return () => {
       alive = false
     }
-  }, [upcomingSel, page, previewShows.length, applySubjectInfo])
+  }, [upcomingSel, previewShows.length, applySubjectInfo])
 
   const effShows = useMemo(
     () => (baseShows ? baseShows.map((s) => withOverride(s, overrides[s.id])) : null),
@@ -636,14 +640,6 @@ export default function App() {
     return true
   })
 
-  // 旧书签打开 #discuss、或页面开着跨过季度线,而下季还没有名单:回到课表
-  useEffect(() => {
-    if (page !== 'discuss' || !shows || upcoming) return
-    history.replaceState(null, '', location.pathname + location.search)
-    pageRef.current = 'timetable'
-    setPage('timetable')
-  }, [page, shows, upcoming])
-
   const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
@@ -665,12 +661,12 @@ export default function App() {
     </ErrorBoundary>
   )
 
-  // 参会者的手机投票页:独立一屏,不带课表的页头与工具栏
+  // 参与者的手机投票页:独立一屏,不带课表的页头与工具栏
   if (page === 'join') {
-    return subPage(<JoinPage code={joinCodeOfHash()} shows={previewShows} onSubjectInfo={applySubjectInfo} onClose={() => gotoPage('timetable')} />)
+    return subPage(<JoinPage onClose={() => gotoPage('timetable')} />)
   }
 
-  const navItems: NavKey[] = ['timetable', ...(upcoming ? (['preview', 'discuss'] as const) : []), 'stats']
+  const navItems: NavKey[] = ['timetable', ...(upcoming ? (['preview'] as const) : []), ...(discussion || page === 'discuss' ? (['discuss'] as const) : []), 'stats']
   const navCurrent: NavKey = page === 'timetable' ? (upcomingSel ? 'preview' : 'timetable') : page
   const goNav = (k: NavKey) => {
     if (k === 'stats' || k === 'discuss') return gotoPage(k)
@@ -988,18 +984,18 @@ export default function App() {
             )}
           </div>
         </div>
-      ) : page === 'discuss' && upcoming ? (
+      ) : page === 'discuss' && (seasonSrc || !errors.live) ? (
         <div className="content-row">
           <div className="view-area">
             {subPage(
               <DiscussPage
-                season={upcoming.season}
-                shows={previewShows}
+                discussion={seasonSrc ? discussion : undefined}
                 tracking={tracking}
                 settings={settings}
                 friends={settings.friends}
                 hostNick={account?.nickname || account?.username || t('主持人')}
                 now={now}
+                packed={packed.current}
                 onSetStatus={engine.setStatus}
                 onSubjectInfo={applySubjectInfo}
                 onClose={() => gotoPage('timetable')}

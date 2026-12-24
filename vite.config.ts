@@ -15,6 +15,8 @@ const relay: ProxyOptions['configure'] = (proxy) => {
   })
 }
 
+const ROOM_TARGET = process.env.ROOM_TARGET ?? 'http://localhost:8787'
+
 // base './' 让构建产物可以部署在任意路径(GitHub Pages 子路径或本地 file://)
 export default defineConfig({
   plugins: [react()],
@@ -33,10 +35,12 @@ export default defineConfig({
         rewrite: (p: string) => p.replace(/^\/api\/bgm/, ''),
         configure: relay,
       },
+      // 房间要有 Durable Object:先 npm run build,再另开一个终端跑 npx wrangler dev --local(默认 8787 端口)
       '/api/room': {
-        target: 'https://bgmtimetable.com',
+        target: ROOM_TARGET,
+        headers: { Origin: ROOM_TARGET }, // worker 只认同源页面
         changeOrigin: true,
-        configure: relay,
+        ws: true,
       },
       '/api/p1': {
         target: 'https://next.bgm.tv',
