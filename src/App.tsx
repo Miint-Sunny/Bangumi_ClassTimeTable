@@ -714,6 +714,23 @@ export default function App() {
     </span>
   )
 
+  // 宽屏侧栏和窄屏弹窗里的详情共用的参数
+  const detailProps = {
+    tracking,
+    settings,
+    now,
+    seasonStart,
+    friendsMap,
+    onSetStatus: engine.setStatus,
+    onSetWatched: engine.setWatched,
+    onSetRate: engine.setRate,
+    onSetMemo: engine.setMemo,
+    stored: local.saved,
+    onSetOverride: setOverride,
+    onSubjectInfo: applySubjectInfo,
+    onTag: searchTag,
+  }
+
   return (
     <div className="container">
       <header className="site-header">
@@ -1090,16 +1107,12 @@ export default function App() {
           </KeepPlace>
           {wide && (
             <SidePanel
+              {...detailProps}
               open={panelOn}
               openShow={openShow}
               shows={effShows}
               carried={carried}
-              tracking={tracking}
-              settings={settings}
-              now={now}
-              seasonStart={seasonStart}
               archive={archive}
-              friendsMap={friendsMap}
               hasLocalOverride={openShow ? openShow.id in overrides : false}
               width={settings.panelWidth}
               onResizeEnd={(w) =>
@@ -1107,15 +1120,7 @@ export default function App() {
                   ? (setOpenId(null), patchSettings({ panelOpen: false }))
                   : patchSettings({ panelWidth: w })
               }
-              onTag={searchTag}
               onOpen={openDetail}
-              onSetStatus={engine.setStatus}
-              onSetWatched={engine.setWatched}
-              onSetRate={engine.setRate}
-              onSetMemo={engine.setMemo}
-              stored={local.saved}
-              onSetOverride={setOverride}
-              onSubjectInfo={applySubjectInfo}
               onClose={() => (settings.panelOpen ? withViewTransition(() => setOpenId(null), 'panel') : setOpenId(null))}
             />
           )}
@@ -1123,24 +1128,7 @@ export default function App() {
       )}
 
       {!wide && page === 'timetable' && openShow && (
-        <DetailModal
-          show={openShow}
-          tracking={tracking}
-          settings={settings}
-          now={now}
-          seasonStart={seasonStart}
-          friendsMap={friendsMap}
-          hasLocalOverride={openShow.id in overrides}
-          onSetStatus={engine.setStatus}
-          onSetWatched={engine.setWatched}
-          onSetRate={engine.setRate}
-          onSetMemo={engine.setMemo}
-          stored={local.saved}
-          onSetOverride={setOverride}
-          onSubjectInfo={applySubjectInfo}
-          onTag={searchTag}
-          onClose={() => setOpenId(null)}
-        />
+        <DetailModal {...detailProps} show={openShow} hasLocalOverride={openShow.id in overrides} onClose={() => setOpenId(null)} />
       )}
 
       {showAbout && (
