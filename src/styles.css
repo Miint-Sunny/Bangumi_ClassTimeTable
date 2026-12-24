@@ -893,9 +893,8 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   resize: vertical;
 }
 .memo-form input:focus, .memo-form textarea:focus { border-color: var(--pink); }
-/* 复选框只用上面的样式。这一条要写在聚焦样式之后:单行输入框聚焦时边框不变色 */
+/* 复选框只用上面的样式 */
 .memo-form input:not([type='checkbox']), .memo-form textarea {
-  border-color: var(--border);
   border-radius: 8px;
   padding: 6px 10px;
   font-size: 13px;
