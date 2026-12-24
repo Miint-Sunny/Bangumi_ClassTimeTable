@@ -64,10 +64,9 @@ export default function WeekView({
     if (!mark || !box) return
     const top = (el: Element) => el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
     const head = [...box.querySelectorAll<HTMLElement>('.wg-dayhead.today, .dt-days, .dt-head')].reduce((h, el) => h + el.offsetHeight, 0)
-    // 从最早的一行开始试:这一行贴着表头时,"现在"还在视野上部六成以内
-    const starts = [...box.querySelectorAll('.week-grid .wg-time, .dt-row')].map(top)
-    const from = starts.find((y) => top(mark) - y < (box.clientHeight - head) * 0.6) ?? top(mark)
-    box.scrollTop = Math.max(0, from - head)
+    // 从尽量早的一行开始显示,"现在"要在视野上部六成以内;比当天第一行还早时,从"现在"开始
+    const near = [...box.querySelectorAll('.week-grid .wg-time, .dt-row')].map(top).filter((y) => top(mark) - y < (box.clientHeight - head) * 0.6)
+    box.scrollTop = Math.max(0, Math.min(top(mark), ...near) - head)
   }, [showToday, layout])
 
   // 版面不超过 640 像素时(见 styles.css),格子里只有封面,宽度随列宽变化,约为版面的八分之一
