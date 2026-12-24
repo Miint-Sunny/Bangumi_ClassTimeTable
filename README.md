@@ -86,7 +86,8 @@ bgm 账号双向同步。
 ## 自部署
 
 **Cloudflare Workers(推荐,含 OAuth 一键登录)**:静态站点与 OAuth 令牌代理
-同域名,`npm run deploy` 一条命令发布 + 自动绑定域名(www 自动 301 回裸域);
+同域名,`npm run deploy` 一条命令发布 + 自动绑定域名(www 自动 301 回裸域),
+发布前会跑测试,并在本地落后远端 `main` 时停止;日常发版以推送 `main` 为准。
 设好 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` 两个 secret 后,
 推 main 与每日数据更新都会自动部署。完整步骤和发版出错后的退回方法见 [worker/README.md](worker/README.md)。
 
