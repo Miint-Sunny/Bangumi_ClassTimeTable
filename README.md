@@ -105,6 +105,7 @@ Node 版本以根目录 `.nvmrc` 为准(CI 也读这个文件),安全更新时�
 npm install
 npm run dev     # http://localhost:5173
 npm test        # 排期引擎与换季逻辑
+python3 scripts/test_data_scripts.py   # 数据脚本出错时不覆盖已有数据
 npm run build   # 产物在 dist/,纯静态
 ```
 
