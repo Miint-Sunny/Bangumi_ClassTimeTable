@@ -1,6 +1,6 @@
 /**
- * 参与者的手机投票页(#join/房间码):填昵称进房,页面跟着主持人当前讲到的那部走,
- * 一屏只有封面、标题、首播信息和 想看 / 观望 / 跳过 三个大按钮,能看到大家的票。
+ * 参与者的手机投票页(#join/房间码):填昵称进房,默认跟着主持人当前讲到的那部走;
+ * 也可以打开全部番剧,补投错过的。关房后留在页面上的人能看到结果。
  * 不要账号:进房时拿到的凭据存本机,刷新或锁屏后直接回到房间;作品资料取自房间,不依赖这台手机的数据包。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -9,10 +9,13 @@ import { fetchSubject } from '../lib/api'
 import { fetchBangumiData } from '../lib/bangumiData'
 import { seasonLineup } from '../lib/discuss'
 import { fetchEnhance } from '../lib/merge'
-import { joinRoom, RoomError, roomShows, roomState, VOTE_LABEL, VOTES, type RoomShow, type Vote } from '../lib/room'
+import { joinRoom, RoomError, roomShows, roomState, VOTE_LABEL, VOTES, type RoomShow, type RoomState, type Vote } from '../lib/room'
 import { joinCodeOf, loadNick, loadSeat, saveNick, saveSeat } from '../lib/roomStore'
 import { useRoom, type RoomConn } from '../lib/useRoom'
+import { TIER_LABEL, TIERS } from '../lib/consensus'
+import { NO_VOTES, resultBoard } from '../lib/results'
 import { displayName, subName, t, wdFull } from '../lib/i18n'
+import './discuss.css'
 
 const isoWeekday = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number)
@@ -59,11 +62,15 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
   const [ended, setEnded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [shows, setShows] = useState<Map<number, Show>>(new Map())
+  const [final, setFinal] = useState<RoomState | null>(null) // 关房时最后一份票
+  const [view, setView] = useState<'now' | 'list' | number>('now') // 跟随主持人 / 全部番剧 / 单独看某一部
   const [covers, setCovers] = useState<Map<number, string>>(new Map())
 
   const room = useRoom(conn, (why) => {
+    if (why === 'closed') setFinal(room.state)
     setConn(null)
     saveSeat(code, null)
+    setView('now')
     setEnded(why === 'closed')
     setErr(why === 'closed' ? t('房间已关闭') : t('此昵称已在其他设备上使用，请重新进入房间'))
   })
@@ -131,10 +138,16 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
     }
   }, [season, code])
 
-  const id = rs?.current ?? null
-  const cur = useMemo(() => (id === null ? null : (shows.get(id) ?? asShow({ id, nameCn: '', nameJp: '' }))), [id, shows])
-  const title = cur && (cur.nameCn || cur.nameJp) ? displayName(cur) : ''
+  const now = rs?.current ?? null // 主持人讲到的那部
+  const id = typeof view === 'number' ? view : now
+  const showOf = (x: number) => shows.get(x) ?? asShow({ id: x, nameCn: '', nameJp: '' })
+  const cur = useMemo(() => (id === null ? null : showOf(id)), [id, shows]) // eslint-disable-line react-hooks/exhaustive-deps
+  const title = cur ? nameOf(cur) : ''
   const cover = cur?.image ?? (id !== null ? covers.get(id) : undefined)
+  // 主持人翻到了我单独看的那部:回到跟随
+  useEffect(() => {
+    if (view === now) setView('now')
+  }, [view, now])
 
   // 开房时还没有封面的,自己补一下(7 天缓存)
   useEffect(() => {
@@ -156,21 +169,65 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
     if (id !== null && Date.now() - switchedAt.current > SETTLE_MS) room.vote(id, v)
   }
 
-  const tally = id !== null ? rs?.tally[String(id)] : undefined
-  const saved = tally && conn ? (VOTES.find((v) => tally[v].includes(conn.seat.nick)) ?? null) : null
-  const sending = id !== null ? room.unsent(id) : undefined
-  const myVote = sending === undefined ? saved : sending
-  const pos = rs && id !== null ? rs.order.indexOf(id) + 1 : 0
+  const order = rs?.order ?? []
+  const myVote = (x: number): Vote | null => {
+    const sending = room.unsent(x)
+    if (sending !== undefined) return sending
+    const tl = rs?.tally[String(x)]
+    return (tl && conn && VOTES.find((v) => tl[v].includes(conn.seat.nick))) || null
+  }
+  const posOf = (x: number | null) => (x === null ? 0 : order.indexOf(x) + 1)
+  const tally = (id !== null && rs?.tally[String(id)]) || NO_VOTES
+  const waiting = (rs?.online ?? []).filter((n) => !VOTES.some((v) => tally[v].includes(n)))
+  const voted = order.filter((x) => myVote(x)).length
+  const nowRow = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (view === 'list') nowRow.current?.scrollIntoView({ block: 'center' })
+  }, [view])
+
+  const result = final && resultBoard(final, (x) => shows.get(x))
 
   return (
-    <div className="join-page">
-      <div className="jp-head">
-        <span className="jp-code">{t('房间 {code}', { code })}</span>
-        {rs && <span className="soft">{room.status === 'off' ? t('未连接') : t('{n} 人在线', { n: rs.online.length })}</span>}
-      </div>
+    <div className="dq-phone">
+      <header>
+        <b>{result ? t('投票结果') : t('房间 {code}', { code })}</b>
+        <span className="dq-sub">{result ? t('房间已关闭') : rs ? (room.status === 'off' ? t('未连接') : t('{n} 人在线', { n: rs.online.length })) : ''}</span>
+        <span className="dq-sp" />
+        {conn && now !== null && (
+          <button className="iconbtn dq-fill" onClick={() => setView(view === 'list' ? 'now' : 'list')}>
+            {view === 'list' ? t('返回当前') : t('全部番剧')}
+          </button>
+        )}
+        {!conn && (
+          <button className="iconbtn" onClick={onClose}>
+            {t('返回课表')}
+          </button>
+        )}
+      </header>
 
-      {!conn ? (
-        <div className="jp-card jp-form">
+      {result && result.rows.length > 0 ? (
+        <div className="dq-box dq-plist">
+          {TIERS.map((tier) => {
+            const rows = result.rows.filter((r) => r.tier === tier)
+            if (!rows.length) return null
+            return (
+              <div key={tier}>
+                <div className="sec">
+                  {t(TIER_LABEL[tier])} <b>{rows.length}</b>
+                </div>
+                {rows.map((r) => (
+                  <div key={r.show.id} className="dq-row">
+                    <Cover src={r.show.image} name={nameOf(r.show)} />
+                    <span className="t">{nameOf(r.show)}</span>
+                    <span className="v">{VOTES.filter((v) => r.votes[v].length).map((v) => `${t(VOTE_LABEL[v])} ${r.votes[v].length}`).join(' · ')}</span>
+                  </div>
+                ))}
+              </div>
+            )
+          })}
+        </div>
+      ) : !conn ? (
+        <div className="dq-box dq-join">
           {!ended && (
             <>
               <label htmlFor="jp-nick">{t('昵称')}</label>
@@ -187,77 +244,114 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
                 onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && submit()}
                 autoFocus
               />
-              <button className="iconbtn accent jp-big" disabled={!nick.trim() || busy} onClick={submit}>
+              <button className="iconbtn accent go" disabled={!nick.trim() || busy} onClick={submit}>
                 {busy ? '…' : t('进入房间')}
               </button>
             </>
           )}
           {err && (
-            <div className="jp-err" role="alert">
+            <div className="dq-err" role="alert">
               {err}
             </div>
           )}
           {mine && (
             <>
-              <div className="jp-err" role="alert">
+              <div className="dq-err" role="alert">
                 {t('昵称“{nick}”已被使用。如果是你之前在此房间使用的昵称，可以继续使用；否则请更换昵称。', { nick: mine })}
               </div>
-              <button className="iconbtn" disabled={busy} onClick={() => void enter({ nick: mine, takeover: true })}>
+              <button className="iconbtn dq-fill" disabled={busy} onClick={() => void enter({ nick: mine, takeover: true })}>
                 {t('继续使用此昵称')}
               </button>
             </>
           )}
-          {!ended && <div className="soft">{t('无需登录。昵称和投票对房间内所有人可见，房间 24 小时无活动后自动删除。')}</div>}
+          {!ended && <div className="dq-label">{t('无需登录。昵称和投票对房间内所有人可见，房间 24 小时无活动后自动删除。')}</div>}
+        </div>
+      ) : view === 'list' ? (
+        <div className="dq-box dq-plist">
+          <div className="dq-hd">
+            <span>{t('我的投票')}</span>
+            <span className="dq-count">{t('已投票 {a} 部，未投票 {b} 部', { a: voted, b: order.length - voted })}</span>
+          </div>
+          {order.map((x, i) => {
+            const v = myVote(x)
+            const s = showOf(x)
+            return (
+              <button key={x} ref={x === now ? nowRow : undefined} className={'dq-row' + (x === now ? ' cur' : '')} onClick={() => setView(x === now ? 'now' : x)}>
+                <Cover src={s.image ?? covers.get(x)} name={nameOf(s)} />
+                <span className="t">{nameOf(s) || '…'}</span>
+                {v ? (
+                  <span className="v">
+                    <i className={`dq-dot ${v}`} />
+                    {t(VOTE_LABEL[v])}
+                  </span>
+                ) : (
+                  i < posOf(now) - 1 && <span className="v missed">{t('未投票')}</span>
+                )}
+              </button>
+            )
+          })}
         </div>
       ) : !cur ? (
-        <div className="jp-card jp-wait">{t('正在等待主持人开始…')}</div>
+        <div className="dq-box dq-empty">{t('正在等待主持人开始…')}</div>
       ) : (
-        <div className="jp-card jp-show">
-          <div className="jp-pos">{pos > 0 ? t('第 {i} 部，共 {n} 部', { i: pos, n: rs!.order.length }) : ''}</div>
-          {cover ? <img className="jp-cover" src={cover} alt="" /> : <div className="jp-cover ph">{title.slice(0, 1)}</div>}
-          <div className="jp-title">{title || '…'}</div>
-          {title && subName(cur) && <div className="jp-sub">{subName(cur)}</div>}
-          {title && (
-            <div className="jp-meta">
-              {cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}${cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}` : t('日期待定')}
-              {cur.web ? ` · ${t('网络放送')}` : ''}
-              {cur.sourceType ? ` · ${cur.sourceType}` : ''}
-              {cur.wish !== undefined ? ` · ${t('{n} 人想看', { n: cur.wish })}` : ''}
+        <>
+          {typeof view === 'number' && now !== null && (
+            <div className="dq-back">
+              {t('主持人正在讨论第 {i} 部', { i: posOf(now) })}
+              <button className="iconbtn" onClick={() => setView('now')}>
+                {t('前往')}
+              </button>
             </div>
           )}
-          <div className="jp-votes">
-            {VOTES.map((v) => (
-              <button key={v} className={`jp-vote ${v}${myVote === v ? ' on' : ''}`} aria-pressed={myVote === v} onClick={() => vote(v)}>
-                {t(VOTE_LABEL[v])}
-                <b>{tally?.[v].length ?? 0}</b>
-              </button>
-            ))}
-          </div>
-          {room.status === 'off' ? (
-            <div className="jp-err" role="status">
-              {t('连接已断开，正在重新连接…')}
+          <div className="dq-box dq-card">
+            <div className="info">
+              <Cover src={cover} name={title} />
+              <div>
+                <div className="dq-pos">{posOf(id) > 0 ? t('第 {i} 部，共 {n} 部', { i: posOf(id), n: order.length }) : ''}</div>
+                <h3 className="dq-title">{title || '…'}</h3>
+                {title && subName(cur) && <div className="dq-sub jp">{subName(cur)}</div>}
+                {title && (
+                  <div className="dq-sub">
+                    {[
+                      cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}${cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}` : t('日期待定'),
+                      cur.web && t('网络放送'),
+                      cur.sourceType,
+                      cur.wish !== undefined && t('{n} 人想看', { n: cur.wish }),
+                    ]
+                      .filter(Boolean)
+                      .map((x) => (
+                        <div key={String(x)}>{x}</div>
+                      ))}
+                  </div>
+                )}
+              </div>
             </div>
-          ) : room.stuck ? (
-            <div className="jp-err" role="status">
-              {t('投票尚未送达，正在重试…')}
+            <div className="dq-btns">
+              {VOTES.map((v) => (
+                <button key={v} className={`dq-vote ${v}${myVote(id!) === v ? ' on' : ''}`} aria-pressed={myVote(id!) === v} onClick={() => vote(v)}>
+                  {t(VOTE_LABEL[v])}
+                </button>
+              ))}
             </div>
-          ) : null}
-          <div className="jp-names">
-            {VOTES.map((v) =>
-              tally?.[v].length ? (
-                <div key={v}>
-                  <span className={`jp-dot ${v}`} />
-                  {tally[v].join(' · ')}
-                </div>
-              ) : null,
+            {(room.status === 'off' || room.stuck) && (
+              <div className="dq-err" role="status">
+                {t(room.status === 'off' ? '连接已断开，正在重新连接…' : '投票尚未送达，正在重试…')}
+              </div>
             )}
+            <dl>
+              {[...VOTES.map((v) => [t(VOTE_LABEL[v]), tally[v]] as const), [t('未投票'), waiting] as const].map(([k, names]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{names.join(' · ')}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-        </div>
+        </>
       )}
-
-      <button className="iconbtn jp-back" onClick={onClose}>
-        {t('返回课表')}
-      </button>
     </div>
   )
 }
+
+const nameOf = (s: Show) => (s.nameCn || s.nameJp ? displayName(s) : '')
+const Cover = ({ src, name }: { src?: string; name: string }) => (src ? <img className="dq-cover" src={src} loading="lazy" alt="" /> : <span className="dq-cover">{name.slice(0, 1)}</span>)

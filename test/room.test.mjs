@@ -100,7 +100,7 @@ test('离开的人不算在线、不占名额;同时在线 60 人封顶', async 
   assert.equal((await r.state()).online.length, 60)
   assert.equal((await r.join({ nick: '新来的' })).status, 429)
   r.raw.room.polled.clear()
-  assert.equal((await r.state()).online.length, 0)
+  assert.deepEqual((await r.state()).online, [])
   assert.equal((await r.join({ nick: '新来的' })).status, 200)
   assert.deepEqual((await r.state()).online, ['新来的'])
 })
