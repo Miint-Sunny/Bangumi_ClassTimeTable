@@ -52,7 +52,7 @@ npx wrangler secret put BGM_CLIENT_SECRET  # 粘贴 App Secret
 }
 ```
 
-再跑一次 `npm run deploy`(以及 git 提交推送)。设置页出现「用 Bangumi 登录」。
+再跑一次 `npm run deploy`(以及 git 提交推送)。设置中会显示“使用 Bangumi 登录”。
 
 > 按钮只在 bgmtimetable.com 上显示:GitHub Pages 镜像和本地开发会自动隐藏,
 > 那里个人令牌登录仍然可用。
