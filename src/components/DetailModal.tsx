@@ -3,7 +3,7 @@ import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchSt
 import { fetchSubject, type SubjectInfo } from '../lib/api'
 import { airedEps, behindCount } from '../lib/progress'
 import { MIN_VOTES, fmtVotes } from '../lib/score'
-import { nextEpisode, totalEps } from '../lib/schedule'
+import { epCountable, nextEpisode, totalEps } from '../lib/schedule'
 import { displayTz, pad, partsInZone, relTime, slotFor } from '../lib/time'
 import { continuity } from '../lib/progress'
 import { displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
@@ -49,7 +49,7 @@ const rateTitle = (v: number) => `${rateCap(v)} ${v}${v === 1 || v === 10 ? t('(
 /** 详情内容体:宽屏时装进右侧 SidePanel,窄屏时装进弹窗外壳 */
 export function DetailBody(props: Props) {
   const {
-    show,
+    show: listed,
     tracking,
     settings,
     now,
@@ -71,11 +71,11 @@ export function DetailBody(props: Props) {
   const [pvOpen, setPvOpen] = useState(false)
   const [hoverRate, setHoverRate] = useState(0)
   // B 站 PV 可选内嵌预览;主入口仍是新标签页跳转
-  const pvBv = show.pvUrl ? (/BV[0-9A-Za-z]{10}/.exec(show.pvUrl)?.[0] ?? null) : null
+  const pvBv = listed.pvUrl ? (/BV[0-9A-Za-z]{10}/.exec(listed.pvUrl)?.[0] ?? null) : null
 
   useEffect(() => {
     let alive = true
-    fetchSubject(show.id)
+    fetchSubject(listed.id)
       .then((i) => {
         if (!alive) return
         setInfo(i)
@@ -86,7 +86,7 @@ export function DetailBody(props: Props) {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show.id])
+  }, [listed.id])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -94,13 +94,15 @@ export function DetailBody(props: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  // 课表里还没有总集数的,先用刚取到的:已播、落后、下一集都按它算
+  const show = useMemo(() => (listed.epsTotal || !info?.eps ? listed : { ...listed, epsTotal: info.eps }), [listed, info?.eps])
   const status: WatchStatus | 'none' = tracking.status[show.id] ?? 'none'
   const collected = show.id in tracking.status // 有收藏才能评分(与 bgm 一致)
   const watched = tracking.watched[show.id] ?? 0
   const myRate = tracking.rates[show.id] ?? 0
   const aired = airedEps(show, now)
   const behind = behindCount(show, tracking, now)
-  const epsTotal = totalEps({ ...show, epsTotal: show.epsTotal ?? info?.eps })
+  const epsTotal = totalEps(show)
   const image = show.image ?? info?.image
   const score = show.score ?? info?.score
   const votes = show.ratingTotal ?? info?.ratingTotal
@@ -200,7 +202,8 @@ export function DetailBody(props: Props) {
               </span>
               <button
                 className="step"
-                onClick={() => onSetWatched(show.id, epsTotal ? Math.min(epsTotal, watched + 1) : watched + 1)}
+                disabled={!!epsTotal && watched >= epsTotal}
+                onClick={() => onSetWatched(show.id, watched + 1)}
               >
                 +
               </button>
@@ -281,7 +284,7 @@ export function DetailBody(props: Props) {
               <>
                 <br />
                 {t('下一次更新')}{' '}
-                {nx.epEnd > nx.ep ? t('第 {a}-{b} 集', { a: nx.ep, b: nx.epEnd }) : t('第 {n} 集', { n: nx.ep })} ·{' '}
+                {epCountable(show, nx.t) ? `${nx.epEnd > nx.ep ? t('第 {a}-{b} 集', { a: nx.ep, b: nx.epEnd }) : t('第 {n} 集', { n: nx.ep })} · ` : ''}
                 <b>{fmtNext(nx.t)}</b>({relTime(nx.t, now)})
               </>
             )}

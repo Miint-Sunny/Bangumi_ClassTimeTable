@@ -2,6 +2,7 @@ import type { AirFix, Show } from '../types'
 import type { CalItem } from './api'
 import type { BdBundle, BdItem } from './bangumiData'
 import { seasonStartOf } from './seasons'
+import { epTime } from './schedule'
 import { DAY_MS, JST, nextSeason, pad, partsInZone } from './time'
 
 /** yuc 增强数据(public/data/enhance.json,由 refresh-data skill 生成) */
@@ -91,7 +92,8 @@ export function buildUpcoming(bd: BdBundle, enhData: EnhanceData, now: number): 
 
   for (const b of bd.byId.values()) {
     if (b.begin <= now || b.begin < start - 14 * DAY_MS || b.begin >= start + 75 * DAY_MS) continue
-    byId.set(b.bgmId, { ...fromBd(b, bd, enhData), upcoming: true, firstAirDate: airDateJst(b.begin) })
+    const show = fromBd(b, bd, enhData)
+    byId.set(b.bgmId, { ...show, upcoming: true, firstAirDate: airDateJst(epTime(show, 1) ?? b.begin) })
   }
 
   for (const u of enhData.upcoming?.season === season ? enhData.upcoming.shows : []) {
@@ -215,11 +217,28 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
   for (const b of bd.byId.values()) {
     if (seen.has(b.bgmId)) continue
     const recent = b.begin >= lo && b.begin <= hi
-    const ongoingLong = !b.end && b.begin < lo
+    const ongoingLong = b.begin < lo // 填了将来的完结日也还在播,已经完结的下一行排除
     if (!recent && !ongoingLong) continue
     if (b.end && b.end < now) continue
     shows.push(fromBd(b, bd, enhData))
   }
 
   return shows
+}
+
+/**
+ * 套上本机校正。编辑器管的字段整份以本机为准;它不管的逐集记录沿用站点的,
+ * 但用户改动过的先行 / 锚点范围内除外,否则站点的记录会反过来压住用户的改动。
+ */
+export function withOverride(show: Show, own: AirFix | undefined): Show {
+  if (!own) return show
+  const site = show.airFix
+  const epDates = { ...site?.epDates, ...own.epDates }
+  const same = (a?: string, b?: string) => a === b || (!!a && !!b && Date.parse(a) === Date.parse(b))
+  const drop = (hit: (ep: number) => boolean) => {
+    for (const k of Object.keys(site?.epDates ?? {})) if (hit(Number(k)) && !own.epDates?.[k]) delete epDates[k]
+  }
+  if (own.anchorEp != null && (own.anchorEp !== site?.anchorEp || !same(own.anchorAt, site?.anchorAt))) drop((ep) => ep >= own.anchorEp!)
+  if (own.advanceEps && (own.advanceEps !== site?.advanceEps || !same(own.advanceAt, site?.advanceAt))) drop((ep) => ep <= own.advanceEps!)
+  return { ...show, airFix: { ...own, epDates: Object.keys(epDates).length ? epDates : undefined } }
 }

@@ -15,6 +15,7 @@ import { closeRoom, createRoom, joinUrl, loadHostRoom, RoomError, roomState, sav
 import { QrSvg } from '../lib/qr'
 import { boardText, buildBoard, downloadBlob, renderBoardPng, TIER_LABEL, TIERS, type VoteNames } from '../lib/consensus'
 import { fmtSeason } from '../lib/seasons'
+import { daysToPremiere } from '../lib/airings'
 import { displayName, subName, t, wdFull } from '../lib/i18n'
 
 interface Props {
@@ -270,7 +271,7 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
   }, [list, marks, tracking.status])
 
   const seasonStartIso = `${season.slice(0, 4)}-${season.slice(4)}-01`
-  const daysTo = Math.ceil((Date.UTC(+season.slice(0, 4), +season.slice(4) - 1, 1) - 9 * 3600_000 - now) / 86400_000)
+  const daysTo = daysToPremiere(shows, settings, now)
 
   const staffLines = (id: number) => {
     const st = staff.get(id)
@@ -343,7 +344,7 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
         <h2>{t('{s} 新番讨论会', { s: fmtSeason(season) })}</h2>
         <span className="sub">
           {t('共 {n} 部', { n: list.length })} · {t('已过 {n} 部', { n: counts.seen })} · {t('想看 {a} · 观望 {b} · 跳过 {c}', { a: counts.wish, b: counts.maybe, c: counts.skip })}
-          {daysTo > 0 ? ` · ${t('距开播 {n} 天', { n: daysTo })}` : ''}
+          {daysTo ? ` · ${t('距开播 {n} 天', { n: daysTo })}` : ''}
           {room ? ` · ${t('房间 {code}', { code: room.code })}` : ''}
         </span>
         <button className="iconbtn st-refresh" onClick={() => setBoardOpen(true)} title={t('按大家的票分层:都想看 / 有人想看 / 观望 / 跳过')}>

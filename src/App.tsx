@@ -12,11 +12,12 @@ import Notice from './components/Notice'
 import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
-import { buildShows, buildUpcoming, fetchEnhance, type Upcoming } from './lib/merge'
+import { buildShows, buildUpcoming, fetchEnhance, withOverride, type Upcoming } from './lib/merge'
+import { daysToPremiere } from './lib/airings'
 import { behindCount, continuity, isTracked, type Continuity } from './lib/progress'
 import { hasEnded } from './lib/schedule'
 import { weightedScore } from './lib/score'
-import { currentSeason, displayTz, partsInZone, seasonStartInstant } from './lib/time'
+import { airDay, currentSeason, displayTz, seasonStartInstant } from './lib/time'
 import { fetchSeasonList, fetchSeasonPack, fmtSeason, fmtSeasonShort, seasonMonthOf, seasonStartOf } from './lib/seasons'
 import { buildIcs, downloadIcs } from './lib/ics'
 import { DEFAULT_FILTERS, LocalStore, type FilterPrefs, type RegionClass } from './lib/store'
@@ -308,10 +309,9 @@ export default function App() {
         if (!hit && ++asked > 40) continue
         enriched.current.add(t.id)
         try {
-          const info = hit ?? (await fetchSubject(t.id))
-          if (!alive) return
-          applySubjectInfo(info)
+          applySubjectInfo(hit ?? (await fetchSubject(t.id))) // 途中改了收藏、这一轮作废了,取到的照样用上
         } catch {}
+        if (!alive) return
         if (!hit) await new Promise((r) => setTimeout(r, 120))
       }
     })()
@@ -336,6 +336,7 @@ export default function App() {
         : s
     setShows((prev) => (prev ? prev.map(patch) : prev))
     setNextUp((prev) => (prev?.shows.some((s) => s.id === info.id) ? { ...prev, shows: prev.shows.map(patch) } : prev))
+    setPacks((prev) => Object.fromEntries(Object.entries(prev).map(([k, list]) => [k, list.some((s) => s.id === info.id) ? list.map(patch) : list])))
   }, [])
 
 
@@ -387,7 +388,7 @@ export default function App() {
   const upcomingSel = !!upcoming && seasonSel === upcoming.season
   const archive = seasonSel !== 'live' && !upcomingSel
   const seasonStart = seasonSel !== 'live' ? seasonStartOf(seasonSel) : seasonStartInstant(now)
-  const daysToSeason = Math.ceil((seasonStart - now) / 86400_000)
+  const premiereIn = useMemo(() => (upcomingSel ? daysToPremiere(previewShows, settings, now) : null), [upcomingSel, previewShows, settings, now])
   const baseShows = upcomingSel ? previewShows : archive ? (packs[seasonSel] ?? null) : shows
 
   // 下季新番里每日数据包还没带上封面 / 想看人数的,进到那一季才逐条懒拉(7 天缓存)
@@ -401,10 +402,9 @@ export default function App() {
       for (const s of targets) {
         enrichedUp.current.add(s.id)
         try {
-          const info = await fetchSubject(s.id)
-          if (!alive) return
-          applySubjectInfo(info)
+          applySubjectInfo(await fetchSubject(s.id))
         } catch {}
+        if (!alive) return
         await new Promise((r) => setTimeout(r, 120))
       }
     })()
@@ -414,7 +414,7 @@ export default function App() {
   }, [upcomingSel, page, previewShows.length, applySubjectInfo])
 
   const effShows = useMemo(
-    () => (baseShows ? baseShows.map((s) => (overrides[s.id] ? { ...s, airFix: overrides[s.id] } : s)) : null),
+    () => (baseShows ? baseShows.map((s) => withOverride(s, overrides[s.id])) : null),
     [baseShows, overrides],
   )
 
@@ -547,8 +547,8 @@ export default function App() {
 
   const defaultMonth: MonthCursor = useMemo(() => {
     if (archive || upcomingSel) return seasonMonthOf(seasonSel)
-    const p = partsInZone(now, displayTz(settings))
-    return { y: p.y, mo: p.mo }
+    const { y, mo } = airDay(now, settings) // 1 日凌晨还算上个月最后一天,和月视图标的「今天」一致
+    return { y, mo }
   }, [archive, upcomingSel, seasonSel, now, settings])
   const effMonthCursor = monthCursor ?? defaultMonth
 
@@ -673,7 +673,7 @@ export default function App() {
         {stats && (
           <span className="stats">
             {t(upcomingSel ? '下季新番' : archive ? '该季收录' : '本季在播')} <b>{stats.total}</b> {t('部')}
-            {upcomingSel && daysToSeason > 0 ? ` · ${t('距开播 {n} 天', { n: daysToSeason })}` : ''} · {t('在看')}{' '}
+            {premiereIn ? ` · ${t('距开播 {n} 天', { n: premiereIn })}` : ''} · {t('在看')}{' '}
             <b>{stats.watching}</b>
             {stats.behindTotal > 0 && (
               <>

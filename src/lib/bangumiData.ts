@@ -102,7 +102,7 @@ function trimDataset(raw: any, now: number): BdItem[] {
     const begin = Date.parse(it.begin || '')
     if (Number.isNaN(begin)) continue
     const end = it.end ? Date.parse(it.end) : 0
-    const stillAiring = !end && begin <= hi
+    const stillAiring = (!end || end >= now) && begin <= hi
     const inWindow = begin >= lo && begin <= hi
     if (!stillAiring && !inWindow) continue
 

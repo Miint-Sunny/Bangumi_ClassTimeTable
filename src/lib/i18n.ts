@@ -337,6 +337,7 @@ const DICT: Record<string, [string, string, string]> = {
   // ── 详情页 ──
   放送: ['放送', '放送', 'Broadcast'],
   '(日本时间,具体时刻未知)': ['(日本時間,具體時刻未知)', '(日本時間・時刻未定)', ' (JST, exact time unknown)'],
+  我的番组课表: ['我的番組課表', 'マイ番組表', 'My anime timetable'],
   放送时间未知: ['放送時間未知', '放送時間不明', 'Air time unknown'],
   下一次更新: ['下一次更新', '次回更新', 'Next:'],
   '第 {n} 集': ['第 {n} 集', '第{n}話', 'Ep {n}'],

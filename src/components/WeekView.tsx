@@ -1,16 +1,8 @@
 import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
-import {
-  DAY_MS,
-  dayOrder,
-  displayTz,
-  lateNightRef,
-  pad,
-  partsInZone,
-  slotFor,
-  startOfWeekInstant,
-} from '../lib/time'
-import { epTime, hasEnded, nextEpisode, occurrencesBetween, type Occurrence } from '../lib/schedule'
+import { addDays, airDay, airDayStart, dayOrder, hhmm, slotFor, weekStartDay } from '../lib/time'
+import { airings, firstAirDay } from '../lib/airings'
+import { epTime, hasEnded, hasTime, nextEpisode, type Occurrence } from '../lib/schedule'
 import { isTracked } from '../lib/progress'
 import { t, wdFull } from '../lib/i18n'
 import ShowCard, { MiniCard, epMark, epShort } from './ShowCard'
@@ -47,7 +39,7 @@ interface Props {
 interface Cell {
   show: Show
   minutes: number // -1 = 时刻未定
-  occ: Occurrence | null
+  occ: Occurrence | null // 归档、下季不对应具体哪一周,为 null
   aired: boolean
 }
 
@@ -65,7 +57,6 @@ export default function WeekView({
   onOpen,
   onToggleDense,
 }: Props) {
-  const tz = displayTz(settings)
   const days = useMemo(() => dayOrder(settings.weekStart), [settings.weekStart])
   const isCurrentWeek = weekOffset === 0
   const relWeek = REL_WEEK[weekOffset] // 上周/本周/下周,超出为 undefined
@@ -73,55 +64,58 @@ export default function WeekView({
   const showToday = live && isCurrentWeek
 
   const { rows, off, ended, noDay, dayHeads, todayWd, nowEff } = useMemo(() => {
-    // "今天/本周"按深夜表记的参照时刻归属:凌晨 cutoff 前仍算前一天/上一周
-    const ref = lateNightRef(now, settings)
-    const weekStart = startOfWeekInstant(ref, tz, settings.weekStart) + weekOffset * 7 * DAY_MS
-    // 深夜表记下一周从首日 cutoff 点算起:周一 1:05 播的写在上一个周日 25:05,属于上一周
-    const lo = weekStart + settings.lateNightCutoff * 3600_000
-    const hi = lo + 7 * DAY_MS - 1
+    // 今天、本周、每一次放出,都按同一套放送日算(凌晨 cutoff 前归前一天)
+    const today = airDay(now, settings)
+    const first = addDays(weekStartDay(now, settings), weekOffset * 7)
+    const hi = airDayStart(addDays(first, 7), settings) - 1
     // 站在看的那一周判断有没有完结:翻到下周时,本周播完最终话的就算完结了
-    const asOf = weekOffset === 0 ? now : weekOffset > 0 ? lo : hi
-    const nowP = partsInZone(now, tz)
-    // 当前时刻在时间轴上的位置(深夜表记下凌晨折算为 24+)
-    let nowEff = nowP.hh * 60 + nowP.mm
-    if (nowP.hh < settings.lateNightCutoff) nowEff += 1440
+    const asOf = weekOffset === 0 ? now : weekOffset > 0 ? airDayStart(first, settings) : hi
 
     const bands = new Map<number, Map<number, Cell[]>>()
     const off: { show: Show; note: string }[] = [] // 本周没有更新:停更、或看完前要补的完结番
     const ended: Show[] = []
-    const noDay: Show[] = [] // 连星期都没有(下季"日期待定")
+    const noDay: Show[] = [] // 连星期都没有
     const put = (band: number, day: number, cell: Cell) => {
       const row = bands.get(band) ?? new Map<number, Cell[]>()
       row.set(day, [...(row.get(day) ?? []), cell])
       bands.set(band, row)
     }
+    const unknown = (show: Show) => {
+      const wd = show.airWeekdayJst
+      if (wd && wd >= 1 && wd <= 7) put(UNKNOWN, wd, { show, minutes: -1, occ: null, aired: false })
+      else noDay.push(show)
+    }
 
-    for (const show of shows) {
-      const slot = slotFor(show, settings, archive ? undefined : now)
-      if (!slot.known) {
-        if (slot.day >= 1 && slot.day <= 7) put(UNKNOWN, slot.day, { show, minutes: -1, occ: null, aired: false })
-        else if (upcoming) noDay.push(show)
-        continue
+    if (live) {
+      const seen = new Set<Show>()
+      for (const { show, occ, day, aired } of airings(shows, first, 7, settings, now)) {
+        seen.add(show)
+        put(bandOf(day.minutes), day.wd, { show, minutes: day.minutes, occ, aired })
       }
-      if (!live) {
-        put(bandOf(slot.minutes), slot.day, { show, minutes: slot.minutes, occ: null, aired: false })
-        continue
+      for (const show of shows) {
+        if (seen.has(show)) continue
+        if (!hasTime(show)) {
+          unknown(show)
+          continue
+        }
+        if ((epTime(show, 1) ?? 0) > hi) continue // 还没开播,翻到那一周自然会出现
+        if (hasEnded(show, asOf)) {
+          if (isTracked(tracking, show.id)) off.push({ show, note: t('已完结') })
+          else ended.push(show)
+          continue
+        }
+        const nx = nextEpisode(show, hi) // 从看的那一周往后找
+        const p = nx && airDay(nx.t, settings)
+        off.push({ show, note: p ? t('下次 {d}', { d: `${p.mo}/${p.d}` }) : t('下次时间未定') })
       }
-      const occ = occurrencesBetween(show, lo, hi)[0] ?? null
-      if (occ) {
-        put(bandOf(slot.minutes), slot.day, { show, minutes: slot.minutes, occ, aired: occ.t <= now })
-        continue
+    } else {
+      // 归档、下季:放在常规档位;没有每周档位的(一次放完、隔天一集)放在首播那天那个时刻
+      for (const show of shows) {
+        const slot = slotFor(show, settings, now)
+        const at = slot.known ? slot : epTime(show, 1) !== null ? firstAirDay(show, settings) : null
+        if (at) put(bandOf(at.minutes), 'wd' in at ? at.wd : at.day, { show, minutes: at.minutes, occ: null, aired: false })
+        else unknown(show)
       }
-      const first = epTime(show, 1)
-      if (first !== null && first > hi) continue // 还没开播,翻到那一周自然会出现
-      if (hasEnded(show, asOf)) {
-        if (isTracked(tracking, show.id)) off.push({ show, note: t('已完结') })
-        else ended.push(show)
-        continue
-      }
-      const nx = nextEpisode(show, Math.max(now, hi))
-      const p = nx && partsInZone(nx.t, tz)
-      off.push({ show, note: p ? t('下次 {d}', { d: `${p.mo}/${p.d}` }) : t('下次时间未定') })
     }
 
     const rows = [...bands.entries()]
@@ -137,13 +131,13 @@ export default function WeekView({
       })
 
     const dayHeads = days.map((wd, i) => {
-      const p = partsInZone(weekStart + i * DAY_MS + 12 * 3600_000, tz) // 当天正午,避开 DST 边界
+      const p = addDays(first, i)
       return { wd, label: `${p.mo}/${p.d}` }
     })
 
     ended.sort((a, b) => (b.watchers ?? 0) - (a.watchers ?? 0))
-    return { rows, off, ended, noDay, dayHeads, todayWd: partsInZone(ref, tz).wd, nowEff }
-  }, [shows, tracking, settings, now, tz, days, archive, upcoming, live, weekOffset])
+    return { rows, off, ended, noDay, dayHeads, todayWd: today.wd, nowEff: today.minutes }
+  }, [shows, tracking, settings, now, days, upcoming, live, weekOffset])
 
   // "现在"落在哪一行:所在小时那行;那个小时没有番就放到下一行开头,都播完了放最后一行末尾
   const timed = rows.filter((r) => r.band !== UNKNOWN)
@@ -160,10 +154,15 @@ export default function WeekView({
     box.scrollTop = Math.max(0, y - box.clientHeight * 0.38)
   }, [showToday])
 
-  const hhmm = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`
-  const card = (c: Cell) => (
+  /** 下季卡片上的首播日;和所在列不是同一天(先行放送)时把星期也写上 */
+  const premiere = (show: Show, col?: number) => {
+    const d = upcoming ? firstAirDay(show, settings) : null
+    return d ? `${d.mo}/${d.d}${col && d.wd !== col ? ` ${wdFull(d.wd)}` : ''}` : undefined
+  }
+  const keyOf = (c: Cell) => `${c.show.id}-${c.occ?.ep ?? ''}`
+  const card = (c: Cell, wd: number) => (
     <ShowCard
-      key={c.show.id}
+      key={keyOf(c)}
       show={c.show}
       tracking={tracking}
       now={now}
@@ -173,6 +172,7 @@ export default function WeekView({
       when={c.minutes >= 0 ? hhmm(c.minutes) : undefined}
       occ={c.occ}
       aired={c.aired}
+      premiere={premiere(c.show, wd)}
       onOpen={onOpen}
     />
   )
@@ -185,15 +185,15 @@ export default function WeekView({
     for (const c of big) if (c.minutes >= 0 && isTracked(tracking, c.show.id)) clash.set(c.minutes, (clash.get(c.minutes) ?? 0) + 1)
     const out: ReactNode[] = big.map((c) => {
       const n = clash.get(c.minutes) ?? 0
-      if (n < 2 || !isTracked(tracking, c.show.id)) return card(c)
+      if (n < 2 || !isTracked(tracking, c.show.id)) return card(c, wd)
       clash.delete(c.minutes) // 一组只标一次
       return (
-        <div key={c.show.id} className="clash">
+        <div key={keyOf(c)} className="clash">
           <span className="conflict" title={t('{n} 部撞档', { n })}>
             ⚡<span className="full"> {t('{n} 部撞档', { n })}</span>
             <span className="short">{n}</span>
           </span>
-          {card(c)}
+          {card(c, wd)}
         </div>
       )
     })
@@ -202,7 +202,7 @@ export default function WeekView({
         <div key="wall" className="mini-wall">
           {mini.map((c) => (
             <MiniCard
-              key={c.show.id}
+              key={keyOf(c)}
               show={c.show}
               tracking={tracking}
               hint={[c.minutes >= 0 ? hhmm(c.minutes) : '', c.occ ? epShort(c.show, c.occ) : ''].filter(Boolean).join(' ')}
@@ -306,9 +306,9 @@ export default function WeekView({
         </Extra>
       )}
       {noDay.length > 0 && (
-        <Extra title={t('日期待定')} list="week-extra-list">
+        <Extra title={t(upcoming ? '日期待定' : '放送时间未知')} list="week-extra-list">
           {noDay.map((s) => (
-            <ShowCard key={s.id} show={s} tracking={tracking} now={now} seasonStart={seasonStart} friendsMap={friendsMap} onOpen={onOpen} />
+            <ShowCard key={s.id} show={s} tracking={tracking} now={now} seasonStart={seasonStart} archive={archive} friendsMap={friendsMap} premiere={premiere(s)} onOpen={onOpen} />
           ))}
         </Extra>
       )}
@@ -316,7 +316,7 @@ export default function WeekView({
   )
 }
 
-/** 课表下面的附加清单:本周停更 / 已完结 / 下季日期待定 */
+/** 课表下面的附加清单:本周停更 / 已完结 / 日期待定 */
 function Extra({ title, list, children }: { title: string; list: 'week-extra-list' | 'mini-wall'; children: ReactNode }) {
   return (
     <div className="week-extra">

@@ -43,8 +43,7 @@ export function computeRhythm(events: CapsuleEvent[], now: number): Rhythm {
   const start = new Date(end.getTime() - 370 * DAY)
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7)) // 回退到周一
   const days: Rhythm['days'] = []
-  for (let t = start.getTime(); t <= end.getTime(); t += DAY) {
-    const d = new Date(t)
+  for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
     const k = ymd(d)
     days.push({ date: k, n: counts.get(k) ?? 0, wd: (d.getDay() + 6) % 7 })
   }

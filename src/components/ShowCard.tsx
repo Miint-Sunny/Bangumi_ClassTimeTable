@@ -18,6 +18,7 @@ interface Props {
   occText?: string // 日视图的放出说明,如"第 2 集 · 11 小时后"
   aired?: boolean // 这次放出已经播了
   note?: string // 停更区的说明,如"已完结"
+  premiere?: string // 下季卡片:首播日,如 "1/9"
   onOpen: (id: number) => void
 }
 
@@ -61,6 +62,7 @@ export default function ShowCard({
   occText,
   aired: airedMark,
   note,
+  premiere,
   onOpen,
 }: Props) {
   const status = tracking.status[show.id] ?? 'none'
@@ -75,11 +77,7 @@ export default function ShowCard({
 
   // 标题上方那行的右半:下季是首播日,归档是总集数,当季是这次放出的集数
   const second = show.upcoming
-    ? show.firstAirDate
-      ? `${+show.firstAirDate.slice(5, 7)}/${+show.firstAirDate.slice(8, 10)}${show.web ? ` ${t('网络放送')}` : ''}`
-      : show.web
-        ? t('网络放送')
-        : ''
+    ? [premiere, show.web ? t('网络放送') : ''].filter(Boolean).join(' ')
     : archive
       ? total
         ? t('全{n}集', { n: total })
