@@ -79,7 +79,7 @@ def main() -> None:
         mapping = json.loads(args.apply.read_text(encoding="utf-8"))
         patched = 0
         for s in data["shows"]:
-            if s.get("bangumi"):
+            if (s.get("bangumi") or {}).get("id"):
                 continue
             sid = mapping.get(s["title"])
             if sid:
@@ -100,7 +100,7 @@ def main() -> None:
         return
 
     for s in data["shows"]:
-        if s.get("bangumi"):
+        if (s.get("bangumi") or {}).get("id"):
             continue
         kw = clean_kw(s.get("title_jp") or s["title"])
         cands = search(kw)

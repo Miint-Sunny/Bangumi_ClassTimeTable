@@ -239,6 +239,17 @@ def _yuc_start_date(show: dict, season_year: int) -> datetime | None:
     return datetime(season_year, int(m.group(1)), int(m.group(2)))
 
 
+def _days_apart(begin: datetime, target: datetime) -> int:
+    """按月日比较两个日期相差的天数,跨年取近的一侧(1 月季的 12 月先行属上一年)。"""
+    diffs = []
+    for year in (target.year - 1, target.year, target.year + 1):
+        try:
+            diffs.append(abs((begin - target.replace(year=year)).days))
+        except ValueError:  # 2 月 29 日
+            continue
+    return min(diffs)
+
+
 def _pick_by_date(candidates: list[dict], target: datetime | None,
                   tolerance_days: int = 10) -> dict | None:
     """从候选里选 begin 距 target 最近的那条(需在容忍窗口内)。"""
@@ -252,7 +263,7 @@ def _pick_by_date(candidates: list[dict], target: datetime | None,
         b = _begin_date(c)
         if b is None:
             continue
-        diff = abs((b - target).days)
+        diff = _days_apart(b, target)
         if diff <= tolerance_days and (best_diff is None or diff < best_diff):
             best, best_diff = c, diff
     return best

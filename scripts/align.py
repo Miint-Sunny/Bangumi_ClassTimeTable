@@ -82,6 +82,8 @@ def main() -> None:
     unmatched_titles: list[str] = []
     for show in yuc["shows"]:
         item, method = match_show(show, indexes, season_year=season_year)
+        if item is not None and not bangumi_subject_id(item):
+            item, method = None, None  # 标题对上但数据集还没有 Bangumi 编号:算未匹配,留给人工补号
         if item is not None:
             show["bangumi"] = enrich(item, method)
         else:
