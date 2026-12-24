@@ -277,12 +277,20 @@ export class SyncEngine {
 
   /** 应用用户对一项冲突的选择 */
   resolve(c: Conflict, side: 'local' | 'remote') {
+    this.settle([c], side)
+  }
+  /** 全部待选择的项按同一边处理 */
+  resolveAll(side: 'local' | 'remote') {
+    this.settle(this.state.conflicts, side)
+  }
+  private settle(list: Conflict[], side: 'local' | 'remote') {
     const s = this.session
     const username = this.state.account?.username
     const remote = username && lastPull(username)
     if (!s || !remote) return
     const ledger = new Ledger(username)
-    this.local.update({ tracking: choose(this.local.get().tracking, c, side, remote, ledger, Date.now()) })
+    const now = Date.now()
+    this.local.update({ tracking: list.reduce((t, c) => choose(t, c, side, remote, ledger, now), this.local.get().tracking) })
     ledger.save()
     this.apply(s, username, remote)
     this.schedule()

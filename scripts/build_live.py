@@ -90,7 +90,7 @@ def trim_items(raw: dict, now: datetime, keep_ids: set[int], fixes: dict | None 
         if it.get("type") not in ("tv", "web"):
             continue
         begin, end = parse_bd_time(it.get("begin")), parse_bd_time(it.get("end"))
-        if begin is None or begin > hi or (end and begin < lo):
+        if begin is None or begin > hi or (end and end < now and begin < lo):
             continue
         bgm_id, sites, seen = 0, [], set()
         for s in it.get("sites") or []:
@@ -205,7 +205,8 @@ def main() -> None:
     for it in items:
         begin = datetime.fromtimestamp(it["begin"] / 1000, tz=timezone.utc)
         recent = now - BEHIND <= begin <= now + AHEAD
-        if recent or (not it["end"] and begin < now):
+        airing = begin < now and (not it["end"] or it["end"] >= ms(now))  # 结束日期可以提前填,不代表已经播完
+        if recent or airing:
             on_board.add(it["bgmId"])
         if begin > now:
             not_started.add(it["bgmId"])

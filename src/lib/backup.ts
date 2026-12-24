@@ -21,6 +21,16 @@ export function makeBackup(data: Persisted): string {
   return JSON.stringify({ app: 'bangumi-timetable', version: 2, exportedAt: new Date().toISOString(), data, log, discuss }, null, 1)
 }
 
+/** 把追番数据存成文件下载 */
+export function downloadBackup(data: Persisted) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([makeBackup(data)], { type: 'application/json' }))
+  const d = new Date()
+  a.download = `bangumi-timetable-backup-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 /** 读备份文件;不是备份、或关键内容对不上时抛错。认得旧版(没有 log、discuss)和裸 Persisted 格式。 */
 export function readBackup(text: string): Backup {
   const bad = new Error(t('文件不是有效的备份'))

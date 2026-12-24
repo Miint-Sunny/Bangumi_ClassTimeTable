@@ -539,6 +539,14 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 
 /* ── 工具条 ── */
 .toolbar { display: flex; align-items: center; flex: none; flex-wrap: nowrap; height: 32px; margin: 0 0 12px; gap: 8px; }
+
+/* 课表上方的提示:底色和圆角与工具栏控件一致;放得下时排在同一行 */
+.notices { display: flex; flex: none; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.notice { display: flex; align-items: center; gap: 12px; min-height: 32px; box-sizing: border-box; padding: 2px 2px 2px 12px; border-radius: 8px; background: var(--fill); font-size: 13px; line-height: 18px; }
+.notice.err::before { content: ''; flex: none; width: 6px; height: 6px; margin-right: -4px; border-radius: 50%; background: var(--red); }
+.notice button { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--fill-2); color: var(--text); font-size: 13px; }
+.notice button:hover:not(:disabled) { background: var(--hover); }
+.notice button:disabled { cursor: default; color: var(--text-soft); }
 .seg { display: inline-flex; background: var(--fill); border: 0; border-radius: 8px; padding: 2px; margin: 0; overflow: visible; }
 .seg button {
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease,
@@ -1173,7 +1181,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 .cl-row { display: flex; border-bottom: 1px solid var(--border-soft); align-items: baseline; padding: 8px 0; gap: 12px; }
 .cl-row:last-child { border-bottom: none; }
 .cl-date { color: var(--text-subtle); flex-shrink: 0; font-size: 12px; font-family: inherit; font-variant-numeric: tabular-nums; width: 80px; }
-.cl-text { color: var(--text-soft); min-width: 0; font-size: 13px; line-height: 21px; }
+.cl-text { color: var(--text-soft); min-width: 0; font-size: 13px; line-height: 21px; white-space: pre-line; }
 .changelog .cl-row:first-child .cl-text { color: var(--text); }
 .cut-sel {
   color: var(--text);
@@ -1188,6 +1196,15 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 }
 .set-sub { font-size: 12px; line-height: 19px; margin: 0 0 8px 96px; color: var(--text-soft); }
 .set-sub.err { color: var(--red); }
+.set-h:focus { outline: none; } /* 从提示跳过来时把焦点放在标题上,供读屏软件定位 */
+.set-sub details { color: var(--text-soft); overflow-wrap: anywhere; }
+.set-sub summary { cursor: pointer; }
+/* 需要选择的记录:文字在上,两个按钮在下 */
+.sync-choose { margin: 0 0 8px 96px; font-size: 12px; line-height: 19px; color: var(--text-soft); }
+.sync-all { margin-bottom: 8px; }
+.sync-list { max-height: min(280px, 40dvh); overflow-y: auto; scrollbar-width: thin; }
+.sync-item + .sync-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.sync-item .bgm-acc { display: flex; margin-top: 4px; }
 .bgm-acc { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bgm-acc img { width: 22px; height: 22px; border-radius: 50%; }
 .bgm-acc .dim { color: var(--text-subtle); }
@@ -1226,12 +1243,17 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   .page-nav button { height: 36px; min-height: 0; padding: 0 12px !important; }
   .toolbar { position: relative; flex-wrap: wrap; height: auto; margin: 8px 0; gap: 4px; }
   .site-header .iconbtn { min-height: 32px; }
+  .notices { flex-direction: column; margin-bottom: 8px; }
+  /* 选项整个换到下一行,不在词中间断开(日文的主题名较长) */
+  .set-row .seg { flex-wrap: wrap; }
+  .set-row .seg button { white-space: nowrap; }
+  .notice button { margin-left: auto; }
   .site-header .season-sel { min-height: 32px; font-size: 13px; margin-left: 2px; }
   .search { order: 9; }
 
   /* 筛选面板改按整条工具条定位,不会从右边伸出屏幕 */
   .adv-wrap { position: static; }
-  .filter-pop { right: 0; max-height: 70dvh; overflow-y: auto; }
+  .filter-pop { right: 0; max-height: min(70dvh, calc(100dvh - 240px)); overflow-y: auto; }
   .filter-pop .chip, .filter-pop .seg button { min-height: 32px; }
   .mg-cell { min-height: 64px; }
   .mg-day { font-size: 11px; padding: 2px 4px; }
@@ -1276,7 +1298,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   line-height: 19px;
 }
 @media (max-width: 720px) {
-  .set-sub { margin-left: 0; }
+  .set-sub, .sync-choose { margin-left: 0; }
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
 
@@ -1382,6 +1404,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 .st-seg:last-child { border-radius: 3px 3px 0 0; }
 .st-xaxis { display: flex; gap: 2px; padding-left: 30px; margin-top: 4px; font-size: 10px; color: var(--text-subtle); }
 .st-xaxis span { flex: 1 1 0; min-width: 0; max-width: 48px; text-align: center; white-space: nowrap; overflow: visible; }
+.st-bars.pct + .st-xaxis span { max-width: 40px; } /* 与百分比柱的最大宽度一致 */
 .st-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 11px; color: var(--text-soft); }
 .st-legend i, .st-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .st-tip {
@@ -1475,6 +1498,11 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   text-overflow: ellipsis;
 }
 .st-box .l { font-size: 11px; opacity: 0.92; margin-top: 3px; }
+@media (max-width: 380px) {
+  /* 三列色块在这个宽度下放不下“100.0%”,会被省略号截掉 */
+  .st-box { padding-inline: 7px; }
+  .st-box .n { font-size: 20px; }
+}
 .st-panel .st-histwrap { padding-top: 22px; }
 .st-panel .st-hist { height: 96px; border-bottom: none; }
 .st-cap { position: relative; padding-left: 16px; max-height: 440px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
@@ -1962,6 +1990,11 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 @media (min-width: 721px) {
   .filter-pop { left: auto; right: 0; }
 }
+/* 平板、横屏小窗口高度不够时在面板内滚动,否则超出窗口的选项点不到(148 = 页头、工具条和一行提示)。
+   只用于矮窗口:滚动容器会改变圆角的抗锯齿,高窗口里面板本来就放得下 */
+@media (min-width: 721px) and (max-height: 800px) {
+  .filter-pop { max-height: calc(100dvh - 148px); overflow-y: auto; }
+}
 @media (max-width: 720px) {
   .site-header .page-nav { order: 1; width: 100%; gap: 0; margin: 4px 0 0; }
   .toolbar .period-nav { display: block; order: 10; width: 100%; }
@@ -2318,6 +2351,11 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 
 @keyframes dd-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
 
+/* 手机横屏:高度很小,按页头和工具条实际占用的高度留 */
+@media (max-width: 720px) and (max-height: 480px) {
+  .filter-pop { max-height: calc(100dvh - 176px); }
+}
+
 /* ── “深色”“高对比度”两个主题:只靠变量达不到对比度要求的几处 ── */
 /* 占位文字不用浏览器默认灰;未点亮的星、月课表里其他月份的日期不再靠半透明压暗 */
 :root:is([data-theme='dark'], [data-theme='contrast']) ::placeholder { color: var(--text-subtle); opacity: 1; }
@@ -2330,7 +2368,7 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 :root:is([data-theme='dark'], [data-theme='contrast']) .iconbtn:disabled { opacity: 1; background: none; border: 1px dashed var(--line); color: var(--text-soft); }
 
 /* 高对比度:靠底色区分的控件补一圈描边 */
-:root[data-theme='contrast'] :is(.page-nav button.on, .seg, .seg button.on, .dash-row .mini, .dash-row .all, .status-row, .status-row button[class^='on-'],
+:root[data-theme='contrast'] :is(.notice, .notice button, .page-nav button.on, .seg, .seg button.on, .dash-row .mini, .dash-row .all, .status-row, .status-row button[class^='on-'],
   .ep-stepper .step, .ep-stepper .catchup, .dm-tags .tag, .memo-sugg .tag, .links-row a, .links-row .pv-toggle, .fp-chips .chip,
   .modal .iconbtn:not(:disabled), .side-panel.has-detail .iconbtn:not(:disabled), button.m-title:is(:hover, [aria-expanded='true'])) {
   box-shadow: inset 0 0 0 1px var(--line);

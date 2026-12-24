@@ -639,3 +639,28 @@ test('续期:先读站点配置再判断过期;断网不判失效,bgm 拒绝才�
   reply = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
   assert.equal(await oauth.refreshIfNeeded(acc), null)
 })
+
+test('写回失败的说明:认得的原因换成句子,其余收进详细信息', async () => {
+  const { syncLines } = await load('/src/lib/syncText.ts')
+  const lines = syncLines({ waiting: 0, failed: [{ id: 1, reason: 'HTTP 400 tag 最短为两个字' }, { id: 2, reason: 'HTTP 400 subject is locked' }], conflicts: [] }, (id) => `n${id}`)
+  assert.deepEqual(lines, [
+    { err: true, text: '《n1》上传失败：标签至少需要两个字', detail: undefined },
+    { err: true, text: '《n2》上传失败：Bangumi 未接受此更改', detail: 'HTTP 400 subject is locked' },
+  ])
+})
+
+for (const side of ['local', 'remote']) {
+  test(`一次处理全部需要选择的记录:${side === 'local' ? '全部保留本机' : '全部保留 Bangumi'}`, async () => {
+    const ids = [1, 2, 3, 4, 5]
+    const { bgm, e, rec } = await open({ local: { status: Object.fromEntries(ids.map((i) => [i, 'watching'])), watched: {}, rates: { 1: 9 }, memos: {} } })
+    for (const id of ids) bgm.put('t', id, { type: 2, rate: id === 1 ? 8 : 0 })
+    await e.sync()
+    assert.equal(e.get().conflicts.length, 6, '五项状态,一项评分')
+    e.resolveAll(side)
+    await e.flush()
+    assert.deepEqual(e.get().conflicts, [])
+    assert.deepEqual(ids.map((i) => rec().status[i]), ids.map(() => (side === 'local' ? 'watching' : 'done')))
+    assert.deepEqual(ids.map((i) => bgm.row('t', i).type), ids.map(() => (side === 'local' ? 3 : 2)))
+    assert.deepEqual([rec().rates[1], bgm.row('t', 1).rate], side === 'local' ? [9, 9] : [8, 8])
+  })
+}

@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CapsuleEvent, LibItem } from '../lib/bgm'
 import { computeRhythm } from '../lib/rhythm'
 import { TYPE_ORDER, TYPE_VAR, type Catchup, type Deviation, type Drops, type Obscure, type Taste } from '../lib/stats'
-import { aggregateStaff, fetchStaff, type StaffInfo, type StaffRanks } from '../lib/staff'
+import { aggregateStaff, fetchStaff, staffMinutes, type StaffInfo, type StaffRanks } from '../lib/staff'
 import { FriendError, fetchFriendLibrary, friendErrorText, overlap, type FriendLib, type Overlap } from '../lib/friends'
 import { t, wdFull, wdShort } from '../lib/i18n'
 
@@ -15,19 +15,50 @@ const fmt1 = (n: number | null) => (n === null ? '–' : n.toFixed(1))
 const pct = (n: number | null) => (n === null ? '–' : `${Math.round(n * 100)}%`)
 const level = (n: number, max: number) => (n <= 0 ? 0 : n <= max * 0.25 ? 1 : n <= max * 0.5 ? 2 : n <= max * 0.75 ? 3 : 4)
 
-/** 让热力格随容器宽度伸缩:cols 列 + 左侧标签 + 间隙 刚好铺满,夹在 [min, max] 之间 */
-function useCellSize(ref: React.RefObject<HTMLDivElement | null>, cols: number, labelW: number, min: number, max: number) {
-  const [size, setSize] = useState(max)
+/**
+ * 元素的内容宽度,随尺寸变化更新;0 = 还没量到。图表在数据到达后才挂载,
+ * 所以用回调 ref:元素出现时才开始量,用普通 ref 会错过。
+ */
+function useWidth() {
+  const [el, ref] = useState<HTMLDivElement | null>(null)
+  const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
-    const el = ref.current
     if (!el) return
-    const calc = () => setSize(Math.max(min, Math.min(max, Math.floor((el.clientWidth - labelW - (cols - 1) * 3) / cols))))
+    const calc = () => setWidth(el.clientWidth)
     calc()
     const ro = new ResizeObserver(calc)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [ref, cols, labelW, min, max])
-  return size
+  }, [el])
+  return [ref, width] as const
+}
+
+/** 让热力格随容器宽度伸缩:cols 列 + 左侧标签 + 间隙 刚好铺满,夹在 [min, max] 之间 */
+const cellSize = (width: number, cols: number, labelW: number, min: number, max: number) =>
+  width ? Math.max(min, Math.min(max, Math.floor((width - labelW - (cols - 1) * 3) / cols))) : max
+
+/**
+ * 柱图下的横轴。每根柱子对应一格,格宽不超过 max(与柱子的最大宽度一致,否则标签逐格偏移)。
+ * 放不下时改用 short(空字符串表示这一格不标),仍放不下再隔几个标一个。
+ */
+export function XAxis({ labels, short = labels, max = 48, every = 1 }: { labels: string[]; short?: string[]; max?: number; every?: number }) {
+  const [ref, width] = useWidth()
+  const slot = width ? Math.min(max, (width - 30) / labels.length - 2) : max // 30 = 纵轴刻度占的左边距
+  const fits = (s: string) => s.length * 5.6 <= slot // 10px 数字的字宽,估计值
+  const list = labels.every(fits) ? labels : short
+  // 相邻两个标签起点的距离要容得下最长的标签,另留 4px
+  const marked = list.flatMap((s, i) => (s ? [i] : []))
+  const gap = marked.length > 1 ? (marked[1] - marked[0]) * (slot + 2) : Infinity
+  const need = Math.max(0, ...list.map((s) => s.length * 5.6 + 4))
+  const step = Math.max(every, Math.ceil(need / gap))
+  const shown = new Set(marked.filter((_, i) => i % step === 0))
+  return (
+    <div className="st-xaxis" ref={ref}>
+      {list.map((s, i) => (
+        <span key={i}>{shown.has(i) ? s : ''}</span>
+      ))}
+    </div>
+  )
 }
 
 function Kpi({ n, l, s }: { n: string; l: string; s?: string }) {
@@ -63,11 +94,11 @@ export function CoverGrid({ items, badge }: { items: LibItem[]; badge: (it: LibI
 
 export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]; loading: boolean; now: number }) {
   const r = useMemo(() => computeRhythm(events, now), [events, now])
-  const calRef = useRef<HTMLDivElement>(null)
-  const whRef = useRef<HTMLDivElement>(null)
+  const [calRef, calW] = useWidth()
+  const [whRef, whW] = useWidth()
   const cols = Math.ceil(r.days.length / 7)
-  const calCell = useCellSize(calRef, cols, 24, 9, 14)
-  const whCell = useCellSize(whRef, 24, 38, 9, 15)
+  const calCell = cellSize(calW, cols, 24, 9, 14)
+  const whCell = cellSize(whW, 24, 38, 9, 15)
   if (loading && !events.length) return <div className="st-empty">{t('正在加载观看记录…')}</div>
   if (!events.length) return <div className="st-empty">{t('暂无记录')}</div>
   const max = Math.max(1, ...r.days.map((d) => d.n))
@@ -282,11 +313,7 @@ export function CatchupSection({ c }: { c: Catchup }) {
                 </div>
               ))}
             </div>
-            <div className="st-xaxis">
-              {c.debt.map((d) => (
-                <span key={d.y}>{d.y}</span>
-              ))}
-            </div>
+            <XAxis labels={c.debt.map((d) => String(d.y))} />
             <div className="st-legend">
               <span>
                 <i style={{ background: 'var(--st-done)' }} />
@@ -335,11 +362,7 @@ export function TasteSection({ ts }: { ts: Taste }) {
           </div>
         ))}
       </div>
-      <div className="st-xaxis">
-        {ts.rows.map((r) => (
-          <span key={r.y}>{r.y}</span>
-        ))}
-      </div>
+      <XAxis labels={ts.rows.map((r) => String(r.y))} max={40} />
       <div className="st-legend">
         {names.map((n, i) => (
           <span key={n}>
@@ -394,6 +417,7 @@ export function StaffSection({ items }: { items: LibItem[] }) {
     setProgress(null)
   }
   if (!targets.length) return <div className="st-empty">{t('暂无数据')}</div>
+  const minutes = !progress && todo.length ? staffMinutes(todo.map((it) => it.id)) : 0
   const col = (title: string, rows: StaffRanks['studios'], link?: (id?: number) => string | undefined) => (
     <div className="st-rank">
       <div className="st-sub">{title}</div>
@@ -421,7 +445,11 @@ export function StaffSection({ items }: { items: LibItem[] }) {
     <>
       {!progress && !failed.size && todo.length > 0 && (
         <div className="st-notice-row set-note">
-          <span>{t('将从 Bangumi 加载 {n} 部番剧的制作和角色信息，结果缓存 30 天', { n: todo.length })}</span>
+          <span>
+            {minutes
+              ? t('将从 Bangumi 加载 {n} 部番剧的制作和角色信息，预计需要约 {m} 分钟，结果缓存 30 天', { n: todo.length, m: minutes })
+              : t('将从 Bangumi 加载 {n} 部番剧的制作和角色信息，预计不到 1 分钟，结果缓存 30 天', { n: todo.length })}
+          </span>
           <button className="iconbtn accent" onClick={() => run(todo)}>
             {t('开始统计')}
           </button>

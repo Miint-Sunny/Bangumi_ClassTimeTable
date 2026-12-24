@@ -4,7 +4,7 @@ import { hhmm } from '../lib/time'
 import { firstAirDay } from '../lib/airings'
 import { epCountable, totalEps } from '../lib/schedule'
 import { behindCount, isTracked } from '../lib/progress'
-import { displayName, subName, t, wdFull } from '../lib/i18n'
+import { displayName, getLang, subName, t, wdFull, wdShort } from '../lib/i18n'
 import { UNKNOWN, buildWeek, type Cell, type OffShow } from '../lib/week'
 import ShowCard, { Cover, epMark, moodOf, progressOf } from './ShowCard'
 
@@ -69,6 +69,17 @@ export default function WeekView({
     const from = starts.find((y) => top(mark) - y < (box.clientHeight - head) * 0.6) ?? top(mark)
     box.scrollTop = Math.max(0, from - head)
   }, [showToday, layout])
+
+  // 中文的星期名分成“周”和数字两段,手机上标签窄,只显示数字
+  const dayName = (wd: number) =>
+    getLang().startsWith('zh') ? (
+      <>
+        <i>{wdFull(wd).slice(0, -wdShort(wd).length)}</i>
+        {wdShort(wd)}
+      </>
+    ) : (
+      wdFull(wd)
+    )
 
   const days = dayHeads.map((h) => h.wd)
   const sel = selDay === null ? todayWd : dayHeads[selDay].wd
@@ -138,10 +149,7 @@ export default function WeekView({
         <div className="dt-days">
           {dayHeads.map((h, i) => (
             <button key={h.wd} className={`${h.wd === sel ? 'on' : ''}${showToday && h.wd === todayWd ? ' today' : ''}`} onClick={() => onSelDay(i)}>
-              <b>
-                <i>周</i>
-                {wdFull(h.wd).replace('周', '')}
-              </b>
+              <b>{dayName(h.wd)}</b>
               <span>{h.label}</span>
             </button>
           ))}
