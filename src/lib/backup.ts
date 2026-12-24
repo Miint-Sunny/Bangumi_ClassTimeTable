@@ -23,7 +23,7 @@ export function makeBackup(data: Persisted): string {
 
 /** 读备份文件;不是备份、或关键内容对不上时抛错。认得旧版(没有 log、discuss)和裸 Persisted 格式。 */
 export function readBackup(text: string): Backup {
-  const bad = new Error(t('不是有效的备份文件'))
+  const bad = new Error(t('文件不是有效的备份'))
   let raw: any
   try {
     raw = JSON.parse(text)

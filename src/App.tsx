@@ -7,29 +7,31 @@ import { beginOauthLogin, completeOauthLogin, fetchOauthConf, type OauthConf } f
 import { FriendError, fetchFriendWatching } from './lib/friends'
 import { useKeys } from './lib/keys'
 import { withViewTransition } from './lib/anim'
-import { LANGS, displayName, setLang, t, type Lang } from './lib/i18n'
+import { displayName, setLang, t } from './lib/i18n'
 import Dropdown from './components/Dropdown'
 import ErrorBoundary from './components/ErrorBoundary'
+import Icon from './components/Icon'
 import Notice from './components/Notice'
 import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
 import { buildShows, buildUpcoming, fetchEnhance, NO_ENHANCE, withOverride, type Upcoming } from './lib/merge'
-import { daysToPremiere } from './lib/airings'
-import { pickDiscussion, type SeasonSource } from './lib/discuss'
-import { behindCount, continuity, isTracked, type Continuity } from './lib/progress'
+import { daysToNext, pickDiscussion, seasonLineup, type SeasonSource } from './lib/discuss'
+import { continuity, isTracked, type Continuity } from './lib/progress'
 import { hasEnded } from './lib/schedule'
 import { weightedScore } from './lib/score'
-import { airDay, currentSeason, displayTz, seasonStartInstant } from './lib/time'
+import { airDay, currentSeason, seasonStartInstant } from './lib/time'
 import { fetchSeasonList, fetchSeasonPack, fmtSeason, fmtSeasonShort, seasonMonthOf, seasonStartOf } from './lib/seasons'
 import { buildIcs, downloadIcs } from './lib/ics'
-import { DEFAULT_FILTERS, LocalStore, THEMES, type FilterPrefs, type RegionClass } from './lib/store'
+import { DEFAULT_FILTERS, LocalStore, type FilterPrefs, type RegionClass } from './lib/store'
 import WeekView from './components/WeekView'
-import DayView from './components/DayView'
+import WeekNav from './components/WeekNav'
+import MonthNav from './components/MonthNav'
 import MonthView, { type MonthCursor } from './components/MonthView'
 import DetailModal from './components/DetailModal'
-import SidePanel from './components/SidePanel'
-import SettingsPanel, { BGM_DOMAINS } from './components/SettingsPanel'
+import SidePanel, { MiniCal } from './components/SidePanel'
+import KeepPlace from './components/KeepPlace'
+import SettingsPanel from './components/SettingsPanel'
 
 /**
  * 课表以外的页面点到才下载。发版后,还开着的旧标签页要的旧文件名已经不在了:自动刷新一次换到新版
@@ -81,9 +83,9 @@ const FILTERS: { k: Filter; label: string }[] = [
 ]
 
 const CONT_OPTS: { k: Continuity; label: string; title: string }[] = [
-  { k: 'new', label: '本季新番', title: '本季新开播' },
-  { k: 'carry', label: '上季续播', title: '上季开播、本季继续(季初已播 ≤20 集)' },
-  { k: 'long', label: '长期放送', title: '年番/多年番(季初已播 >20 集)' },
+  { k: 'new', label: '本季新番', title: '本季开播' },
+  { k: 'carry', label: '上季续播', title: '上季开播，本季继续播出，本季开始前已播出不超过 20 话' },
+  { k: 'long', label: '长期放送', title: '本季开始前已播出超过 20 话' },
 ]
 
 /** Show.region → 筛选类:实锤日本 / 中国 / 其他海外 / 拿不准 */
@@ -91,10 +93,10 @@ const regionClass = (r: string | undefined): RegionClass =>
   r === undefined ? 'jp' : r === 'cn' ? 'cn' : r === 'unknown' ? 'unknown' : 'other'
 
 const REG_OPTS: { k: RegionClass; label: string; title: string }[] = [
-  { k: 'jp', label: '日本', title: '有实锤的日本动画(bangumi-data/yuc 收录,或 bgm 官方产地标注)' },
-  { k: 'cn', label: '中国', title: '国创(bgm 官方产地标注)' },
-  { k: 'other', label: '其他地区', title: '欧美/韩国等海外作品' },
-  { k: 'unknown', label: '未知', title: '暂无可靠产地信号,不硬归类;每日自动复查,有实锤后自动归位' },
+  { k: 'jp', label: '日本', title: '已确认产地为日本' },
+  { k: 'cn', label: '中国', title: '已确认产地为中国' },
+  { k: 'other', label: '其他地区', title: '欧美、韩国等其他地区' },
+  { k: 'unknown', label: '未知', title: '产地尚未确认，数据每日更新' },
 ]
 
 const REP_OPTS: { v: number; label: string }[] = [
@@ -108,7 +110,6 @@ type Page = 'timetable' | 'stats' | 'discuss' | 'join'
 const PAGE_HASH: Record<Page, string> = { timetable: '', stats: '#stats', discuss: '#discuss', join: '#join' }
 const pageOfHash = (): Page =>
   location.hash === '#stats' ? 'stats' : location.hash === '#discuss' ? 'discuss' : location.hash.startsWith('#join/') ? 'join' : 'timetable'
-
 const local = new LocalStore()
 const patchSettings = (patch: Partial<Settings>) => local.update({ settings: { ...local.get().settings, ...patch } })
 const patchFilters = (patch: Partial<FilterPrefs>) => local.update({ filters: { ...local.get().filters, ...patch } })
@@ -140,8 +141,9 @@ export default function App() {
   const [advOpen, setAdvOpen] = useState(false)
   const { cont: contSel, reg: regSel, repMin, src: srcSel, tag: tagSel } = filters
   const [openId, setOpenId] = useState<number | null>(null)
-  const [dayCursor, setDayCursor] = useState(0) // 日/周/月游标提升到 App:迷你月历跳转 + 键盘翻页
-  const [weekCursor, setWeekCursor] = useState(0)
+  // 翻页位置提升到 App:工具条、月历、月课表和键盘都要改它
+  const [weekCursor, setWeekCursor] = useState(0) // 相对本周
+  const [selDay, setSelDay] = useState<number | null>(null) // 日课表看这周第几天,null = 今天
   const [monthCursor, setMonthCursor] = useState<MonthCursor | null>(null) // null = 默认月
   const [showSettings, setShowSettings] = useState(false)
   const [showAbout, setShowAbout] = useState(false)
@@ -406,7 +408,11 @@ export default function App() {
   const upcomingSel = !!upcoming && seasonSel === upcoming.season
   const archive = seasonSel !== 'live' && !upcomingSel
   const seasonStart = seasonSel !== 'live' ? seasonStartOf(seasonSel) : seasonStartInstant(now)
-  const premiereIn = useMemo(() => (upcomingSel ? daysToPremiere(previewShows, settings, now) : null), [upcomingSel, previewShows, settings, now])
+  // 和讨论会用同一份名单:按正式放送日期算,两处的天数一致
+  const premiereIn = useMemo(
+    () => (upcomingSel && seasonSrc ? daysToNext(seasonLineup(seasonSrc, seasonSel)?.shows ?? [], settings, now) : null),
+    [upcomingSel, seasonSrc, seasonSel, settings, now],
+  )
   const baseShows = upcomingSel ? previewShows : archive ? (packs[seasonSel] ?? null) : shows
 
   // 下季新番里每日数据包还没带上封面 / 想看人数的,进到那一季才逐条懒拉(7 天缓存)
@@ -462,6 +468,7 @@ export default function App() {
     local.update({ overrides })
   }, [])
 
+  // ── 过滤 ──
   // 整季都没有产地资料(归档包)时不按产地筛,否则取消过「未知」的人会看到一张空表
   const hasRegions = useMemo(() => !!effShows?.some((s) => s.region !== 'unknown'), [effShows])
 
@@ -530,12 +537,12 @@ export default function App() {
     if (!effShows) return null
     // 只数本季在播的(账号同步后 tracking 会含跨季收藏,不能全量数)
     const watching = effShows.filter((s) => tracking.status[s.id] === 'watching').length
-    const behindTotal = [...effShows, ...carried].reduce((acc, s) => acc + behindCount(s, tracking, now), 0)
     // "本季在播"不算还没开播的(排期数据提前一百天就收录下季)和已经播完的
     const airing = (s: Show) => (!s.begin || s.begin <= now) && !hasEnded(s, now)
     const total = archive || upcomingSel ? effShows.length : effShows.filter(airing).length
-    return { total, watching, behindTotal }
-  }, [effShows, carried, tracking, now, archive, upcomingSel])
+    const n = (f: (id: number) => boolean) => effShows.filter((s) => f(s.id)).length
+    return { total, watching, mine: n((id) => isTracked(tracking, id)), wish: n((id) => tracking.status[id] === 'wish') }
+  }, [effShows, tracking, now, archive, upcomingSel])
 
   // 导出的是「我在追的」,和正在看哪一季无关:当季加下季
   const exportIcs = useCallback(() => {
@@ -543,32 +550,41 @@ export default function App() {
     const mine = [...(shows ?? []), ...previewShows].filter((s) => isTracked(tracking, s.id) && !ids.has(s.id) && ids.add(s.id))
     const ics = buildIcs(mine.map((s) => withOverride(s, overrides[s.id])), tracking, Date.now())
     if (ics.includes('BEGIN:VEVENT')) downloadIcs(ics)
-    else window.alert(t('暂无可导出的放送。日历只包含在看和想看的番剧之后的更新。'))
+    else window.alert(t('暂无可导出的放送。日历仅包含在看和想看番剧的后续更新。'))
   }, [shows, previewShows, overrides, tracking])
 
   const wide = useMedia(WIDE)
   const phone = useMedia(PHONE)
   const openShow = openId !== null ? ([...(effShows ?? []), ...carried].find((s) => s.id === openId) ?? null) : null
-  const effView: View = view === 'day' && (archive || upcomingSel) ? 'week' : view // 日视图是"今天前后",只对当季有意义
+  const effView: View = view === 'day' && (archive || upcomingSel) ? 'week' : view // 归档季和前瞻没有日课表
+  const tableView = effView === 'month' ? 'month' : 'week' // 日、周是同一张课表的两种排法,互换时保留滚动区
 
   // 点卡片打开详情;侧栏收起时自动展开
   const openDetail = useCallback(
     (id: number) => {
-      setOpenId(id)
-      if (!local.get().settings.panelOpen) patchSettings({ panelOpen: true })
+      const open = () => setOpenId(id)
+      if (wide && settings.panelOpen) withViewTransition(open, 'panel')
+      else open() // 窄屏是弹窗,自带入场;侧栏收着时列宽要变,淡化会叠出两张表
     },
-    [],
+    [wide, settings.panelOpen],
   )
-  const jumpToDay = useCallback((offset: number) => {
-    withViewTransition(() => {
-      setDayCursor(offset)
-      setView('day')
-    })
-  }, [])
+  const todayWd = airDay(now, settings).wd
+  const todayIdx = settings.weekStart === 1 ? todayWd - 1 : todayWd % 7
+  const jumpToDay = useCallback(
+    (offset: number) =>
+      withViewTransition(() => {
+        const i = todayIdx + offset
+        setWeekCursor(Math.floor(i / 7))
+        setSelDay(((i % 7) + 7) % 7)
+        setView('day')
+        requestAnimationFrame(() => document.querySelector('.view-area')?.scrollTo(0, 0))
+      }),
+    [todayIdx],
+  )
 
   // 视图/翻页/换季一律走交叉淡化(不支持时瞬时切换)
   const changeView = useCallback((v: View) => withViewTransition(() => setView(v)), [])
-  const pageDay = useCallback((o: number) => withViewTransition(() => setDayCursor(o)), [])
+  const changeFilter = (f: Filter) => f !== filter && withViewTransition(() => setFilter(f), 'table')
   const pageWeek = useCallback((o: number) => withViewTransition(() => setWeekCursor(o)), [])
   const pageMonthTo = useCallback((c: MonthCursor | null) => withViewTransition(() => setMonthCursor(c)), [])
 
@@ -584,18 +600,17 @@ export default function App() {
   // 滚动区是各页共用的,换页/换视图/换季从头看起(本周课表随后自己滚到"现在")
   useLayoutEffect(() => {
     document.querySelector('.view-area')?.scrollTo(0, 0)
-  }, [page, effView, seasonSel])
+  }, [page, tableView, seasonSel])
 
   // 换季时游标复位
   useEffect(() => {
-    setDayCursor(0)
     setWeekCursor(0)
     setMonthCursor(null)
   }, [seasonSel])
 
   const defaultMonth: MonthCursor = useMemo(() => {
     if (archive || upcomingSel) return seasonMonthOf(seasonSel)
-    const { y, mo } = airDay(now, settings) // 1 日凌晨还算上个月最后一天,和月视图标的「今天」一致
+    const { y, mo } = airDay(now, settings) // 1 日凌晨还算上个月最后一天,和月课表标的"今天"一致
     return { y, mo }
   }, [archive, upcomingSel, seasonSel, now, settings])
   const effMonthCursor = monthCursor ?? defaultMonth
@@ -611,15 +626,13 @@ export default function App() {
       case 'ArrowLeft':
       case 'ArrowRight': {
         const d = e.key === 'ArrowLeft' ? -1 : 1
-        if (effView === 'day') withViewTransition(() => setDayCursor((c) => c + d))
-        else if (effView === 'week') withViewTransition(() => setWeekCursor((c) => c + d))
-        else pageMonth(d)
+        if (effView === 'month') pageMonth(d)
+        else withViewTransition(() => setWeekCursor((c) => c + d))
         break
       }
       case 'Home':
-        if (effView === 'day') pageDay(0)
-        else if (effView === 'week') pageWeek(0)
-        else pageMonthTo(null)
+        if (effView === 'month') pageMonthTo(null)
+        else pageWeek(0)
         break
       case 'd':
       case 'D':
@@ -640,7 +653,8 @@ export default function App() {
     return true
   })
 
-  const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
+  // 侧栏收起时点开番剧,临时展开;关闭详情后收回
+  const panelOn = wide && (settings.panelOpen || openShow !== null)
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
   const loadError = errors[seasonSel]
@@ -655,9 +669,10 @@ export default function App() {
     return s ? displayName(s) : `#${id}`
   }
 
+
   const subPage = (el: ReactNode) => (
     <ErrorBoundary key={page} onBack={() => gotoPage('timetable')}>
-      <Suspense fallback={<div className="loading">{t('载入中…')}</div>}>{el}</Suspense>
+      <Suspense fallback={<div className="loading">{t('正在加载…')}</div>}>{el}</Suspense>
     </ErrorBoundary>
   )
 
@@ -700,8 +715,8 @@ export default function App() {
             groups={[
               {
                 options: [
-                  { value: 'live', label: `${season.label}${t('(当季)')}` },
-                  ...(upcoming ? [{ value: upcoming.season, label: `${fmtSeason(upcoming.season)}${t('(下季)')}` }] : []),
+                  { value: 'live', label: `${season.label}${t('（当季）')}` },
+                  ...(upcoming ? [{ value: upcoming.season, label: `${fmtSeason(upcoming.season)}${t('（下季）')}` }] : []),
                 ],
               },
               ...Object.entries(
@@ -720,48 +735,16 @@ export default function App() {
             ]}
           />
         </h1>
-        {stats && (
-          <span className="stats">
-            {t(upcomingSel ? '下季新番' : archive ? '该季收录' : '本季在播')} <b>{stats.total}</b> {t('部')}
-            {premiereIn ? ` · ${t('距开播 {n} 天', { n: premiereIn })}` : ''} · {t('在看')}{' '}
-            <b>{stats.watching}</b>
-            {stats.behindTotal > 0 && (
-              <>
-                {' '}
-                <span className="behind-total">{t('欠了 {n} 集没看', { n: stats.behindTotal })}</span>
-              </>
-            )}
-          </span>
-        )}
         <PageNav items={navItems} current={navCurrent} onGo={goNav} />
         <span className="spacer" />
-        <span className="domains" title={t('Bangumi 各域名登录互不相通,选常用的')}>
-          {BGM_DOMAINS.map((d) => (
-            <a key={d} href={`https://${d}`} target="_blank" rel="noreferrer">
-              {d}
-            </a>
-          ))}
-        </span>
-        <Dropdown
-          className="season-sel theme-sel"
-          title={t('色彩模式')}
-          align="right"
-          value={settings.theme}
-          onChange={(v) => patchSettings({ theme: v as Settings['theme'] })}
-          groups={[{ options: THEMES.map(([k, label]) => ({ value: k, label: t(label) })) }]}
-        />
-        <Dropdown
-          className="season-sel lang-sel"
-          title={t('语言')}
-          align="right"
-          value={settings.lang}
-          onChange={(v) => patchSettings({ lang: v as Lang })}
-          groups={[{ options: LANGS.map(([k, label]) => ({ value: k, label })) }]}
-        />
-        <button className="iconbtn" onClick={() => setShowAbout(true)}>
-          {t('关于')}
-        </button>
+        {!phone && page === 'timetable' && (
+          <label className="searchbox">
+            <Icon name="search" />
+            <input type="search" className="search" placeholder={t('搜索标题或标签')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+        )}
         <button className="iconbtn" onClick={() => setShowSettings(true)}>
+          <Icon name="gear" />
           {t('设置')}
         </button>
       </header>
@@ -780,7 +763,7 @@ export default function App() {
               key={k}
               className={effView === k ? 'on' : ''}
               disabled={(archive || upcomingSel) && k === 'day'}
-              title={(archive || upcomingSel) && k === 'day' ? t('日视图仅当季可用') : undefined}
+              title={(archive || upcomingSel) && k === 'day' ? t('日视图仅支持当季') : undefined}
               onClick={() => changeView(k)}
             >
               {t(label)}
@@ -788,30 +771,62 @@ export default function App() {
           ))}
         </span>
 
+        <span className="period-nav">
+          {!effShows ? null : effView === 'month' ? (
+            <MonthNav cursor={effMonthCursor} resetTo={defaultMonth} archive={archive || upcomingSel} onCursor={pageMonthTo} />
+          ) : archive || upcomingSel ? null : (
+            <WeekNav
+              settings={settings}
+              now={now}
+              weekOffset={weekCursor}
+              onWeekOffset={pageWeek}
+              calendar={(close) => (
+                <MiniCal
+                  shows={effShows}
+                  tracking={tracking}
+                  settings={settings}
+                  now={now}
+                  selected={effView === 'day' ? weekCursor * 7 + (selDay ?? todayIdx) - todayIdx : undefined}
+                  onJumpDay={(o) => {
+                    close()
+                    jumpToDay(o)
+                  }}
+                />
+              )}
+            />
+          )}
+        </span>
+        {premiereIn ? <span className="to-go">{t('距开播 {n} 天', { n: premiereIn })}</span> : null}
+        <span className="spacer" style={{ flex: 1 }} />
         {phone ? (
           <Dropdown
             className={`chip chip-dd${filter === 'all' ? '' : ' on'}`}
-            title={t('显示哪些番')}
+            title={t('显示范围')}
             value={filter}
-            onChange={(v) => setFilter(v as Filter)}
+            onChange={(v) => changeFilter(v as Filter)}
             groups={[{ options: FILTERS.map((f) => ({ value: f.k, label: t(f.label) })) }]}
           />
         ) : (
-          FILTERS.map((f) => (
-            <button key={f.k} className={`chip${filter === f.k ? ' on' : ''}`} onClick={() => setFilter(f.k)}>
-              {t(f.label)}
-            </button>
-          ))
+          <span className="seg who">
+            {FILTERS.map((f) => (
+              <button key={f.k} className={filter === f.k ? (f.k === 'all' ? 'on' : 'on sel') : ''} onClick={() => changeFilter(f.k)}>
+                {f.k === 'watching' || f.k === 'wish' ? <b className={`sw ${f.k}`} /> : null}
+                {t(f.label)}
+                {stats ? <i>{{ all: stats.total, mine: stats.mine, watching: stats.watching, wish: stats.wish }[f.k]}</i> : null}
+              </button>
+            ))}
+          </span>
         )}
 
         <span className="adv-wrap">
           <button
             className={`chip${advCount > 0 ? ' on' : ''}`}
-            title={t('范围 / 产地 / 口碑 / 来源 / 题材')}
+            title={t('按范围、产地、评分、来源或题材筛选')}
             onClick={() => setAdvOpen((v) => !v)}
           >
+            <Icon name="sliders" />
             {t('筛选')}
-            {advCount > 0 ? ` ${advCount}` : ''} ▾
+            {advCount > 0 ? <b className="cnt">{advCount}</b> : null}
           </button>
           {advOpen && (
             <div className="filter-pop">
@@ -848,7 +863,7 @@ export default function App() {
                 </div>
               )}
               <div className="fp-row">
-                <span className="fp-t">{t('口碑')}</span>
+                <span className="fp-t">{t('评分')}</span>
                 <span className="seg small">
                   {REP_OPTS.map((o) => (
                     <button key={o.v} className={repMin === o.v ? 'on' : ''} onClick={() => patchFilters({ repMin: o.v })}>
@@ -856,7 +871,7 @@ export default function App() {
                     </button>
                   ))}
                 </span>
-                <span className="fp-hint">{t('按评分人数加权,小样本高分不虚高')}</span>
+                <span className="fp-hint">{t('按评分人数加权计算')}</span>
               </div>
               {facets.src.length > 0 && (
                 <div className="fp-row">
@@ -890,12 +905,10 @@ export default function App() {
                   </span>
                 </div>
               )}
-              {phone && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('时区')}</span>
-                  {tzSeg}
-                </div>
-              )}
+              <div className="fp-row">
+                <span className="fp-t">{t('时区')}</span>
+                {tzSeg}
+              </div>
               <div className="fp-row">
                 <button className="iconbtn" disabled={advCount === 0} onClick={() => patchFilters(DEFAULT_FILTERS)}>
                   {t('清除筛选')}
@@ -910,50 +923,47 @@ export default function App() {
             {t('搜索')}
           </button>
         )}
-        {(!phone || searchOpen) && (
+        {phone && searchOpen && (
           <input
             type="search"
             className="search"
-            placeholder={t('搜索标题 / 标签…')}
+            placeholder={t('搜索标题或标签')}
             value={query}
             autoFocus={phone}
             onChange={(e) => setQuery(e.target.value)}
           />
         )}
 
-        <span className="spacer" style={{ flex: 1 }} />
-
-        {!phone && tzSeg}
         {wide && (
           <button
             className="iconbtn"
-            title={settings.panelOpen ? t('收起侧栏') : t('展开侧栏')}
+            title={panelOn ? t('收起侧栏') : t('展开侧栏')}
+            aria-expanded={panelOn}
             onClick={() => {
-              if (settings.panelOpen) setOpenId(null) // 收起就是不看了,免得窗口变窄时又弹出来
-              patchSettings({ panelOpen: !settings.panelOpen })
+              setOpenId(null)
+              patchSettings({ panelOpen: !panelOn })
             }}
           >
-            {settings.panelOpen ? '⇥' : '⇤'}
+            <Icon name="panel" />
           </button>
         )}
       </div>
 
       )}
 
-      {!local.saved && <Notice err>{t('浏览器存储空间不足,最近的改动未保存。请在设置中导出追番数据,再清理浏览器存储空间。')}</Notice>}
+      {!local.saved && <Notice err>{t('浏览器存储空间不足，最近的改动未保存。请在设置中导出追番数据，再清理浏览器存储空间。')}</Notice>}
       {account && !account.invalid && sync.failed.length > 0 && (
-        <Notice err>{t('{n} 条改动未能写回 bgm.tv,原因见设置。', { n: sync.failed.length })}</Notice>
+        <Notice err>{t('{n} 条更改未能上传到 Bangumi，原因见设置。', { n: sync.failed.length })}</Notice>
       )}
-
       {account && sync.conflicts.length > 0 && (
-        <Notice>{t('{n} 项追番记录在本机和 bgm.tv 上不一致,无法判断哪一方较新,请在设置中选择。', { n: sync.conflicts.length })}</Notice>
+        <Notice>{t('{n} 项追番记录在本机与 Bangumi 上不一致，无法判断哪一方较新。请在设置中选择。', { n: sync.conflicts.length })}</Notice>
       )}
       {page === 'timetable' && noEnhance && !archive && (
-        <Notice err>{t('未能读取放送校正数据,部分番剧的时间可能不准确。请稍后刷新页面。')}</Notice>
+        <Notice err>{t('无法加载放送校正数据，部分番剧的时间可能不准确。请稍后刷新页面。')}</Notice>
       )}
       {page === 'timetable' && effShows && effShows.length > 0 && visibleShows.length === 0 && (
         <Notice>
-          {t('未找到符合条件的番剧,{n} 部被筛选条件隐藏。', { n: effShows.length })}{' '}
+          {t('未找到符合条件的番剧，{n} 部番剧因筛选条件未显示。', { n: effShows.length })}{' '}
           <button
             className="iconbtn"
             onClick={() => {
@@ -1008,45 +1018,31 @@ export default function App() {
         </div>
       ) : loadError && !effShows ? (
         <div className="error-box">
-          {t('数据加载失败:')}
-          {/HTTP \d+/.exec(String(loadError))?.[0] ?? t('网络连接失败')}
-          <br />
-          {t('请检查网络后')}
-          <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault()
-              if (seasonSel === 'live') location.reload()
-              else loadPack(seasonSel)
-            }}
-          >
-            {t('重试')}
-          </a>
+          {t('无法加载课表数据。请检查网络连接后重试。')}
+          <div className="error-actions">
+            <button className="iconbtn accent" onClick={() => (seasonSel === 'live' ? location.reload() : loadPack(seasonSel))}>
+              {t('重试')}
+            </button>
+          </div>
+          <p className="error-detail">{t('详细信息：{e}', { e: /HTTP \d+/.exec(String(loadError))?.[0] ?? t('网络连接失败') })}</p>
         </div>
       ) : effShows === null ? (
         <div className="loading">
-          {archive ? t('正在加载 {s} 归档…', { s: fmtSeason(seasonSel) }) : t('正在拉取本季放送表…')}
+          {archive ? t('正在加载 {s}课表…', { s: fmtSeason(seasonSel) }) : t('正在加载本季课表…')}
         </div>
       ) : (
         <div className="content-row">
-          <div className="view-area">
-            {effView === 'week' && (
+          <KeepPlace key={`${seasonSel} ${tableView}`} on={[visibleShows, panelOn]} anchor={openId}>
+            {effView !== 'month' && (
               <WeekView
                 key={seasonSel}
+                layout={effView}
+                selDay={selDay}
+                onSelDay={setSelDay}
                 shows={visibleShows}
+                openId={wide ? openId : null}
                 weekOffset={weekCursor}
-                onWeekOffset={pageWeek}
                 upcoming={upcomingSel}
-                onToggleDense={() => patchSettings({ fullRows: !settings.fullRows })}
-                {...viewProps}
-              />
-            )}
-            {effView === 'day' && (
-              <DayView
-                key={seasonSel}
-                shows={visibleShows}
-                dayOffset={dayCursor}
-                onDayOffset={pageDay}
                 {...viewProps}
               />
             )}
@@ -1055,17 +1051,15 @@ export default function App() {
                 key={seasonSel}
                 shows={visibleShows}
                 cursor={effMonthCursor}
-                resetTo={defaultMonth}
-                resetLabel={t(archive || upcomingSel ? '回到季首月' : '回到本月')}
-                onCursor={pageMonthTo}
                 onJumpDay={archive || upcomingSel ? undefined : jumpToDay}
                 phone={phone}
                 {...viewProps}
               />
             )}
-          </div>
-          {wide && settings.panelOpen && (
+          </KeepPlace>
+          {wide && (
             <SidePanel
+              open={panelOn}
               openShow={openShow}
               shows={effShows}
               carried={carried}
@@ -1076,16 +1070,12 @@ export default function App() {
               archive={archive}
               friendsMap={friendsMap}
               hasLocalOverride={openShow ? openShow.id in overrides : false}
-              tz={displayTz(settings)}
-              width={panelW}
-              view={effView}
-              dayCursor={dayCursor}
+              width={settings.panelWidth}
               onResizeEnd={(w) =>
                 w === null
                   ? (setOpenId(null), patchSettings({ panelOpen: false }))
-                  : patchSettings(effView === 'day' ? { panelWidthDay: w } : { panelWidth: w })
+                  : patchSettings({ panelWidth: w })
               }
-              onJumpDay={jumpToDay}
               onTag={searchTag}
               onOpen={openDetail}
               onSetStatus={engine.setStatus}
@@ -1095,13 +1085,13 @@ export default function App() {
               stored={local.saved}
               onSetOverride={setOverride}
               onSubjectInfo={applySubjectInfo}
-              onClose={() => setOpenId(null)}
+              onClose={() => (settings.panelOpen ? withViewTransition(() => setOpenId(null), 'panel') : setOpenId(null))}
             />
           )}
         </div>
       )}
 
-      {!wide && page === 'timetable' && openShow && (
+      {!wide && openShow && (
         <DetailModal
           show={openShow}
           tracking={tracking}

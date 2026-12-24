@@ -74,7 +74,7 @@ test('未登录:首播日按日本时间归季,总集数用校正后的,历史�
   const show = { id: 1, nameCn: '甲', nameJp: '', sites: [], periodDays: 7, begin, epsTotal: 12, airFix: { eps: 14 } }
   ls.setItem('btt:log', JSON.stringify([{ id: 1, at: Date.now(), kind: 'done', subject: { id: 2, name: 'x', nameCn: '历史番' } }]))
   const html = renderToStaticMarkup(h(StatsPage, { account: null, tracking: { status: { 1: 'done', 2: 'done' }, watched: {}, rates: { 2: 10 }, memos: {} }, find: (id) => (id === 1 ? show : undefined), seasonList: [], friends: [], onOpenSeason() {}, onClose() {} }))
-  assert.match(html, /约 14 集/)
+  assert.match(html, /约 14 话/)
   assert.match(html, /历史番/)
   assert.doesNotMatch(html, /#2/)
   assert.match(html, /本季 · [^<]*<\/h4>.*?看过<\/span><b>1</s)

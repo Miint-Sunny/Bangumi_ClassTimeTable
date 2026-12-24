@@ -56,10 +56,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lateNightCutoff: 2, // 默认凌晨 2:00 前归前日(表记到 25:59)
   weekStart: 1,
   friends: [],
-  fullRows: false,
   panelOpen: true,
-  panelWidth: 380,
-  panelWidthDay: 640,
+  panelWidth: 0,
 }
 
 export const emptyTracking = (): Tracking => ({ status: {}, watched: {}, rates: {}, memos: {}, edited: {}, cancelled: {} })
@@ -94,8 +92,8 @@ export function sanitizePersisted(p: any): Persisted {
   const old = { ...(p?.settings ?? {}) }
   // 旧布尔版深夜表记迁移:开着的迁到新默认 2 点边界,关着的保持按实际日期
   if ('lateNight' in old && !('lateNightCutoff' in old)) old.lateNightCutoff = old.lateNight ? 2 : 0
-  // 旧默认值一次性升级(560 是曾经的出厂日视图宽度,手动拖到正好 560 的概率可忽略)
-  if (old.panelWidthDay === 560) old.panelWidthDay = 640
+  // 380 是以前写进每个人设置里的默认宽度,不代表拖动过
+  if (old.panelWidth === 380) old.panelWidth = 0
   const settings: any = { ...DEFAULT_SETTINGS }
   for (const [k, dflt] of Object.entries(DEFAULT_SETTINGS)) {
     const v = old[k]
@@ -120,10 +118,10 @@ export function sanitizePersisted(p: any): Persisted {
   }
 }
 export const THEMES: [Settings['theme'], string][] = [
-  ['bgm-dark', 'Bangumi深色'],
+  ['bgm-dark', 'Bangumi 深色'],
   ['dark', '深色'],
-  ['contrast', '高对比深色'],
-  ['light', '白色'],
+  ['contrast', '高对比度'],
+  ['light', '浅色'],
 ] // index.html 开头的防闪烁脚本里另有一份名单,加主题时一起改
 const CHOICES: Partial<Record<keyof Settings, unknown[]>> = {
   theme: THEMES.map(([k]) => k),

@@ -68,8 +68,8 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
   const cols = Math.ceil(r.days.length / 7)
   const calCell = useCellSize(calRef, cols, 24, 9, 14)
   const whCell = useCellSize(whRef, 24, 38, 9, 15)
-  if (loading && !events.length) return <div className="st-empty">{t('正在整理时间线…')}</div>
-  if (!events.length) return <div className="st-empty">{t('还没有记录')}</div>
+  if (loading && !events.length) return <div className="st-empty">{t('正在加载观看记录…')}</div>
+  if (!events.length) return <div className="st-empty">{t('暂无记录')}</div>
   const max = Math.max(1, ...r.days.map((d) => d.n))
   // 月份标签:某周(列)里出现了 1 号,就在该列标月份
   const monthAt: Record<number, string> = {}
@@ -84,12 +84,12 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
   return (
     <>
       <div className="st-kpis grid">
-        <Kpi n={r.total.toLocaleString()} l={t('动作')} s={t('{n} 个活跃日', { n: r.activeDays })} />
-        <Kpi n={pct(r.nightRatio)} l={t('深夜党指数')} s={t('0–5 点占比')} />
-        <Kpi n={gapText} l={t('一集平均耗时')} s={t('同一部相邻两话的中位间隔')} />
+        <Kpi n={r.total.toLocaleString()} l={t('记录总数')} s={t('活跃 {n} 天', { n: r.activeDays })} />
+        <Kpi n={pct(r.nightRatio)} l={t('深夜观看占比')} s={t('0:00～5:00')} />
+        <Kpi n={gapText} l={t('每话观看间隔')} s={t('同一番剧相邻两话的间隔中位数')} />
         <Kpi n={String(r.streakWeeks)} l={t('连续追番周数')} />
-        <Kpi n={r.longest ? t('{n} 天', { n: r.longest.days }) : '–'} l={t('最长追番')} s={r.longest?.name} />
-        <Kpi n={r.busiest ? String(r.busiest.n) : '–'} l={t('最忙的一天')} s={r.busiest?.date} />
+        <Kpi n={r.longest ? t('{n} 天', { n: r.longest.days }) : '–'} l={t('最长追番时间')} s={r.longest?.name} />
+        <Kpi n={r.busiest ? String(r.busiest.n) : '–'} l={t('单日最多记录')} s={r.busiest?.date} />
       </div>
 
       <div className="hm-scroll" ref={calRef} style={{ '--hm': `${calCell}px` } as React.CSSProperties}>
@@ -123,7 +123,7 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
 
       <div className="st-two">
         <div>
-          <div className="st-sub">{t('周几 × 时段')}</div>
+          <div className="st-sub">{t('星期与时段分布')}</div>
           <div className="hm-scroll" ref={whRef} style={{ '--hm': `${whCell}px` } as React.CSSProperties}>
             <div className="wh-wrap">
               <div className="wh-hours">
@@ -145,8 +145,8 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
         </div>
         <div>
           <div className="st-sub">
-            {t('一天里的时段')}
-            {hMax > 0 && <span className="hint">{t('高峰 {h} 点', { h: peak })}</span>}
+            {t('时段分布')}
+            {hMax > 0 && <span className="hint">{t('高峰时段 {h}:00', { h: peak })}</span>}
           </div>
           <div className="st-histwrap hours">
             <div className="st-hist">
@@ -176,9 +176,9 @@ export function DeviationSection({ d }: { d: Deviation }) {
   return (
     <>
       <div className="st-kpis">
-        <Kpi n={d.picky === null ? '–' : (d.picky > 0 ? '+' : '') + d.picky.toFixed(2)} l={t('挑剔度')} s={t('我的分减站均分的平均')} />
-        <Kpi n={d.corr === null ? '–' : d.corr.toFixed(2)} l={t('与站均的相关系数')} />
-        <Kpi n={String(d.n)} l={t('可比对的作品')} />
+        <Kpi n={d.picky === null ? '–' : (d.picky > 0 ? '+' : '') + d.picky.toFixed(2)} l={t('平均评分差')} s={t('我的评分减去全站平均分')} />
+        <Kpi n={d.corr === null ? '–' : d.corr.toFixed(2)} l={t('与全站评分的相关系数')} />
+        <Kpi n={String(d.n)} l={t('参与对比的番剧')} />
       </div>
       <div className="st-histwrap">
         <div className="st-hist">
@@ -196,13 +196,13 @@ export function DeviationSection({ d }: { d: Deviation }) {
       </div>
       {d.hidden.length > 0 && (
         <>
-          <div className="st-sub">{t('私藏神作(我 ≥8,高出站均 ≥1.5)')}</div>
+          <div className="st-sub">{t('评分高于全站的番剧（我的评分 ≥ 8，相差 ≥ 1.5）')}</div>
           <CoverGrid items={d.hidden} badge={badge} />
         </>
       )}
       {d.contrarian.length > 0 && (
         <>
-          <div className="st-sub">{t('众人皆醉(我 ≤5,低于站均 ≥2)')}</div>
+          <div className="st-sub">{t('评分低于全站的番剧（我的评分 ≤ 5，相差 ≥ 2）')}</div>
           <CoverGrid items={d.contrarian} badge={badge} />
         </>
       )}
@@ -213,18 +213,18 @@ export function DeviationSection({ d }: { d: Deviation }) {
 // ── 弃番解剖 ─────────────────────────────────────────────────────────
 
 export function DropsSection({ d }: { d: Drops }) {
-  if (!d.n) return <div className="st-empty">{t('一部都没弃过,了不起')}</div>
+  if (!d.n) return <div className="st-empty">{t('暂无抛弃的番剧')}</div>
   const max = Math.max(1, ...d.hist)
   return (
     <>
       <div className="st-kpis">
-        <Kpi n={String(d.n)} l={t('弃番数')} />
-        <Kpi n={d.avgEp === null ? '–' : t('第 {n} 话', { n: d.avgEp.toFixed(1) })} l={t('平均弃在')} />
+        <Kpi n={String(d.n)} l={t('抛弃数量')} />
+        <Kpi n={d.avgEp === null ? '–' : t('第 {n} 话', { n: d.avgEp.toFixed(1) })} l={t('平均抛弃进度')} />
         {d.byLength.map((l) => (
-          <Kpi key={l.label} n={pct(l.rate)} l={t('{len} 话完走率', { len: l.label })} s={t('{n} 部', { n: l.n })} />
+          <Kpi key={l.label} n={pct(l.rate)} l={t('{len} 话番剧的完成率', { len: l.label })} s={t('{n} 部', { n: l.n })} />
         ))}
       </div>
-      <div className="st-sub">{t('弃在第几话')}</div>
+      <div className="st-sub">{t('抛弃时的进度分布')}</div>
       <div className="st-histwrap">
         <div className="st-hist">
           {d.hist.slice(1).map((n, i) => (
@@ -241,7 +241,7 @@ export function DropsSection({ d }: { d: Drops }) {
       </div>
       {d.byTag.length > 0 && (
         <>
-          <div className="st-sub">{t('最容易弃的题材(≥4 部)')}</div>
+          <div className="st-sub">{t('抛弃率最高的题材（至少 4 部）')}</div>
           <div className="st-tags">
             {d.byTag.map((tg) => (
               <div key={tg.name} className="row">
@@ -267,16 +267,16 @@ export function CatchupSection({ c }: { c: Catchup }) {
   return (
     <>
       <div className="st-kpis">
-        <Kpi n={pct(c.inSeasonRate)} l={t('追新率')} s={t('开播 120 天内看完')} />
-        <Kpi n={c.avgLagDays === null ? '–' : t('{n} 天', { n: Math.round(c.avgLagDays) })} l={t('平均滞后')} s={t('开播到看完,按收藏更新时间估算')} />
+        <Kpi n={pct(c.inSeasonRate)} l={t('当季观看率')} s={t('开播后 120 天内看完')} />
+        <Kpi n={c.avgLagDays === null ? '–' : t('{n} 天', { n: Math.round(c.avgLagDays) })} l={t('平均看完用时')} s={t('从开播到看完，按收藏更新时间估算')} />
       </div>
       {c.debt.length > 0 && (
         <>
-          <div className="st-sub">{t('每年看完的番里,补的往年番有多少')}</div>
+          <div className="st-sub">{t('各年看完的番剧中往年番剧的数量')}</div>
           <div className="st-chart">
             <div className="st-bars small">
               {c.debt.map((d) => (
-                <div key={d.y} className="st-bar" title={`${d.y} · ${t('看完 {n} 部,其中补番 {m} 部', { n: d.total, m: d.backlog })}`}>
+                <div key={d.y} className="st-bar" title={`${d.y} · ${t('看完 {n} 部，其中往年番剧 {m} 部', { n: d.total, m: d.backlog })}`}>
                   <div className="st-seg" style={{ height: `${((d.total - d.backlog) / max) * 100}%`, background: 'var(--st-done)' }} />
                   {d.backlog > 0 && <div className="st-seg" style={{ height: `${(d.backlog / max) * 100}%`, background: 'var(--st-hold)' }} />}
                 </div>
@@ -294,7 +294,7 @@ export function CatchupSection({ c }: { c: Catchup }) {
               </span>
               <span>
                 <i style={{ background: 'var(--st-hold)' }} />
-                {t('补往年的番')}
+                {t('往年番剧')}
               </span>
             </div>
           </div>
@@ -311,9 +311,9 @@ export function ObscureSection({ o }: { o: Obscure }) {
   return (
     <>
       <div className="st-kpis">
-        <Kpi n={o.medianTotal.toLocaleString()} l={t('看过作品的站内收藏人数中位数')} />
+        <Kpi n={o.medianTotal.toLocaleString()} l={t('看过番剧的收藏人数中位数')} />
       </div>
-      <div className="st-sub">{t('你看过的最冷门的几部')}</div>
+      <div className="st-sub">{t('收藏人数最少的番剧')}</div>
       <CoverGrid items={o.list} badge={(it) => t('{n} 人', { n: it.total.toLocaleString() })} />
     </>
   )
@@ -421,16 +421,16 @@ export function StaffSection({ items }: { items: LibItem[] }) {
     <>
       {!progress && !failed.size && todo.length > 0 && (
         <div className="st-notice-row set-note">
-          <span>{t('要拉取 {n} 部条目的制作与角色信息(官方 API,每部两次请求,结果缓存 30 天)', { n: todo.length })}</span>
+          <span>{t('将从 Bangumi 加载 {n} 部番剧的制作和角色信息，结果缓存 30 天', { n: todo.length })}</span>
           <button className="iconbtn accent" onClick={() => run(todo)}>
             {t('开始统计')}
           </button>
         </div>
       )}
-      {progress && progress.done < progress.total && <div className="st-note">{t('已拉取 {a} / {b}', { a: progress.done, b: progress.total })}</div>}
+      {progress && progress.done < progress.total && <div className="st-note">{t('已加载 {a}/{b}', { a: progress.done, b: progress.total })}</div>}
       {failed.size > 0 && (
         <div className="st-notice-row set-note">
-          <span>{t('{n} 部条目未能读取,以下结果不含这些条目', { n: failed.size })}</span>
+          <span>{t('{n} 部番剧的信息无法加载，以下结果不包含这些番剧', { n: failed.size })}</span>
           <button className="iconbtn" onClick={() => run(todo)}>
             {t('重试')}
           </button>
@@ -440,10 +440,10 @@ export function StaffSection({ items }: { items: LibItem[] }) {
         <div className="st-three">
           {col(t('制作公司'), ranks.studios)}
           {col(t('导演'), ranks.directors)}
-          {col(t('声优(主角/配角)'), ranks.actors, (id) => (id ? `https://bgm.tv/person/${id}` : undefined))}
+          {col(t('声优（主角、配角）'), ranks.actors, (id) => (id ? `https://bgm.tv/person/${id}` : undefined))}
         </div>
       )}
-      {ranks && <div className="st-note">{t('最右一列是我给这些作品的平均分——验证"某声优出场即高分"的迷信')}</div>}
+      {ranks && <div className="st-note">{t('最右列为我对这些番剧的平均评分')}</div>}
     </>
   )
 }
@@ -452,7 +452,7 @@ export function StaffSection({ items }: { items: LibItem[] }) {
 
 export function FriendsSection({ items, friends }: { items: LibItem[]; friends: string[] }) {
   const [res, setRes] = useState<Record<string, FriendLib | 'loading' | FriendError['kind']>>({}) // 存原始收藏,重合度按我当前的收藏现算
-  if (!friends.length) return <div className="st-empty">{t('在「设置 → 好友」里填上 bgm 用户名,这里就能算口味相似度')}</div>
+  if (!friends.length) return <div className="st-empty">{t('在“设置 > 好友”中添加好友后，可计算评分相似度')}</div>
   const calc = async (u: string) => {
     setRes((r) => ({ ...r, [u]: 'loading' }))
     try {
@@ -469,7 +469,7 @@ export function FriendsSection({ items, friends }: { items: LibItem[]; friends: 
           <th>{t('好友')}</th>
           <th className="num">{t('共同收藏')}</th>
           <th className="num">{t('共同看过')}</th>
-          <th className="num">{t('口味相似度')}</th>
+          <th className="num">{t('评分相似度')}</th>
           <th />
         </tr>
       </thead>
@@ -486,12 +486,12 @@ export function FriendsSection({ items, friends }: { items: LibItem[]; friends: 
               </td>
               <td className="num">{o ? o.common : '–'}</td>
               <td className="num">{o ? o.commonDone : '–'}</td>
-              <td className="num" title={o ? t('共同打分 {n} 部', { n: o.ratedBoth }) : ''}>
+              <td className="num" title={o ? t('共同评分 {n} 部', { n: o.ratedBoth }) : ''}>
                 {o ? (o.corr === null ? t('样本不足') : o.corr.toFixed(2)) : '–'}
               </td>
               <td>
                 {o ? (
-                  o.partial && <span className="st-note">{t('对方收藏较多,每种状态只统计最近 1000 部')}</span>
+                  o.partial && <span className="st-note">{t('对方收藏较多，每种状态只统计最近 1000 部')}</span>
                 ) : (
                   <>
                     {(r === 'private' || r === 'network') && <span className="st-note">{t(friendErrorText(r))} </span>}

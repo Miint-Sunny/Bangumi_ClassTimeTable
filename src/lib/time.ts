@@ -116,7 +116,7 @@ export function relTime(at: number, now: number): string {
   const diff = at - now
   const abs = Math.abs(diff)
   const later = diff >= 0
-  if (abs < 60_000) return later ? t('马上') : t('刚刚')
+  if (abs < 60_000) return later ? t('1 分钟内') : t('刚刚')
   if (abs < 3600_000) return t(later ? '{n} 分钟后' : '{n} 分钟前', { n: Math.round(abs / 60_000) })
   if (abs < DAY_MS) return t(later ? '{n} 小时后' : '{n} 小时前', { n: Math.round(abs / 3600_000) })
   return t(later ? '{n} 天后' : '{n} 天前', { n: Math.round(abs / DAY_MS) })

@@ -8,7 +8,7 @@ import { at, fresh, load } from './helper.mjs'
 
 const json = (f) => JSON.parse(readFileSync(new URL(`../public/data/${f}`, import.meta.url)))
 const NOW = at('2026-12-24T03:00:00Z')
-const SETTINGS = { theme: 'light', lang: 'zh-Hans', tzMode: 'jst', lateNightCutoff: 2, weekStart: 1, friends: [], fullRows: true }
+const SETTINGS = { theme: 'light', lang: 'zh-Hans', tzMode: 'jst', lateNightCutoff: 2, weekStart: 1, friends: [] }
 
 async function setup({ tz = 'Asia/Shanghai', settings = {} } = {}) {
   process.env.TZ = tz
@@ -21,46 +21,49 @@ async function setup({ tz = 'Asia/Shanghai', settings = {} } = {}) {
   const shows = merge.buildShows(live.calendar, bd, { entries: enh.entries, regions: enh.regions }, NOW)
   const s = { ...SETTINGS, ...settings }
   const props = { tracking: { status: {}, watched: {}, rates: {}, memos: {} }, settings: s, now: NOW, seasonStart: time.seasonStartInstant(NOW), friendsMap: new Map(), onOpen() {} }
-  const render = async (name, p) => renderToStaticMarkup(h((await load(`/src/components/${name}.tsx`)).default, { ...props, ...p }))
+  const render = async (name, p) => renderToStaticMarkup(h((await load(`/src/components/${name}.tsx`)).default, { ...props, ...(name === 'WeekView' ? { layout: 'week', selDay: null, onSelDay() {}, weekOffset: 0 } : null), ...p }))
   return { time, merge, ...sched, ...air, ...ics, seasons, shows, bd, enh, s, props, render, find: (id) => shows.find((x) => x.id === id) }
 }
-/** 周表里某部番的卡片,连同它所在的列(1..7 = 周一..周日) */
-function weekCards(html, name) {
+const decode = (html) => html.replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
+/** 周课表里的每张卡片:所在列(1..7 = 周一..周日)、行的时刻、番剧、无障碍名称 */
+function weekCells(html) {
   const out = []
-  const grid = html.split('class="week-extra"')[0].replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
-  for (const row of grid.split('class="wg-row"').slice(1))
+  const grid = decode(html.split('class="week-extra"')[0])
+  for (const row of grid.split('class="wg-row"').slice(1)) {
+    const time = /data-m="\d+" class="wg-time">([^<]*)</.exec(row)?.[1]
     row.split(/<div class="wg-cell/).slice(1).forEach((cell, i) => {
-      for (const m of cell.matchAll(/<button class="(?:show|mini)-card[^>]*aria-label="([^"]*)"/g)) if (m[1].includes(name)) out.push(`${i + 1} ${m[1]}`)
+      for (const m of cell.matchAll(/<button class="show-card[^>]*data-id="(\d+)"[^>]*aria-label="([^"]*)"/g)) out.push({ col: i + 1, time, id: Number(m[1]), label: m[2] })
     })
+  }
   return out
 }
+const weekCards = (html, name) => weekCells(html).filter((c) => c.label.includes(name)).map((c) => `${c.col} ${c.time} ${c.label}`)
 
-test('真实数据:一周里每次放出,周表、日表、月表落在同一天同一时刻', async () => {
+test('真实数据:一周里每次放出,周、日、月课表落在同一天同一时刻', async () => {
   const { time, shows, s, render, airings } = await setup()
   const first = time.weekStartDay(NOW, s)
   const expected = airings(shows, first, 7, s, NOW)
   assert.ok(expected.length > 60)
+  const key = (id, hm) => `${id} ${hm}`
+  const on = (wd) => expected.filter((a) => a.day.wd === wd).map((a) => key(a.show.id, time.hhmm(a.day.minutes))).sort()
 
-  const week = await render('WeekView', { shows, weekOffset: 0, onWeekOffset() {}, onToggleDense() {} })
-  const weekTimes = [...week.matchAll(/class="when">(\d\d:\d\d)</g)].map((m) => m[1])
-  assert.deepEqual(weekTimes.sort(), expected.map((a) => time.hhmm(a.day.minutes)).sort())
+  const week = weekCells(await render('WeekView', { shows })).filter((c) => c.time !== '未定')
+  for (let wd = 1; wd <= 7; wd++) assert.deepEqual(week.filter((c) => c.col === wd).map((c) => key(c.id, c.time)).sort(), on(wd), `周课表 周${wd}`)
 
-  let total = 0
   for (let i = 0; i < 7; i++) {
     const day = time.addDays(first, i)
-    const html = await render('DayView', { shows, dayOffset: time.dayNumber(day) - time.dayNumber(time.airDay(NOW, s)), onDayOffset() {} })
-    const here = expected.filter((a) => a.day.wd === day.wd)
-    const cards = html.split('时刻未定')[0].split('title="未提供精确时间"')[0].match(/class="show-card/g)?.length ?? 0
-    assert.equal(cards, here.length, `周${day.wd}`)
-    total += cards
+    const html = await render('WeekView', { shows, layout: 'day', selDay: i })
+    const rows = [...html.matchAll(/<button data-m="(\d+)" data-id="(\d+)" class="dt-row/g)].filter((m) => m[1] !== '9999')
+    assert.deepEqual(rows.map((m) => key(Number(m[2]), time.hhmm(Number(m[1])))).sort(), on(day.wd), `日课表 周${day.wd}`)
   }
-  assert.equal(total, expected.length)
 
-  const month = await render('MonthView', { shows, cursor: { y: 2026, mo: 12 }, resetTo: { y: 2026, mo: 12 }, onCursor() {} })
+  const month = decode(await render('MonthView', { shows, cursor: { y: 2026, mo: 12 }, onCursor() {} }))
   for (let i = 0; i < 7; i++) {
     const day = time.addDays(first, i)
     const cell = month.split('class="mg-day">').find((c) => c.startsWith(`${day.d}<`))
-    assert.equal(Number(/class="mg-n">(\d+)</.exec(cell)?.[1] ?? 0), expected.filter((a) => a.day.d === day.d).length, `${day.d} 日`)
+    const here = expected.filter((a) => a.day.d === day.d)
+    assert.equal(Number(/class="mg-n">(\d+)</.exec(cell)?.[1] ?? 0), here.length, `${day.d} 日`)
+    for (const m of cell.matchAll(/class="nm">([^<]*)</g)) assert.ok(here.some((a) => a.show.nameCn === m[1]), `${day.d} 日 ${m[1]}`)
   }
 })
 
@@ -87,10 +90,10 @@ test('规律:侦探 10～12 话都是 20:30,第 13 话跟着;黑色五叶草缺�
 
 test('一周放两次的都列出来;改档的那一集放在实际时刻', async () => {
   const { shows, find, render } = await setup()
-  const week = (list) => render('WeekView', { shows: list, weekOffset: 0, onWeekOffset() {}, onToggleDense() {} })
+  const week = (list) => render('WeekView', { shows: list })
   const twice = { ...find(393010), airFix: { epDates: { 12: '2026-12-21T04:00:00Z', 13: '2026-12-27T08:00:00Z' } } }
-  assert.deepEqual(weekCards(await week([twice]), '侦探').map((c) => c.replace(/侦探已经死了。 第二季 /, '')), ['1 13:00 12话', '7 17:00 13话'])
-  assert.match(weekCards(await week(shows), '黑色五叶草 第二季').join(), /^6 .*23:00/)
+  assert.deepEqual(weekCards(await week([twice]), '侦探').map((c) => c.replace(/侦探已经死了。 第二季 /, '')), ['1 13:00 12 话', '7 17:00 13 话'])
+  assert.match(weekCards(await week(shows), '黑色五叶草 第二季').join(), /^6 23:00/)
 })
 
 test('只放一次的番播完就归入已完结,不再每周占着「时刻未定」', async () => {
@@ -105,7 +108,7 @@ test('只放一次的番播完就归入已完结,不再每周占着「时刻未�
 test('翻回以前的一周:「下次」从那一周往后找', async () => {
   const { find, render } = await setup()
   const html = await render('WeekView', { shows: [find(634587)], weekOffset: -1, onWeekOffset() {}, onToggleDense() {} })
-  assert.match(html, /下次 12\/21/)
+  assert.match(html, /下次更新 12\/21/)
 })
 
 test('导出的日历:每次放出一个事件,和课表一一对应', async () => {
@@ -142,7 +145,7 @@ test('归档里只知道首播日的:月表放在那一天', async () => {
   const { render, seasons } = await setup()
   const show = { id: 1, nameCn: '甲', nameJp: '甲', sites: [], periodDays: 7, airWeekdayJst: 6, firstAirDate: '2026-03-07' }
   const html = await render('MonthView', { shows: [show], archive: true, seasonStart: seasons.seasonStartOf('202604'), cursor: { y: 2026, mo: 3 }, resetTo: { y: 2026, mo: 4 }, onCursor() {} })
-  assert.match(html.split('class="mg-day">').find((c) => c.startsWith('7<')), /aria-label="甲/)
+  assert.match(html.split('class="mg-day">').find((c) => c.startsWith('7<')), /title="甲/)
 })
 
 test('洛杉矶夏令时结束前后:日表、月表落在同一天', async () => {

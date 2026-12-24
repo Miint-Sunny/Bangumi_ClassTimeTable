@@ -20,7 +20,7 @@ export class FriendError extends Error {
 }
 
 /** 界面文字的词条,由调用方过 t() */
-export const friendErrorText = (kind: FriendError['kind']) => (kind === 'private' ? '用户不存在或收藏不公开' : '拉取失败')
+export const friendErrorText = (kind: FriendError['kind']) => (kind === 'private' ? '用户不存在或收藏未公开' : '无法加载')
 
 interface Row {
   id: number

@@ -14,13 +14,13 @@ const text = (s: string) => s.replace(/([,;\\])/g, '\\$1').replace(/\r?\n/g, '\\
  * 每次放出一个事件,和课表上看到的一一对应:停播、改期、整批上架都不会被排成每周一次。
  */
 export function buildIcs(shows: Show[], tracking: Tracking, now: number): string {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//bangumi-timetable//CN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${text(t('我的番组课表'))}`]
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//bangumi-timetable//CN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${text(t('番组课表'))}`]
   for (const show of shows) {
     const st = tracking.status[show.id]
     if (st !== 'wish' && st !== 'watching') continue
     const all = occurrencesBetween(show, now, now + 366 * DAY_MS)
     for (const o of totalEps(show) || show.end ? all : all.slice(0, OPEN_ENDED)) {
-      const ep = !epCountable(show, o.t) ? '' : ` ${o.epEnd > o.ep ? t('第 {a}-{b} 集', { a: o.ep, b: o.epEnd }) : t('第 {n} 集', { n: o.ep })}`
+      const ep = !epCountable(show, o.t) ? '' : ` ${o.epEnd > o.ep ? t('第 {a}～{b} 话', { a: o.ep, b: o.epEnd }) : t('第 {n} 话', { n: o.ep })}`
       lines.push(
         'BEGIN:VEVENT',
         `UID:btt-${show.id}-${o.ep}@bangumi-timetable`,

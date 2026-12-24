@@ -18,7 +18,7 @@ import { QrSvg } from '../lib/qr'
 import { boardText, buildBoard, downloadBlob, KIND_LABEL, renderBoardPng, TIER_LABEL, TIERS, voteGroups, type VoteNames } from '../lib/consensus'
 import { fmtSeason, seasonStartOf } from '../lib/seasons'
 import { daysToNext, type Lineup } from '../lib/discuss'
-import { displayName, subName, t, wdFull } from '../lib/i18n'
+import { fmtCount, displayName, subName, t, wdFull } from '../lib/i18n'
 import { useKeys } from '../lib/keys'
 
 interface Props {
@@ -60,7 +60,7 @@ const isoWeekday = (iso: string) => {
   return wd === 0 ? 7 : wd
 }
 const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
-const fmtN = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)}w` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
+const fmtN = fmtCount
 
 export default function DiscussPage({ discussion, ...rest }: Props) {
   if (discussion) return <Discussion key={discussion.season} season={discussion.season} shows={discussion.shows} {...rest} />
