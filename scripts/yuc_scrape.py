@@ -463,6 +463,8 @@ def main():
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     result = scrape(html, yyyymm, source_url=args.source_url)
+    if not result["shows"]:
+        sys.exit(f"[yuc] 一部番都没解析出来(页面可能没存完整),{out_path} 未改动")
     out_path.write_text(
         json.dumps(result, ensure_ascii=False, indent=2),
         encoding="utf-8",

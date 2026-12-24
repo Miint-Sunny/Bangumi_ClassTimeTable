@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,6 +70,8 @@ def main() -> None:
     season = yuc.get("season")
     if not season:
         parser.error("yuc JSON 缺少 season 字段")
+    if not yuc.get("shows"):
+        parser.error(f"{args.yuc_json} 里一部番都没有,什么都没写")
 
     items_all = load_dataset(args.dataset)
     items = filter_by_season(items_all, season)
@@ -86,6 +89,11 @@ def main() -> None:
             unmatched_titles.append(show.get("title") or "<no title>")
         stats[method or "unmatched"] += 1
 
+    total = len(yuc["shows"])
+    matched = total - stats["unmatched"]
+    if not matched:
+        sys.exit("[align] 一部都没匹配上(多半是数据集不对),什么都没写")
+
     yuc["aligned_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     yuc["bangumi_match_stats"] = {
         "method_counts": dict(stats),
@@ -98,8 +106,6 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(yuc, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    total = len(yuc["shows"])
-    matched = total - stats["unmatched"]
     print(
         f"[align] season={season} shows={total} matched={matched}"
         f" ({matched/total:.0%}) in-window={len(items)}/{len(items_all)}"
