@@ -269,7 +269,9 @@ export default function App() {
 
   // ── 数据加载:calendar × bangumi-data × yuc 增强 ────────────────
   // 先用随站点发布的放送表快照出图,实时的到了再换上:首屏不等 bgm,bgm 接口挂了课表也照常。
+  const joining = page === 'join' // 投票页的作品资料来自房间,不用下载和计算课表
   useEffect(() => {
+    if (joining) return
     let alive = true
     ;(async () => {
       try {
@@ -313,7 +315,7 @@ export default function App() {
     return () => {
       alive = false
     }
-  }, [dataTry])
+  }, [dataTry, joining])
 
   // ── 归档季数据包(静态文件,按需加载) ────────────────────────────
   const wantPack = useRef(new Set<string>()) // 正在取的
@@ -350,22 +352,30 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shows?.length, tracking.status]) // 条目本身补全了不重跑,多了、少了才重跑
 
+  /** 用取到的条目信息补上课表里缺的几项。没有可补的就原样返回,整张课表不重新计算 */
   const applySubjectInfo = useCallback((info: SubjectInfo) => {
-    const patch = (s: Show): Show =>
-      s.id === info.id
-        ? {
-            ...s,
-            epsTotal: s.epsTotal ?? info.eps,
-            image: s.image ?? info.image,
-            score: s.score ?? info.score,
-            rank: s.rank ?? info.rank,
-            ratingTotal: s.ratingTotal ?? info.ratingTotal,
-            wish: s.wish ?? info.wish,
-          }
-        : s
-    setShows((prev) => (prev ? prev.map(patch) : prev))
-    setNextUp((prev) => (prev?.shows.some((s) => s.id === info.id) ? { ...prev, shows: prev.shows.map(patch) } : prev))
-    setPacks((prev) => Object.fromEntries(Object.entries(prev).map(([k, list]) => [k, list.some((s) => s.id === info.id) ? list.map(patch) : list])))
+    const fill = (list: Show[]): Show[] => {
+      const s = list.find((x) => x.id === info.id)
+      if (!s) return list
+      const more: Partial<Show> = {
+        epsTotal: s.epsTotal ?? info.eps,
+        image: s.image ?? info.image,
+        score: s.score ?? info.score,
+        rank: s.rank ?? info.rank,
+        ratingTotal: s.ratingTotal ?? info.ratingTotal,
+        wish: s.wish ?? (s.upcoming ? info.wish : undefined), // 只有下季番剧显示想看人数
+      }
+      return (Object.keys(more) as (keyof Show)[]).some((k) => more[k] !== s[k]) ? list.map((x) => (x === s ? { ...s, ...more } : x)) : list
+    }
+    setShows((prev) => prev && fill(prev))
+    setNextUp((prev) => {
+      const shows = prev && fill(prev.shows)
+      return shows && shows !== prev.shows ? { ...prev, shows } : prev
+    })
+    setPacks((prev) => {
+      const next = Object.entries(prev).map(([k, list]) => [k, fill(list)] as const)
+      return next.some(([k, list]) => list !== prev[k]) ? Object.fromEntries(next) : prev
+    })
   }, [])
 
 
