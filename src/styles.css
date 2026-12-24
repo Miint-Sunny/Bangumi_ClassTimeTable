@@ -57,6 +57,7 @@
   --edge: #505157;
   --text: #e6e6e8;
   --text-soft: #b0b1b5;
+  /* bgm 原值 #999 在小字上对比只有 3.8:1,提亮到 4.5 以上 */
   --text-subtle: #9a9b9f;
   --border: rgba(255, 255, 255, .12);
   --border-soft: rgba(255, 255, 255, .07);
@@ -99,8 +100,6 @@
   --red-bg: #fde9ef;
   --shadow-hover: 0 2px 8px rgba(240, 145, 153, 0.35);
   --overlay: rgba(60, 50, 52, 0.45);
-  --accent-ink: #fff;
-  --chip-bg: transparent;
   --bg: #f3f3f5;
   --card: #fff;
   --head: #f8f8fa;
@@ -118,7 +117,6 @@
   --border-soft: rgba(20, 20, 40, .08);
   --pink: #ef8f98;
   --pink-strong: #be3f58;
-  --pink-ink: #2b171b;
   --pink-soft: rgba(214, 82, 104, .1);
   --mine-row: #fff4f6;
   --today: #fffafb;
@@ -144,16 +142,6 @@
   --pink: #ec9aa2;
   --pink-strong: #f5aeb6;
   --pink-soft: #402c31;
-  --blue: #6fc0e2;
-  --link: #6fc0e2;
-  --link-hover: #9adcf5;
-  --gold: #ddb35c;
-  --green: #6cc094;
-  --red: #ff87a0;
-  --red-bg: #34202a;
-  --shadow-hover: 0 2px 10px rgba(236, 154, 162, 0.4);
-  --overlay: rgba(0, 0, 0, 0.68);
-  --accent-ink: #fff;
   --st-wish: #c96f22;
   --hm-0: rgba(255, 255, 255, 0.06);
   --hm-1: #5a2f37;
@@ -163,23 +151,16 @@
   /* 新版界面的层次:比页面底色依次提亮,关系与 Bangumi 深色一致(表头略亮于格子,外框明显于格线) */
   --head: #1c1d24;
   --raise: #1c1d24;
-  --fill: rgba(255, 255, 255, .055);
-  --fill-2: rgba(255, 255, 255, .115);
-  --hover: rgba(255, 255, 255, .045);
   --line: #2c2e37;
   --line-soft: #23252d;
   --edge: #3b3e49;
   --today: #1b171f;
   --today-head: #2a1f28;
   --mine-row: #1f1a21;
-  --ring: rgba(255, 255, 255, .1);
-  --pink-ink: #2b171b;
   --p-on: #31222a;
   --p-due: #50313b;
-  --p-text: #f8b9bf;
   --t-wish: #392514;
   --t-done: #23242a;
-  --wish: #f2a866;
 }
 
 /* ── Bangumi 深色:取自 bgm.tv 官方 dark 主题的实际值 ── */
@@ -193,39 +174,12 @@
   --red-bg: #462b31;
   --shadow-hover: 0 2px 8px rgba(240, 145, 153, 0.35);
   --overlay: rgba(0, 0, 0, 0.7);
-  --accent-ink: #fff;
   --st-wish: #c96f22;
   --hm-0: rgba(255, 255, 255, 0.06);
   --hm-1: #5a2f37;
   --hm-2: #8f3f4c;
   --hm-3: #c45566;
   --hm-4: #f07f8f;
-  --chip-bg: transparent;
-  --bg: #28292b;
-  --card: #2f3033;
-  --head: #35363a;
-  --raise: #38393d;
-  --fill: rgba(255, 255, 255, .055);
-  --fill-2: rgba(255, 255, 255, .115);
-  --hover: rgba(255, 255, 255, .045);
-  --line: #44454a;
-  --line-soft: #3b3c40;
-  --edge: #505157;
-  --text: #e6e6e8;
-  --text-soft: #b0b1b5;
-  /* bgm 原值 #999 在小字上对比只有 3.8:1,提亮到 4.5 以上 */
-  --text-subtle: #9a9b9f;
-  --border: rgba(255, 255, 255, .12);
-  --border-soft: rgba(255, 255, 255, .07);
-  --pink: #f09199;
-  --pink-strong: #f6abb2;
-  --pink-ink: #2b171b;
-  --pink-soft: rgba(240, 145, 153, .16);
-  --mine-row: #393033;
-  --today: #343033;
-  --today-head: #40363a;
-  --frame: 12px;
-  --ring: rgba(255, 255, 255, .1);
 }
 
 /* ── 高对比主题:纯黑底、亮字、粗边 ── */
@@ -261,7 +215,6 @@
   /* 格线、外框、控件边界与相邻底色至少 3:1;底色仍以纯黑为基础 */
   --head: #15161a;
   --raise: #101014;
-  --fill: rgba(255, 255, 255, .055);
   --fill-2: rgba(255, 255, 255, .14);
   --hover: rgba(255, 255, 255, .08);
   --line: #858794;
