@@ -135,7 +135,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
             {!live && demo ? <span className="st-demo-badge">{t('演示数据')}</span> : null}
             {live && account ? `@${account.nickname || account.username}${unread ? '' : ' · '}` : ''}
             {unread ? '' : t('共 {n} 部', { n: st.total })}
-            {live && lib ? ` · ${t('更新于 {t}', { t: new Date(lib.fetchedAt).toLocaleString() })}` : ''}
+            {live && lib ? ` · ${t('更新于 {t}', { t: fmtWhen(lib.fetchedAt) })}` : ''}
           </span>
           {live && (
             <button className="iconbtn st-refresh" disabled={loading} onClick={() => setRefreshN((n) => n + 1)}>
