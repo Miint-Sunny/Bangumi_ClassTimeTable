@@ -5,7 +5,8 @@
  */
 
 import Icon from './Icon'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useClickOutside } from '../lib/useClickOutside'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 export interface DdOption {
   value: string
@@ -35,14 +36,7 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
   const flat = groups.flatMap((g) => g.options)
   const current = flat.find((o) => o.value === value)
 
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
+  useClickOutside(open, (el) => !!root.current?.contains(el), () => setOpen(false))
 
   useLayoutEffect(() => {
     if (!open) return

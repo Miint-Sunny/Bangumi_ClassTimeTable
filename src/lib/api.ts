@@ -177,7 +177,8 @@ const topTags = (tags: unknown): string[] | undefined =>
         .map((t: any) => t.name)
     : undefined
 
-const trimSubjectV0 = (raw: any): SubjectInfo => ({
+/** v0 和 p1 的条目只差 collection 的键:v0 是名称,p1 是收藏类型编号(1 想看 … 3 在看) */
+const trimSubject = (raw: any, wish: string, doing: string): SubjectInfo => ({
   id: raw.id,
   eps: realEps(raw.eps),
   summary: unescapeHtml(raw.summary || undefined),
@@ -186,21 +187,8 @@ const trimSubjectV0 = (raw: any): SubjectInfo => ({
   rank: raw.rating?.rank || undefined,
   ratingTotal: raw.rating?.total || undefined,
   hotTags: topTags(raw.tags),
-  wish: raw.collection?.wish ?? undefined,
-  doing: raw.collection?.doing ?? undefined,
-})
-/** p1 的条目:collection 按收藏类型编号计数(1 想看 … 3 在看),其余字段名略有出入 */
-const trimSubjectP1 = (raw: any): SubjectInfo => ({
-  id: raw.id,
-  eps: realEps(raw.eps),
-  summary: unescapeHtml(raw.summary || undefined),
-  image: cover(raw.images),
-  score: raw.rating?.score || undefined,
-  rank: raw.rating?.rank || undefined,
-  ratingTotal: raw.rating?.total || undefined,
-  hotTags: topTags(raw.tags),
-  wish: raw.collection?.['1'] ?? undefined,
-  doing: raw.collection?.['3'] ?? undefined,
+  wish: raw.collection?.[wish] ?? undefined,
+  doing: raw.collection?.[doing] ?? undefined,
 })
 
 const okJson = async (resp: Response) => {
@@ -227,12 +215,12 @@ export function loadSubject(id: number): Promise<SubjectFull> {
   const p = withP1Fallback<SubjectFull>(
     async () => {
       const raw = await okJson(await v0(null, `/v0/subjects/${id}`))
-      return { info: trimSubjectV0(raw), infobox: raw.infobox ?? [] }
+      return { info: trimSubject(raw, 'wish', 'doing'), infobox: raw.infobox ?? [] }
     },
     async () => {
       const raw = await okJson(await p1(null, `/subjects/${id}`))
       // p1 的 infobox 是 { key, values: [{ v }] },换成 v0 的 { key, value }
-      return { info: trimSubjectP1(raw), infobox: (raw.infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) }
+      return { info: trimSubject(raw, '1', '3'), infobox: (raw.infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) }
     },
   )
     .then((full) => {

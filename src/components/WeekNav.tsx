@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import Icon from './Icon'
 import type { Settings } from '../types'
 import { t } from '../lib/i18n'
 import { weekDays } from '../lib/week'
 import { useEscape } from '../lib/keys'
+import { useClickOutside } from '../lib/useClickOutside'
 
 const REL_WEEK: Record<number, string> = { [-1]: '上周', 0: '本周', 1: '下周' }
 
@@ -26,12 +27,7 @@ export default function WeekNav({ settings, now, weekOffset, onWeekOffset, calen
   const { heads } = weekDays(now, settings, weekOffset)
   const relWeek = REL_WEEK[weekOffset] // 超出上周到下周时为 undefined
   const [calOpen, setCalOpen] = useState(false)
-  useEffect(() => {
-    if (!calOpen) return
-    const down = (e: MouseEvent) => !(e.target as HTMLElement).closest('.cal-wrap') && setCalOpen(false)
-    document.addEventListener('mousedown', down)
-    return () => document.removeEventListener('mousedown', down)
-  }, [calOpen])
+  useClickOutside(calOpen, (el) => !!el.closest('.cal-wrap'), () => setCalOpen(false))
 
   return (
     <div className="nav-in">

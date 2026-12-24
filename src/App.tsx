@@ -6,6 +6,7 @@ import { SyncEngine } from './lib/sync'
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, type OauthConf } from './lib/oauth'
 import { FriendError, fetchFriendWatching } from './lib/friends'
 import { useKeys } from './lib/keys'
+import { useClickOutside } from './lib/useClickOutside'
 import { withViewTransition } from './lib/anim'
 import { displayName, setLang, t } from './lib/i18n'
 import Dropdown from './components/Dropdown'
@@ -527,14 +528,7 @@ export default function App() {
     (tagSel ? 1 : 0)
 
   // 点击面板外关闭
-  useEffect(() => {
-    if (!advOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('.adv-wrap')) setAdvOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [advOpen])
+  useClickOutside(advOpen, (el) => !!el.closest('.adv-wrap'), () => setAdvOpen(false))
 
   const stats = useMemo(() => {
     if (!effShows) return null
