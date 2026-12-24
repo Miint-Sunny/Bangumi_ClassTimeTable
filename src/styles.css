@@ -1244,6 +1244,9 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   .toolbar { position: relative; flex-wrap: wrap; height: auto; margin: 8px 0; gap: 4px; }
   .site-header .iconbtn { min-height: 32px; }
   .notices { flex-direction: column; margin-bottom: 8px; }
+  /* 选项整个换到下一行,不在词中间断开(日文的主题名较长) */
+  .set-row .seg { flex-wrap: wrap; }
+  .set-row .seg button { white-space: nowrap; }
   .notice button { margin-left: auto; }
   .site-header .season-sel { min-height: 32px; font-size: 13px; margin-left: 2px; }
   .search { order: 9; }
