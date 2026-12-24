@@ -399,9 +399,11 @@ const CAP_KIND: Record<number, CapsuleKind> = { 2: 'wish', 6: 'done', 10: 'watch
 
 const capSubject = (s: any): CapsuleEvent['subject'] => ({ id: s.id, name: unescapeHtml(s.name ?? ''), nameCn: unescapeHtml(s.nameCN || s.name || '') })
 
+/** bgm 的时间线接口一次最多取 20 条,超过时返回 400 */
+const TIMELINE_PAGE = 20
 /** 最近的动画相关动作;until = 上一页最后一条的 id(翻页)。GitHub Pages 镜像没有代理,会抛错,调用方静默。 */
-export async function fetchTimeline(username: string, until?: number, limit = 20): Promise<{ events: CapsuleEvent[]; lastId: number | null }> {
-  const q = new URLSearchParams({ user: username, limit: String(limit) })
+export async function fetchTimeline(username: string, until?: number): Promise<{ events: CapsuleEvent[]; lastId: number | null }> {
+  const q = new URLSearchParams({ user: username, limit: String(TIMELINE_PAGE) })
   if (until) q.set('until', String(until))
   const resp = await fetch(`${import.meta.env.BASE_URL}api/timeline?${q}`, { headers: { Accept: 'application/json' } })
   if (!resp.ok) throw new Error(`timeline HTTP ${resp.status}`)
@@ -456,7 +458,7 @@ export async function fetchCapsule(username: string, until?: number): Promise<{ 
   return page.lastId === until ? { ...page, lastId: null } : page // 游标不动了
 }
 
-/** 全量时间线(观看节奏用):按 until 翻页,翻到 400 天前或 40 页封顶;缓存 6 小时 */
+/** 全量时间线(观看节奏用):按 until 翻页,翻到 400 天前或 60 页封顶;缓存 6 小时 */
 export async function fetchAllTimeline(username: string, force = false): Promise<CapsuleEvent[]> {
   const key = timelineKey(username)
   if (!force) {
@@ -467,9 +469,9 @@ export async function fetchAllTimeline(username: string, force = false): Promise
     const all: CapsuleEvent[] = []
     const floor = Date.now() - 400 * DAY_MS
     let until: number | undefined
-    for (let page = 0; page < 40; page++) {
+    for (let page = 0; page < 60; page++) {
       check()
-      const { events, lastId } = await fetchTimeline(username, until, 30)
+      const { events, lastId } = await fetchTimeline(username, until)
       all.push(...events)
       if (lastId === null || lastId === until) break
       const oldest = all[all.length - 1]

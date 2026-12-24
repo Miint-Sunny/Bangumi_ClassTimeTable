@@ -155,7 +155,7 @@ async function relay(req, url, prefix, upstream, routes) {
 async function timelineProxy(url) {
   const user = url.searchParams.get('user') ?? ''
   const until = url.searchParams.get('until') ?? ''
-  const limit = Math.min(30, Math.max(1, Number(url.searchParams.get('limit')) || 20))
+  const limit = Math.min(20, Math.max(1, Number(url.searchParams.get('limit')) || 20)) // 上游一次最多 20 条,超过时返回 400
   const bad = (msg) => new Response(JSON.stringify({ error: msg }), { status: 400, headers: { 'Content-Type': 'application/json' } })
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(user)) return bad('bad user')
   if (until && !/^\d{1,12}$/.test(until)) return bad('bad until')

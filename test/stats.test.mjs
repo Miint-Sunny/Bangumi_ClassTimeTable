@@ -64,6 +64,18 @@ test('统计收藏:手动刷新以后,先前那次晚到的结果不写缓存;�
   assert.deepEqual([cached().rate, cached().ep], [7, 3])
 })
 
+test('观看习惯:读完一年多的时间线;接口一次最多给 20 条,多要会被拒绝', async () => {
+  installBrowser()
+  const { fetchAllTimeline } = await fresh('/src/lib/bgm.ts')
+  const rows = Array.from({ length: 45 }, (_, i) => ({ id: 1000 - i, cat: 4, type: 2, createdAt: Date.now() / 1000 - i * 3600, memo: { progress: { single: { subject: { id: 1, type: 2, name: 'a' }, episode: { sort: 45 - i } } } } }))
+  globalThis.fetch = async (url) => {
+    const q = new URL(url, 'http://x').searchParams
+    if (+q.get('limit') > 20) return Response.json({ code: 'REQUEST_VALIDATION_ERROR' }, { status: 400 })
+    return Response.json(rows.filter((r) => r.id < (+q.get('until') || Infinity)).slice(0, +q.get('limit')))
+  }
+  assert.equal((await fetchAllTimeline('u')).length, 45)
+})
+
 test('未登录:首播日按日本时间归季,总集数用校正后的,历史番的片名从日志里找', async () => {
   const ls = installBrowser()
   const { default: StatsPage } = await fresh('/src/components/StatsPage.tsx')
