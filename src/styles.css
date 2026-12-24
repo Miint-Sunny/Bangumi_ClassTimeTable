@@ -76,13 +76,14 @@
   --lh: 19px;
   --lines: 4;
   --axis: 56px;
-  --t-wish: #4c4130;
+  --t-wish: #573e29;
   --t-done: #3a3b3f;
-  --wish: #dcb765;
+  --wish: #f2a866;
+  /* 比讨论会的 --st-wish 亮一档:手机周课表只靠封面边框表示状态,已播出的还会再变淡 */
+  --wish-mark: #e08c43;
   --p-on: #4a373d;
   --p-due: #6d4651;
   --p-text: #f8b9bf;
-  --wish-mark: #dcb765;
 }
 :root[data-theme='light'] {
   --blue: #007ba8;
@@ -119,13 +120,13 @@
   --today: #fffafb;
   --today-head: #fdf0f2;
   --ring: rgba(0, 0, 0, .1);
-  --t-wish: #fbefd2;
+  --t-wish: #ffe5c9;
   --t-done: #f0f0f3;
-  --wish: #8b660f;
+  --wish: #9e511e;
+  --wish-mark: var(--st-wish);
   --p-on: #fde9ec;
   --p-due: #f8c8d0;
   --p-text: #a02842;
-  --wish-mark: #e8bd4e;
 }
 :root[data-theme='dark'] {
   --bg: #0d0e12;
@@ -172,10 +173,9 @@
   --p-on: #31222a;
   --p-due: #50313b;
   --p-text: #f8b9bf;
-  --t-wish: #30281b;
+  --t-wish: #392514;
   --t-done: #23242a;
-  --wish: #dcb765;
-  --wish-mark: #dcb765;
+  --wish: #f2a866;
 }
 
 /* ── Bangumi 深色:取自 bgm.tv 官方 dark 主题的实际值 ── */
@@ -271,10 +271,9 @@
   --p-on: #3b1826;
   --p-due: #662640;
   --p-text: #ffd0da;
-  --t-wish: #3a2d0e;
+  --t-wish: #4a2604;
   --t-done: #25262d;
-  --wish: #ffd166;
-  --wish-mark: #ffd166;
+  --wish: #ffc179;
 }
 * { box-sizing: border-box; }
 html { height: 100%; }
@@ -2261,7 +2260,7 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 .mg-rest:focus-visible { outline: 2px solid var(--pink); }
 
 /* ── 颜色说明状态 ──
-   粉 = 在看,黄 = 想看,灰 = 看过,没收藏的没有底色;抛弃的不给底色,封面变黑白、文字调浅。
+   粉 = 在看,橙 = 想看(与讨论会、统计页一致),灰 = 看过,没收藏的没有底色;抛弃的不给底色,封面变黑白、文字调浅。
    深粉只有一个含义:已播出、未观看。在看的底块代表已播出的全部话数,未观看的部分在右侧按比例加深;
    周、日、月课表同一套含义,集数算不准的长寿番整块一色。每种状态另有文字,不只靠颜色分辨 */
 :is(.wg-cell, .week-extra) .show-card.m-todo {
