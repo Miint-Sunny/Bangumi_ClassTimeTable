@@ -87,6 +87,25 @@ class Dates(unittest.TestCase):
             self.assertEqual((out["begin"], out["title"]), (int(watch.datetime(2027, 1, 7, 16, 23, tzinfo=watch.timezone.utc).timestamp() * 1000), "ヒストリエ & X"))
 
 
+class Calendar(unittest.TestCase):
+    old = {"calendar": [{"id": 1}], "calendar_at": "2026-12-20T22:20:00Z", "generated_at": "2026-12-23T22:20:00Z"}
+
+    def test_old_snapshot_keeps_its_own_time(self):
+        """放送表拉不到时沿用上次的,时间也要是上次的,不能写成现在"""
+        import build_live
+        now = "2026-12-24T22:20:00Z"
+        with mock.patch.object(build_live, "api_get", side_effect=OSError("502")):
+            self.assertEqual(build_live.calendar_snapshot(self.old, now), ([{"id": 1}], "2026-12-20T22:20:00Z"))
+            self.assertEqual(build_live.calendar_snapshot({"calendar": [{"id": 1}], "generated_at": "2026-12-23T22:20:00Z"}, now)[1], "2026-12-23T22:20:00Z", "以前的文件没有单独的时间")
+        with mock.patch.object(build_live, "api_get", return_value=[]):
+            self.assertEqual(build_live.calendar_snapshot(self.old, now), ([], now))
+
+    def test_report_mentions_a_stale_snapshot(self):
+        self.assertIsNone(watch.stale_days("2026-12-23T22:20:00Z", date(2026, 12, 24)))
+        self.assertEqual(watch.stale_days("2026-12-20T22:20:00Z", date(2026, 12, 24)), 4)
+        self.assertIsNone(watch.stale_days(None, date(2026, 12, 24)), "旧文件没有记录")
+
+
 class Verdict(unittest.TestCase):
     item = {"k": 1, "first": "2027-01-08", "candidates": [{"id": 10, "date": "2027-01-08"}, {"id": 11, "date": "2026-01-09"}, {"id": 12, "date": None}]}
 

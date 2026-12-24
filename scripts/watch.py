@@ -388,6 +388,12 @@ def review_dates(seasons: list, today: date, offline: bool) -> dict:
 
 # ── 每日核对 ─────────────────────────────────────────────────────
 
+def stale_days(at: str | None, today: date) -> int | None:
+    """放送表快照有几天没更新;两天以内算正常"""
+    days = (today - datetime.fromisoformat(at).date()).days if at else 0
+    return days if days > 2 else None
+
+
 def review_live(use_ai: bool) -> dict:
     live, enh = json.loads(LIVE.read_text(encoding="utf-8")), json.loads(ENHANCE.read_text(encoding="utf-8"))
     dated = {i["bgmId"] for i in live["items"]}
@@ -404,7 +410,7 @@ def review_live(use_ai: bool) -> dict:
     unanswered = {str(it["k"]) for it in todo if verdict.get(it["k"], (None, NO_REPLY))[1] == NO_REPLY}
     names = [(i.get("bgmId") or i.get("id"), v) for i in live["items"] + live["calendar"] for f in ("title", "titleCn", "titleEn", "name", "nameCn")
              if (v := i.get(f)) and html.unescape(v) != v]
-    return {"checked": len(todo), "once": once, "open": unanswered, "names": sorted(set(names))}
+    return {"checked": len(todo), "once": once, "open": unanswered, "names": sorted(set(names)), "calendar_at": live.get("calendar_at")}
 
 
 # ── 主流程 ───────────────────────────────────────────────────────
@@ -426,6 +432,8 @@ def report(today: date, seasons: list, live: dict, dates: dict) -> str:
     out += ["## 首播日期比对", "", f"核对 {dates['checked']} 部。", ""]
     out += [f"- 已纠正 {i.get('titleCn') or i['title']}(https://bgm.tv/subject/{i['bgmId']}):{why}" for i, _, why in dates["fixed"]]
     out += [f"- 需要人工确认 {i.get('titleCn') or i['title']}(https://bgm.tv/subject/{i['bgmId']}):{why}" for i, _, why in dates["ask"]]
+    if days := stale_days(live["calendar_at"], today):
+        out += ["", f"**每周放送表已有 {days} 天没有更新**,请查看每日任务的日志。"]
     out += ["", "## 每日核对", "", f"时间未定的 {live['checked']} 条里,只放一次的 {len(live['once'])} 条:", ""]
     out += [f"- {it['cn']}(https://bgm.tv/subject/{it['k']}):{why}" for it, why in live["once"]] or ["- 无"]
     out += ["", "名称里有没解码的字符:", ""] + ([f"- {i} {v}" for i, v in live["names"]] or ["- 无"]) + [""]

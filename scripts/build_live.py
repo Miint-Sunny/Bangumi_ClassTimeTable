@@ -10,7 +10,7 @@ bgm 接口挂掉时,课表也能靠里面昨天的放送表照常打开。
 
 内容:
   items     bangumi-data 裁剪(精确时刻 / 周期 / 播放平台),字段与 src/lib/bangumiData.ts 的 BdItem 一致
-  calendar  bgm 每周放送表快照,字段与 src/lib/api.ts 的 CalItem 一致
+  calendar  bgm 每周放送表快照,字段与 src/lib/api.ts 的 CalItem 一致;calendar_at 是它的拉取时间,拉不到时沿用旧的
   subjects  课表上会出现的条目:{e 集数, i 封面, w 想看人数, r 评分, n 评分人数, g 题材, s 改编来源, t 拉取日期}
 
 数据源:scripts/cache/bangumi-data.json(CI 先从 jsDelivr 拉好)+ bgm 官方 API(间隔 0.4 秒)。
@@ -171,6 +171,16 @@ def trim_subject(raw: dict, today: str) -> dict:
     }
 
 
+def calendar_snapshot(old: dict, now: str) -> tuple[list, str | None]:
+    """每周放送表和它的拉取时间。接口出错时沿用上次的,时间也沿用,不写成现在"""
+    try:
+        return trim_calendar(api_get("/calendar")), now
+    except Exception as e:  # noqa: BLE001  bgm 偶发吐 HTML 错误页
+        at = old.get("calendar_at") or old.get("generated_at")
+        print(f"::warning::bgm /calendar 拉取失败,沿用 {at} 的快照:{type(e).__name__}: {e}", file=sys.stderr)
+        return old.get("calendar") or [], at
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--all", action="store_true", help="无视已有条目信息,全部重拉")
@@ -183,11 +193,8 @@ def main() -> None:
     today = now.date().isoformat()
     old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.is_file() else {}
 
-    try:
-        calendar = trim_calendar(api_get("/calendar"))
-    except Exception as e:  # noqa: BLE001  bgm 偶发吐 HTML 错误页:沿用昨天的快照
-        print(f"::warning::bgm /calendar 拉取失败,沿用上次快照:{type(e).__name__}: {e}", file=sys.stderr)
-        calendar = old.get("calendar") or []
+    stamp = now.isoformat(timespec="seconds").replace("+00:00", "Z")
+    calendar, calendar_at = calendar_snapshot(old, stamp)
 
     cal_ids = {c["id"] for c in calendar}
     fixes = json.loads(ENHANCE.read_text(encoding="utf-8")).get("begin") if ENHANCE.is_file() else None
@@ -225,7 +232,7 @@ def main() -> None:
     row = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
     subj = [f'{json.dumps(k)}:{row(subjects[k])}' for k in sorted(subjects, key=int)]
     OUT.write_text(
-        f'{{"v":1,"generated_at":{json.dumps(now.isoformat(timespec="seconds").replace("+00:00", "Z"))},\n'
+        f'{{"v":1,"generated_at":{json.dumps(stamp)},"calendar_at":{json.dumps(calendar_at)},\n'
         f'"items":[\n{",\n".join(map(row, items))}\n],\n'
         f'"calendar":[\n{",\n".join(map(row, calendar))}\n],\n'
         f'"subjects":{{\n{",\n".join(subj)}\n}}}}\n',
