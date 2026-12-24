@@ -28,12 +28,12 @@ import { buildShows, buildUpcoming, fetchEnhance, type Upcoming } from './lib/me
 import { behindCount, continuity, isTracked, type Continuity } from './lib/progress'
 import { hasEnded } from './lib/schedule'
 import { weightedScore } from './lib/score'
-import { currentSeason, displayTz, partsInZone, seasonStartInstant } from './lib/time'
+import { currentSeason, displayTz, lateNightRef, partsInZone, seasonStartInstant } from './lib/time'
 import { fetchSeasonList, fetchSeasonPack, fmtSeason, fmtSeasonShort, seasonMonthOf, seasonStartOf } from './lib/seasons'
 import { buildIcs, downloadIcs } from './lib/ics'
 import { loadPersisted, savePersisted, type RegionClass } from './lib/store'
 import WeekView from './components/WeekView'
-import DayView from './components/DayView'
+import WeekNav from './components/WeekNav'
 import MonthView, { type MonthCursor } from './components/MonthView'
 import DetailModal from './components/DetailModal'
 import SidePanel, { MiniCal } from './components/SidePanel'
@@ -152,8 +152,9 @@ export default function App() {
   const [srcSel, setSrcSel] = useState<string | null>(init.current.filters.src)
   const [tagSel, setTagSel] = useState<string | null>(init.current.filters.tag)
   const [openId, setOpenId] = useState<number | null>(null)
-  const [dayCursor, setDayCursor] = useState(0) // 日/周/月游标提升到 App:迷你月历跳转 + 键盘翻页
-  const [weekCursor, setWeekCursor] = useState(0)
+  // 翻页位置提升到 App:工具条、月历、月课表和键盘都要改它
+  const [weekCursor, setWeekCursor] = useState(0) // 相对本周
+  const [selDay, setSelDay] = useState<number | null>(null) // 日课表看这周第几天,null = 今天
   const [monthCursor, setMonthCursor] = useState<MonthCursor | null>(null) // null = 默认月
   const [showSettings, setShowSettings] = useState(false)
   const [showAbout, setShowAbout] = useState(false)
@@ -739,16 +740,23 @@ export default function App() {
     },
     [wide, settings.panelOpen],
   )
-  const jumpToDay = useCallback((offset: number) => {
-    withViewTransition(() => {
-      setDayCursor(offset)
-      setView('day')
-    })
-  }, [])
+  const todayWd = partsInZone(lateNightRef(now, settings), displayTz(settings)).wd
+  const todayIdx = settings.weekStart === 1 ? todayWd - 1 : todayWd % 7
+  const jumpToDay = useCallback(
+    (offset: number) =>
+      withViewTransition(() => {
+        const i = todayIdx + offset
+        setWeekCursor(Math.floor(i / 7))
+        setSelDay(((i % 7) + 7) % 7)
+        setView('day')
+        requestAnimationFrame(() => document.querySelector('.view-area')?.scrollTo(0, 0))
+      }),
+    [todayIdx],
+  )
 
   // 视图/翻页/换季一律走交叉淡化(不支持时瞬时切换)
   const changeView = useCallback((v: View) => withViewTransition(() => setView(v)), [])
-  const pageDay = useCallback((o: number) => withViewTransition(() => setDayCursor(o)), [])
+  const changeFilter = (f: Filter) => f !== filter && withViewTransition(() => setFilter(f), 'table')
   const pageWeek = useCallback((o: number) => withViewTransition(() => setWeekCursor(o)), [])
   const pageMonthTo = useCallback((c: MonthCursor | null) => withViewTransition(() => setMonthCursor(c)), [])
 
@@ -764,11 +772,10 @@ export default function App() {
   // 滚动区是各页共用的,换页/换视图/换季从头看起(本周课表随后自己滚到"现在")
   useLayoutEffect(() => {
     document.querySelector('.view-area')?.scrollTo(0, 0)
-  }, [page, effView, seasonSel])
+  }, [page, tableView, seasonSel])
 
   // 换季时游标复位
   useEffect(() => {
-    setDayCursor(0)
     setWeekCursor(0)
     setMonthCursor(null)
   }, [seasonSel])
@@ -795,16 +802,14 @@ export default function App() {
         case 'ArrowLeft':
         case 'ArrowRight': {
           const d = e.key === 'ArrowLeft' ? -1 : 1
-          if (effView === 'day') withViewTransition(() => setDayCursor((c) => c + d))
-          else if (effView === 'week') withViewTransition(() => setWeekCursor((c) => c + d))
-          else pageMonth(d)
+          if (effView === 'month') pageMonth(d)
+          else withViewTransition(() => setWeekCursor((c) => c + d))
           e.preventDefault()
           break
         }
         case 'Home':
-          if (effView === 'day') pageDay(0)
-          else if (effView === 'week') pageWeek(0)
-          else pageMonthTo(null)
+          if (effView === 'month') pageMonthTo(null)
+          else pageWeek(0)
           e.preventDefault()
           break
         case 'd':
@@ -823,7 +828,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [effView, archive, upcomingSel, effMonthCursor, changeView, pageDay, pageWeek, pageMonthTo])
+  }, [effView, archive, upcomingSel, effMonthCursor, changeView, pageWeek, pageMonthTo])
 
   // 侧栏收起时点开番剧,临时展开;关闭详情后收回
   const panelOn = wide && (settings.panelOpen || openShow !== null)
@@ -962,12 +967,36 @@ export default function App() {
           ))}
         </span>
 
+        <span className="period-nav">
+          {loadError || !effShows || effView === 'month' || archive || upcomingSel ? null : (
+            <WeekNav
+              settings={settings}
+              now={now}
+              weekOffset={weekCursor}
+              onWeekOffset={pageWeek}
+              calendar={(close) => (
+                <MiniCal
+                  shows={effShows}
+                  tracking={tracking}
+                  settings={settings}
+                  now={now}
+                  tz={displayTz(settings)}
+                  selected={effView === 'day' ? weekCursor * 7 + (selDay ?? todayIdx) - todayIdx : undefined}
+                  onJumpDay={(o) => {
+                    close()
+                    jumpToDay(o)
+                  }}
+                />
+              )}
+            />
+          )}
+        </span>
         {phone ? (
           <Dropdown
             className={`chip chip-dd${filter === 'all' ? '' : ' on'}`}
             title={t('显示范围')}
             value={filter}
-            onChange={(v) => setFilter(v as Filter)}
+            onChange={(v) => changeFilter(v as Filter)}
             groups={[{ options: FILTERS.map((f) => ({ value: f.k, label: t(f.label) })) }]}
           />
         ) : (
@@ -1176,23 +1205,16 @@ export default function App() {
       ) : (
         <div className="content-row">
           <KeepPlace key={`${seasonSel} ${tableView}`} on={[visibleShows, panelOn]} anchor={openId}>
-            {effView === 'week' && (
+            {effView !== 'month' && (
               <WeekView
                 key={seasonSel}
+                layout={effView}
+                selDay={selDay}
+                onSelDay={setSelDay}
                 shows={visibleShows}
+                openId={wide ? openId : null}
                 weekOffset={weekCursor}
-                onWeekOffset={pageWeek}
                 upcoming={upcomingSel}
-                onToggleDense={() => patchSettings({ fullRows: !settings.fullRows })}
-                {...viewProps}
-              />
-            )}
-            {effView === 'day' && (
-              <DayView
-                key={seasonSel}
-                shows={visibleShows}
-                dayOffset={dayCursor}
-                onDayOffset={pageDay}
                 {...viewProps}
               />
             )}
