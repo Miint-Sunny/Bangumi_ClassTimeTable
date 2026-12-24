@@ -2,11 +2,11 @@
 对齐 yuc 抓取的季度 shows 与 bangumi-data 数据集,为每条 show 挂上 Bangumi subject id。
 
 用法：
-  python align.py yuc/data/2026Q2.json                       # 默认输出 data/2026Q2.aligned.json
-  python align.py yuc/data/2026Q2.json --out path/to/foo.json
-  python align.py yuc/data/2026Q2.json --refresh             # 强制重下 bangumi-data 数据集
+  python scripts/align.py data/2026Q2.json                     # 默认输出 data/2026Q2.aligned.json
+  python scripts/align.py data/2026Q2.json --out path/to/foo.json
+  python scripts/align.py data/2026Q2.json --refresh           # 强制重下 bangumi-data 数据集
 
-首次运行会从 jsDelivr CDN 拉 bangumi-data/dist/data.json 缓存到 bangumi/data.json。
+首次运行会从 jsDelivr CDN 拉 bangumi-data/dist/data.json 缓存到 scripts/cache/bangumi-data.json。
 """
 
 from __future__ import annotations
@@ -45,16 +45,16 @@ def enrich(item: dict, method: str) -> dict:
 def _default_out(season: str) -> Path:
     yr, mo = season[:4], int(season[4:])
     quarter = (mo - 1) // 3 + 1
-    return Path("data") / f"{yr}Q{quarter}.aligned.json"
+    return Path(__file__).resolve().parent.parent / "data" / f"{yr}Q{quarter}.aligned.json"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument("yuc_json", type=Path, help="yuc 产出的 JSON,如 yuc/data/2026Q2.json")
+    parser.add_argument("yuc_json", type=Path, help="yuc 产出的 JSON,如 data/2026Q2.json")
     parser.add_argument("--out", type=Path, help="输出 aligned JSON 路径")
     parser.add_argument(
         "--dataset", type=Path, default=DEFAULT_CACHE,
-        help=f"bangumi-data JSON 路径(默认 {DEFAULT_CACHE.name},放在 bangumi/)",
+        help=f"bangumi-data JSON 路径(默认 scripts/cache/{DEFAULT_CACHE.name})",
     )
     parser.add_argument("--refresh", action="store_true",
                         help="强制重下 bangumi-data 数据集")
