@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "node --test --test-timeout=15000 test/",
+    "test": "node --test --test-timeout=15000 'test/*.test.mjs'",
     "preview": "vite preview",
     "deploy": "npm run build && npx wrangler deploy"
   },
