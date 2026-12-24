@@ -123,6 +123,8 @@ export default function App() {
   const [shows, setShows] = useState<Show[] | null>(null)
   const showsRef = useRef(shows)
   showsRef.current = shows
+  /** 已经读进来的任何一季里找这部番(套上本机校正) */
+  const findShow = useRef((_: number): Show | undefined => undefined)
   // 加载失败按来源记:一个历史季打不开,不影响当季和别的季
   const [errors, setErrors] = useState<Record<string, unknown>>({}) // 'live' 或归档季 YYYYMM
   const [noEnhance, setNoEnhance] = useState(false) // 放送校正数据没读到
@@ -153,7 +155,7 @@ export default function App() {
   const [friendErrors, setFriendErrors] = useState<Record<string, FriendError['kind']>>({})
   const [now, setNow] = useState(() => Date.now())
   // 本机事件日志:改状态/加集数/打分记时间戳(未登录也有时间胶囊与节奏图)
-  const [engine] = useState(() => new SyncEngine(local, (prev, next) => appendLog(diffTracking(prev, next, showsRef.current, Date.now()))))
+  const [engine] = useState(() => new SyncEngine(local, (prev, next) => appendLog(diffTracking(prev, next, findShow.current, Date.now()))))
   const sync = useSyncExternalStore(engine.subscribe, engine.get)
   const account = sync.account
   const [oauthConf, setOauthConf] = useState<OauthConf | null>(null)
@@ -646,8 +648,14 @@ export default function App() {
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
   const loadError = errors[seasonSel]
+  findShow.current = (id) => {
+    for (const list of [shows, nextUp?.shows, ...Object.values(packs)]) {
+      const s = list?.find((x) => x.id === id)
+      if (s) return withOverride(s, overrides[id])
+    }
+  }
   const nameOf = (id: number) => {
-    const s = shows?.find((x) => x.id === id) ?? effShows?.find((x) => x.id === id)
+    const s = findShow.current(id)
     return s ? displayName(s) : `#${id}`
   }
 
@@ -965,9 +973,10 @@ export default function App() {
           <div className="view-area">
             {subPage(
               <StatsPage
+                key={account?.username ?? ''} // 换账号从头来,不留上一个人的内容
                 account={account}
                 tracking={tracking}
-                shows={shows}
+                find={findShow.current}
                 seasonList={seasonList}
                 friends={settings.friends}
                 onOpenSeason={(s) => {

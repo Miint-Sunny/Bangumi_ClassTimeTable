@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { getLang, t, type Lang } from '../lib/i18n'
 import { useEscape } from '../lib/keys'
 

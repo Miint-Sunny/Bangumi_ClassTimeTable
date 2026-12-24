@@ -31,11 +31,10 @@ export function appendLog(evs: Omit<CapsuleEvent, 'id'>[]) {
 const KIND: Record<WatchStatus, CapsuleEvent['kind']> = { wish: 'wish', done: 'done', watching: 'watching', dropped: 'drop' }
 
 /** 两份 tracking 的差异 → 事件(状态变化 / 进度前进 / 打分) */
-export function diffTracking(prev: Tracking, next: Tracking, shows: Show[] | null, now: number): Omit<CapsuleEvent, 'id'>[] {
+export function diffTracking(prev: Tracking, next: Tracking, find: (id: number) => Show | undefined, now: number): Omit<CapsuleEvent, 'id'>[] {
   if (prev === next) return []
-  const byId = new Map((shows ?? []).map((s) => [s.id, s]))
   const subj = (id: number) => {
-    const s = byId.get(id)
+    const s = find(id)
     return { id, name: s?.nameJp ?? '', nameCn: s?.nameCn ?? `#${id}` }
   }
   const out: Omit<CapsuleEvent, 'id'>[] = []
@@ -46,7 +45,7 @@ export function diffTracking(prev: Tracking, next: Tracking, shows: Show[] | nul
     if (st && st !== prev.status[id]) out.push({ at: now, kind: KIND[st], subject: subj(id), rate: rate || undefined })
     else if (st && rate > 0 && rate !== (prev.rates[id] ?? 0)) out.push({ at: now, kind: KIND[st], subject: subj(id), rate })
     const w = next.watched[id] ?? 0
-    if (w > (prev.watched[id] ?? 0)) out.push({ at: now, kind: 'progress', subject: subj(id), ep: w, epsTotal: byId.get(id)?.epsTotal })
+    if (w > (prev.watched[id] ?? 0)) out.push({ at: now, kind: 'progress', subject: subj(id), ep: w, epsTotal: find(id)?.epsTotal })
   }
   return out
 }

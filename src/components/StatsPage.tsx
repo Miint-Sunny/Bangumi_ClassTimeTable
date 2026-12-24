@@ -2,15 +2,16 @@
  * 追番统计页(占据主区域的独立页面,不是弹窗),按 bgm.tv 新版个人主页的「收藏统计」与「时间胶囊」重做:
  *   状态胶囊行 → 六色块(收藏/看过/完成率/平均分/标准差/评分数)+ 10→1 评分直方图
  *   → 时间胶囊(p1 时间线,经同源代理)| 换季对比 → 每季追番柱图 → 题材偏好 | 年度足迹 → 9 分神作
- * 数据:登录 bgm 时拉全量收藏(pullLibrary,缓存 24h);未登录退回本机当季 tracking。
+ * 数据:登录 bgm 时拉全量收藏(pullLibrary,缓存 24h);未登录退回本机的追番记录。
  */
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { BgmAccount, Show, Tracking, WatchStatus } from '../types'
-import { fetchTimeline, pullLibrary, type CapsuleEvent, type LibItem, type Library } from '../lib/bgm'
+import { fetchCapsule, pullLibrary, type CapsuleEvent, type LibItem, type Library } from '../lib/bgm'
 import { computeStats, prevSeasonKey, TYPE_LABEL, TYPE_ORDER, TYPE_VAR, type Bucket, type CollType } from '../lib/stats'
 import { fmtSeason } from '../lib/seasons'
-import { currentSeason } from '../lib/time'
+import { epTime, totalEps } from '../lib/schedule'
+import { JST, currentSeason, partsInZone } from '../lib/time'
 import { t } from '../lib/i18n'
 import { useEscape } from '../lib/keys'
 import { buildDemo, type DemoData } from '../lib/demo'
@@ -21,7 +22,7 @@ import { CatchupSection, CoverGrid, DeviationSection, DropsSection, FriendsSecti
 interface Props {
   account: BgmAccount | null
   tracking: Tracking
-  shows: Show[] | null
+  find: (id: number) => Show | undefined // 已经读进来的任何一季
   seasonList: string[]
   friends: string[]
   onOpenSeason: (yyyymm: string) => void
@@ -30,21 +31,28 @@ interface Props {
 
 const LOCAL_TYPE: Record<WatchStatus, CollType> = { wish: 1, done: 2, watching: 3, dropped: 5 }
 
-/** 未登录:用本机 tracking + 当季节目拼一份最小收藏(只有当季、没有历史) */
-function localLibrary(tracking: Tracking, shows: Show[] | null): LibItem[] {
-  const byId = new Map((shows ?? []).map((s) => [s.id, s]))
+const jstDate = (t: number) => {
+  const p = partsInZone(t, JST) // 季度按日本时间翻页,首播日也按日本时间取
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)}`
+}
+
+/** 未登录:用本机记录拼一份最小收藏。资料从已经读进来的各季里找;找不到的,片名用操作日志里记过的 */
+function localLibrary(tracking: Tracking, find: (id: number) => Show | undefined): LibItem[] {
+  const logged = new Map(readLog().map((e) => [e.subject.id, e.subject]))
   return Object.entries(tracking.status).map(([id, st]) => {
-    const s = byId.get(+id)
+    const s = find(+id)
+    const old = logged.get(+id)
+    const first = s && epTime(s, 1)
     return {
       id: +id,
       type: LOCAL_TYPE[st],
       rate: tracking.rates[+id] ?? 0,
       ep: tracking.watched[+id] ?? 0,
       at: '',
-      name: s?.nameJp ?? '',
-      nameCn: s?.nameCn ?? `#${id}`,
-      date: s?.begin ? new Date(s.begin).toISOString().slice(0, 10) : null,
-      eps: s?.epsTotal ?? 0,
+      name: s?.nameJp ?? old?.name ?? '',
+      nameCn: s?.nameCn ?? old?.nameCn ?? `#${id}`,
+      date: first ? jstDate(first) : (s?.firstAirDate ?? null),
+      eps: (s && totalEps(s)) ?? 0,
       score: s?.score ?? 0,
       total: 0,
       image: s?.image ?? '',
@@ -63,7 +71,7 @@ const fmtWhen = (ms: number) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export default function StatsPage({ account, tracking, shows, seasonList, friends, onOpenSeason, onClose }: Props) {
+export default function StatsPage({ account, tracking, find, seasonList, friends, onOpenSeason, onClose }: Props) {
   const [lib, setLib] = useState<Library | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -105,11 +113,12 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
     }
   }, [account?.username, demo, refreshN])
 
-  const items = useMemo(() => (live ? (lib?.items ?? []) : demo ? demo.items : localLibrary(tracking, shows)), [live, lib, demo, tracking, shows])
+  const items = useMemo(() => (live ? (lib?.items ?? []) : demo ? demo.items : localLibrary(tracking, find)), [live, lib, demo, tracking, find])
   const unread = live && !lib // 登录了但收藏还没读到:下面依赖收藏的数字都不能算
   const now = Date.now()
   // 节奏图的事件源:演示 > bgm 全量时间线 > 本机事件日志
-  const rhythmEvents = useMemo(() => (demo && !live ? demo.events : account?.username ? (tl ?? []) : readLog()), [demo, live, account?.username, tl])
+  const rhythmEvents = useMemo(() => (demo && !live ? demo.events : account?.username ? (tl ?? []) : readLog()), [demo, live, account?.username, tl, tracking])
+  const log = useMemo(() => (account ? [] : readLog()), [account, tracking])
   const st = useMemo(() => computeStats(items), [items])
   const cur = currentSeason(Date.now()).yyyymm
   const prev = prevSeasonKey(cur)
@@ -137,7 +146,7 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
 
         {!live && (
           <div className="set-note st-notice st-notice-row">
-            <span>{demo ? t('这是演示数据(从站内归档抽样的真实作品),登录 bgm 后显示你自己的收藏。') : t('登录 bgm 账号后可统计全部历史收藏;现在只统计本机记录的当季追番。')}</span>
+            <span>{demo ? t('这是演示数据(从站内归档抽样的真实作品),登录 bgm 后显示你自己的收藏。') : t('登录 bgm 账号后可统计全部历史收藏;现在只统计本机的追番记录。')}</span>
             {demo ? (
               <button className="iconbtn" onClick={() => setDemo(null)}>
                 {t('退出演示')}
@@ -168,7 +177,7 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
         )}
         {loading && !lib && <div className="st-empty">{t('正在拉取全部收藏…')}</div>}
 
-        {items.length === 0 && !loading && !live && !demo ? ( // 登录态即使收藏为空也照常渲染(时间胶囊不依赖收藏)
+        {items.length === 0 && !loading && !live && !demo && !log.length ? ( // 有操作日志、或登录了,就算收藏为空也照常渲染(时间胶囊不依赖收藏)
           <div className="st-empty">{t('暂无数据')}</div>
         ) : (
           <>
@@ -210,9 +219,9 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
                 {!live && demo ? (
                   <Capsule events={demo.events} />
                 ) : account?.username ? ( // 时间线是公开数据,令牌过期也照样能看
-                  <Capsule username={account.username} />
+                  <Capsule username={account.username} refresh={refreshN} />
                 ) : (
-                  <Capsule events={readLog().slice(0, 30)} /> // 未登录:本机操作日志
+                  <Capsule events={log} /> // 未登录:本机操作日志
                 )}
               </div>
 
@@ -396,7 +405,7 @@ export default function StatsPage({ account, tracking, shows, seasonList, friend
 
                 <div className="st-note">
                   {live ? t('数据来自你的 Bangumi 收藏') : null}
-                  {lib?.partial ? ` · ${t('收藏太多,超出 4000 部的部分未计入')}` : null}
+                  {lib?.partial ? ` · ${t('每种收藏状态最多统计 4000 部,其余未计入')}` : null}
                 </div>
               </>
             )}
@@ -431,48 +440,53 @@ const VERB: Record<CapsuleEvent['kind'], string> = {
 const NO_TIMELINE = /HTTP 404|bad payload|JSON/
 const timelineError = (msg: string) => (NO_TIMELINE.test(msg) ? '镜像站点不提供时间线' : '未能读取时间线,请稍后重试')
 
-function Capsule({ username, events: preset }: { username?: string; events?: CapsuleEvent[] }) {
-  const [events, setEvents] = useState<CapsuleEvent[]>(preset ?? [])
-  const [lastId, setLastId] = useState<number | null>(null)
-  const [state, setState] = useState<'idle' | 'loading' | 'end' | 'error'>(preset ? 'end' : 'idle')
-  const [failed, setFailed] = useState('')
+const LOCAL_PAGE = 30
 
-  const load = (until?: number) => {
-    if (!username) return
+function Capsule({ username, events: preset, refresh = 0 }: { username?: string; events?: CapsuleEvent[]; refresh?: number }) {
+  const [remote, setRemote] = useState<CapsuleEvent[]>([])
+  const [shown, setShown] = useState(LOCAL_PAGE) // 本机日志一次列这么多
+  const [lastId, setLastId] = useState<number | null>(null)
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [failed, setFailed] = useState('')
+  const turn = useRef(0) // 刷新后,之前还在路上的请求作废
+
+  const load = (user: string, until?: number) => {
+    const mine = ++turn.current
     setState('loading')
-    fetchTimeline(username, until)
+    fetchCapsule(user, until)
       .then(({ events: ev, lastId: id }) => {
-        setEvents((old) => (until ? [...old, ...ev] : ev))
+        if (mine !== turn.current) return
+        setRemote((old) => (until ? [...old, ...ev] : ev))
         setLastId(id)
-        setState(id === null || ev.length === 0 ? 'end' : 'idle')
+        setState('idle')
       })
       .catch((e) => {
+        if (mine !== turn.current) return
         setFailed(String(e?.message ?? e))
         setState('error')
       })
   }
   useEffect(() => {
-    if (preset) {
-      setEvents(preset)
-      setState('end')
-      return
-    }
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [username, preset])
+    if (username) load(username)
+    return () => void turn.current++
+  }, [username, refresh])
+
+  const events = preset ? preset.slice(0, shown) : remote
+  const more = preset ? preset.length > shown : lastId !== null
+  const next = () => (preset ? setShown((n) => n + LOCAL_PAGE) : username && lastId !== null && load(username, lastId))
 
   if (state === 'error' && events.length === 0)
     return (
       <div className="st-empty">
         {t(timelineError(failed))}{' '}
         {!NO_TIMELINE.test(failed) && (
-          <button className="iconbtn" onClick={() => load()}>
+          <button className="iconbtn" onClick={() => username && load(username)}>
             {t('重试')}
           </button>
         )}
       </div>
     )
-  if (state !== 'loading' && events.length === 0) return <div className="st-empty">{t('还没有记录')}</div>
+  if (state !== 'loading' && events.length === 0 && !more) return <div className="st-empty">{t('还没有记录')}</div>
   return (
     <div className="st-cap">
       {events.map((e) => (
@@ -488,12 +502,12 @@ function Capsule({ username, events: preset }: { username?: string; events?: Cap
         </div>
       ))}
       <div className="more">
-        {state === 'end' ? (
-          <span className="st-note">{t('没有更多了')}</span>
-        ) : (
-          <button className="iconbtn" disabled={state === 'loading'} onClick={() => lastId && load(lastId)}>
-            {state === 'loading' ? '…' : t('更多')}
+        {more || state === 'loading' ? (
+          <button className="iconbtn" disabled={state === 'loading'} onClick={next}>
+            {state === 'loading' ? '…' : state === 'error' ? t('重试') : t('更多')}
           </button>
+        ) : (
+          <span className="st-note">{t('没有更多了')}</span>
         )}
       </div>
     </div>
@@ -526,7 +540,8 @@ function Timeline({
   seasonList: string[]
   onOpenSeason: (k: string) => void
 }) {
-  const [hov, setHov] = useState<{ i: number; x: number } | null>(null)
+  const [hov, setHov] = useState<{ key: string; x: number } | null>(null)
+  const tip = hov && buckets.find((b) => b.key === hov.key) // 刷新后那根柱子可能没了
   const max = Math.max(1, ...buckets.map((b) => b.total))
   const label = (b: Bucket) => (unit === 'season' ? fmtSeason(b.key) : b.key)
   const every = unit === 'year' ? (buckets.length > 20 ? 2 : 1) : 4
@@ -539,16 +554,16 @@ function Timeline({
         <span className="st-grid" style={{ bottom: '100%' }}>
           {max}
         </span>
-        {buckets.map((b, i) => {
+        {buckets.map((b) => {
           const link = unit === 'season' && seasonList.includes(b.key)
           return (
             <div
               key={b.key}
-              className={'st-bar' + (link ? ' link' : '') + (hov?.i === i ? ' hov' : '')}
+              className={'st-bar' + (link ? ' link' : '') + (hov?.key === b.key ? ' hov' : '')}
               onMouseEnter={(e) => {
                 const el = e.currentTarget
                 const wrap = el.parentElement!
-                setHov({ i, x: Math.min(el.offsetLeft, Math.max(0, wrap.clientWidth - 170)) })
+                setHov({ key: b.key, x: Math.min(el.offsetLeft, Math.max(0, wrap.clientWidth - 170)) })
               }}
               onClick={() => link && onOpenSeason(b.key)}
               aria-label={`${label(b)} ${b.total}`}
@@ -562,15 +577,15 @@ function Timeline({
             </div>
           )
         })}
-        {hov && (
+        {tip && (
           <div className="st-tip" style={{ left: hov.x }}>
             <div className="tt">
-              {label(buckets[hov.i])} · {t('{n} 部', { n: buckets[hov.i].total })}
+              {label(tip)} · {t('{n} 部', { n: tip.total })}
             </div>
-            {TYPE_ORDER.filter((ty) => buckets[hov.i].counts[ty] > 0).map((ty) => (
+            {TYPE_ORDER.filter((ty) => tip.counts[ty] > 0).map((ty) => (
               <div key={ty}>
                 <i style={{ background: TYPE_VAR[ty] }} />
-                {t(TYPE_LABEL[ty])} {buckets[hov.i].counts[ty]}
+                {t(TYPE_LABEL[ty])} {tip.counts[ty]}
               </div>
             ))}
           </div>

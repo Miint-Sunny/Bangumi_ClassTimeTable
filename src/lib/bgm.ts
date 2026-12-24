@@ -108,6 +108,15 @@ export function confirmPushed(username: string, id: number, sent: PushPatch) {
     applyPatch(r, id, sent)
     return r
   })
+  updateCache<Library>(libKey(username), (lib) => {
+    const it = lib.items.find((x) => x.id === id)
+    if (it) {
+      if (sent.type !== undefined) it.type = sent.type as LibItem['type']
+      if (sent.rate !== undefined) it.rate = sent.rate
+      if (sent.ep !== undefined) it.ep = sent.ep
+    }
+    return lib
+  })
 }
 
 const setOrDrop = (m: Record<number, number>, id: number, v: number) => {
@@ -232,9 +241,33 @@ async function collectRemote(page: Pager, size: number, row: (raw: any) => Remot
   return out
 }
 
-/** 断开或换号:这个账号留在浏览器里的收藏、时间线缓存全部清掉(可能含私密条目) */
+/** 断开或换号:这个账号留在浏览器里的收藏、时间线缓存全部清掉(可能含私密条目);还在路上的也作废 */
 export function clearAccountCaches(username: string) {
-  for (const k of [pullKey(username), libKey(username), timelineKey(username)]) clearCacheKey(k)
+  for (const k of [pullKey(username), libKey(username), timelineKey(username)]) {
+    inflight.delete(k)
+    clearCacheKey(k)
+  }
+}
+
+const inflight = new Map<string, Promise<unknown>>()
+/**
+ * 统计页的长拉取。普通读取合用正在进行的那一次;手动刷新开新的,旧的到下一页就停、不写缓存 ——
+ * 不然离开页面后才返回的旧结果会盖掉新结果。
+ */
+function exclusive<T>(key: string, force: boolean, run: (check: () => void) => Promise<T>): Promise<T> {
+  const cur = inflight.get(key)
+  if (cur && !force) return cur as Promise<T>
+  const mine: Promise<T> = Promise.resolve()
+    .then(() =>
+      run(() => {
+        if (inflight.get(key) !== mine) throw new Error('superseded')
+      }),
+    )
+    .finally(() => {
+      if (inflight.get(key) === mine) inflight.delete(key)
+    })
+  inflight.set(key, mine)
+  return mine
 }
 
 /**
@@ -322,7 +355,7 @@ export interface LibItem {
 export interface Library {
   items: LibItem[]
   fetchedAt: number
-  partial: boolean // 收藏太多,触到分页上限被截断
+  partial: boolean // 某种状态超过 MAX_ROWS,没读全
 }
 
 const TAG_NOISE = new Set([
@@ -338,12 +371,15 @@ export async function pullLibrary(acc: BgmAccount, force = false): Promise<Libra
     if (hit) return hit
   }
   const u = encodeURIComponent(acc.username)
-  const lib = await withP1Fallback(
-    () => collectLibrary((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, libV0),
-    () => collectLibrary((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, libP1),
-  )
-  writeCache(key, lib)
-  return lib
+  return exclusive(key, force, async (check) => {
+    const lib = await withP1Fallback(
+      () => collectLibrary((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, libV0, check),
+      () => collectLibrary((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, libP1, check),
+    )
+    check()
+    writeCache(key, lib)
+    return lib
+  })
 }
 
 const cleanTags = (names: string[]) => names.filter((n) => n && !/^\d{4}$/.test(n) && !TAG_NOISE.has(n)).slice(0, 6)
@@ -388,17 +424,18 @@ const libP1 = (s: any, type: LibItem['type']): LibItem => {
   }
 }
 
-async function collectLibrary(page: Pager, size: number, row: (raw: any, type: LibItem['type']) => LibItem): Promise<Library> {
+async function collectLibrary(page: Pager, size: number, row: (raw: any, type: LibItem['type']) => LibItem, check: () => void): Promise<Library> {
   const items: LibItem[] = []
   let partial = false
   for (const type of [2, 3, 1, 4, 5] as const) {
     for (let offset = 0; ; offset += size) {
-      if (offset >= 4000) {
-        partial = true // 4000 部封顶,再多就不是统计而是清单了
+      if (offset >= MAX_ROWS) {
+        partial = true
         break
       }
+      check()
       const resp = await page(type, offset)
-      if (!resp.ok) throw new Error(`拉取收藏(type=${type}): HTTP ${resp.status}`)
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
       const rows: any[] = data.data ?? []
       for (const raw of rows) items.push(row(raw, type))
@@ -474,6 +511,16 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
   return { events, lastId: rows.length ? rows[rows.length - 1].id : null }
 }
 
+/** 时间胶囊的一页:整页都是书籍、游戏时自动往前翻,最多五页;到底了 lastId 为 null */
+export async function fetchCapsule(username: string, until?: number): Promise<{ events: CapsuleEvent[]; lastId: number | null }> {
+  let page = await fetchTimeline(username, until)
+  for (let i = 0; i < 4 && !page.events.length && page.lastId !== null && page.lastId !== until; i++) {
+    until = page.lastId
+    page = await fetchTimeline(username, until)
+  }
+  return page.lastId === until ? { ...page, lastId: null } : page // 游标不动了
+}
+
 /** 全量时间线(观看节奏用):按 until 翻页,翻到 400 天前或 40 页封顶;缓存 6 小时 */
 export async function fetchAllTimeline(username: string, force = false): Promise<CapsuleEvent[]> {
   const key = timelineKey(username)
@@ -481,17 +528,21 @@ export async function fetchAllTimeline(username: string, force = false): Promise
     const hit = readCache<CapsuleEvent[]>(key, 6 * 3600_000)
     if (hit) return hit
   }
-  const all: CapsuleEvent[] = []
-  const floor = Date.now() - 400 * 86400_000
-  let until: number | undefined
-  for (let page = 0; page < 40; page++) {
-    const { events, lastId } = await fetchTimeline(username, until, 30)
-    all.push(...events)
-    if (lastId === null) break
-    const oldest = all[all.length - 1]
-    if (oldest && oldest.at < floor) break
-    until = lastId
-  }
-  writeCache(key, all)
-  return all
+  return exclusive(key, force, async (check) => {
+    const all: CapsuleEvent[] = []
+    const floor = Date.now() - 400 * DAY_MS
+    let until: number | undefined
+    for (let page = 0; page < 40; page++) {
+      check()
+      const { events, lastId } = await fetchTimeline(username, until, 30)
+      all.push(...events)
+      if (lastId === null || lastId === until) break
+      const oldest = all[all.length - 1]
+      if (oldest && oldest.at < floor) break
+      until = lastId
+    }
+    check()
+    writeCache(key, all)
+    return all
+  })
 }

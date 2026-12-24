@@ -515,6 +515,10 @@ const DICT: Record<string, [string, string, string]> = {
   '完成率 = 看过 ÷ (看过 + 抛弃)': ['完成率 = 看過 ÷ (看過 + 拋棄)', '完走率 = 見た ÷ (見た + 中断)', 'Finish rate = done ÷ (done + dropped)'],
   '全 {n} 集': ['全 {n} 集', '全{n}話', '{n} eps'],
 
+  '登录 bgm 账号后可统计全部历史收藏;现在只统计本机的追番记录。': ['登入 bgm 帳號後可統計全部歷史收藏;現在只統計本機的追番記錄。', 'bgm にログインすると全履歴を集計できます。現在はこの端末の記録だけを集計しています。', 'Sign in to bgm for your full history. Only records on this device are counted now.'],
+  '每种收藏状态最多统计 4000 部,其余未计入': ['每種收藏狀態最多統計 4000 部,其餘未計入', '集計は状態ごとに4000作品までです。残りは含まれていません', 'At most 4000 shows of each status are counted'],
+  '开播到看完,按收藏更新时间估算': ['開播到看完,按收藏更新時間估算', '放送開始から完走まで(コレクション更新日から推定)', 'premiere to finish, estimated from the collection update time'],
+
   // ── Bangumi 账号 ──
   '粘贴访问令牌(token)': ['貼上存取權杖(token)', 'アクセストークンを貼り付け', 'Paste access token'],
   连接: ['連接', '接続', 'Connect'],
