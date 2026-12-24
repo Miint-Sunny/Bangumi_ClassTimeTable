@@ -14,6 +14,11 @@ permissions:
   contents: write
   actions: write # 数据提交后派发 deploy-cloudflare / deploy-pages
 
+defaults:
+  run:
+    # 明写 bash 时 GitHub 用 `bash -eo pipefail`;不写只有 `bash -e`,`脚本 | tee 日志` 会吞掉脚本的失败
+    shell: bash
+
 jobs:
   sync:
     runs-on: ubuntu-latest

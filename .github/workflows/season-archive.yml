@@ -17,6 +17,11 @@ permissions:
   contents: write
   actions: write
 
+defaults:
+  run:
+    # 明写 bash 时 GitHub 用 `bash -eo pipefail`;不写只有 `bash -e`,`脚本 | tee 日志` 会吞掉脚本的失败
+    shell: bash
+
 jobs:
   bake:
     runs-on: ubuntu-latest
