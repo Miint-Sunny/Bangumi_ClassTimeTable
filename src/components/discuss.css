@@ -50,7 +50,7 @@ button.dq-row:hover { background: var(--hover); }
 .dq-show dl > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; font-size: 15px; line-height: 23px; }
 .dq-show dt { color: var(--text-subtle); }
 .dq-show dd { margin: 0; overflow-wrap: anywhere; }
-.dq-summary { flex: 1; min-height: 96px; overflow-y: auto; font-size: 15px; line-height: 27px; color: var(--text-soft); white-space: pre-line; }
+.dq-summary { flex: 1; min-height: 96px; overflow-y: auto; margin-right: -14px; padding-right: 14px; /* 滚动条的位置,不盖住文字 */ font-size: 15px; line-height: 27px; color: var(--text-soft); white-space: pre-line; }
 .dq-links { flex: none; display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; }
 .dq-links a { padding: 4px 0; color: var(--pink-strong); text-decoration: none; }
 .dq-links a:hover { text-decoration: underline; }

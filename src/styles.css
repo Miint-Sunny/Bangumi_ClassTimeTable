@@ -10,6 +10,9 @@
   --dur-fast: 0.12s;
   --dur: 0.18s;
   --dur-pop: 0.24s;
+  /* 滚动条和系统控件跟随主题:不声明时浏览器按浅色绘制,深色页面上会出现浅色的轨道 */
+  color-scheme: dark;
+  scrollbar-color: color-mix(in srgb, var(--text-subtle) 60%, transparent) transparent;
   --blue: #6fc0e2;
   --link: #6fc0e2;
   --link-hover: #9adcf5;
@@ -86,6 +89,7 @@
   --p-text: #f8b9bf;
 }
 :root[data-theme='light'] {
+  color-scheme: light;
   --blue: #007ba8;
   --link: #0084b4;
   --link-hover: #02a3fb;
@@ -302,7 +306,11 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
   overflow: auto;
   scrollbar-gutter: stable;
   container: view / inline-size;
-  padding-bottom: 24px;
+  /* 右侧留出滚动条的位置,不叠在课表上。占用的是页边距,或课表与侧栏之间的空隙。
+     14px:macOS 的滚动条在鼠标悬停时宽 11px,两侧各留一点;手机页边距只有 12px */
+  --bar: 14px;
+  margin-right: calc(-1 * var(--bar));
+  padding: 0 var(--bar) 24px 0;
 }
 
 /* 换内容时的交叉淡化(见 lib/anim.ts)。只给会变的区域拍快照,各自在自己的框里淡;
@@ -999,7 +1007,6 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
 }
 .dm-sec.cap .sec-t { display: flex; align-items: center; gap: 2px; }
 .status-row { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill); flex-wrap: nowrap; }
@@ -1176,6 +1183,8 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 .about-links { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
 .about-links .iconbtn { display: inline-flex; align-items: center; gap: 6px; }
 .about-credit { margin-top: 8px; }
+/* 文字排到右缘的滚动区域:向外层的内边距借 14px 放滚动条,不盖住文字 */
+.changelog, .sync-list { margin-right: -14px; padding-right: 14px; }
 .changelog { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; }
 .cl-row { display: flex; border-bottom: 1px solid var(--border-soft); align-items: baseline; padding: 8px 0; gap: 12px; }
 .cl-row:last-child { border-bottom: none; }
@@ -1237,6 +1246,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   /* ── 手机 ──
      没有底栏,页面入口在页头 */
   .container { padding: 0 12px; }
+  .view-area { --bar: 12px; }
   .site-header { flex-wrap: wrap; height: auto; padding: 8px 0 0; gap: 0 4px; }
   .site-header h1 { white-space: nowrap; }
   .page-nav { order: 1; width: 100%; }
@@ -2220,14 +2230,16 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 .week-extra .show-card.offweek { opacity: 1; }
 .show-card.sel, .dt-row.sel { box-shadow: inset 0 0 0 1.5px var(--pink); }
 
-/* 侧栏开合只改这一列的宽度;拖动手柄放在课表和侧栏之间的空隙里,整条都能拖 */
-.panel-slot { flex: none; display: flex; overflow-x: clip; transition: width .24s cubic-bezier(.25, .1, .25, 1); position: relative; }
+/* 侧栏开合只改这一列的宽度。课表和侧栏之间的 26px 空隙:前 14px 是课表的滚动条,后 12px 是拖动手柄。
+   这一列盖在滚动条上面,自身不接收鼠标,否则滚动条无法拖动 */
+.panel-slot { flex: none; display: flex; pointer-events: none; overflow-x: clip; transition: width .24s cubic-bezier(.25, .1, .25, 1); position: relative; }
 .panel-slot.dragging { transition: none; }
-.panel-slot > .side-panel { margin-left: 16px; }
+.panel-slot > * { pointer-events: auto; }
+.panel-slot > .side-panel { margin-left: 26px; }
 .panel-slot > .panel-grip {
   position: absolute;
   z-index: 1;
-  left: 2px;
+  left: 14px;
   top: 0;
   bottom: 12px;
   width: 12px;
@@ -2236,7 +2248,7 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
   float: none;
   background: none;
 }
-.panel-slot > .panel-grip::after { left: 4px; height: 40px; background: var(--edge); opacity: 1; transition: background .12s, height .12s; }
+.panel-slot > .panel-grip::after { left: 2px; height: 40px; background: var(--edge); opacity: 1; transition: background .12s, height .12s; }
 .panel-slot > .panel-grip:hover::after, .panel-slot > .panel-grip:active::after { background: var(--pink); height: 64px; }
 @media (prefers-reduced-motion: reduce) {
   .panel-slot { transition: none; }

@@ -12,7 +12,7 @@ import { Cover, epMark, epShort } from './ShowCard'
 
 const MIN_WIDTH = 240 // 拖到这以下松手 = 收起
 const MAX_WIDTH = 900
-const GAP = 16 // 和课表之间的距离
+const GAP = 26 // 和课表之间的距离,与 .panel-slot > .side-panel 的 margin-left 一致
 const SLIDE = 240 // 与 .panel-slot 的过渡时长一致
 const AUTO = 'clamp(264px, 20.83vw, 320px)' // 没拖动过时,宽度随窗口走
 
