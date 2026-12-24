@@ -4,7 +4,7 @@
  * 令牌在 https://next.bgm.tv/demo/access-token 生成,存于独立的 localStorage 键:
  * 备份导出只读 btt:v1,令牌天然不会进备份文件。
  * 将来接 OAuth 一键登录(需注册应用 + Worker 保管 secret)只是替换"取得令牌"这一步,
- * 本文件其余逻辑照用。
+ * 本文件其余逻辑照用。同步的流程在 sync.ts,这里只有接口和合并规则。
  *
  * 同步语义:
  *  - 应用内改动 → 立即入队,防抖后逐条写回,见 outbox.ts(bgm API 无删除收藏,本地取消追番不回写)
@@ -16,8 +16,7 @@ import type { BgmAccount, CollectMemo, Tracking, WatchStatus } from '../types'
 import { clearCacheKey, readCache, updateCache, writeCache } from './api'
 import type { PushPatch } from './outbox'
 import { isoDate, p1, v0, withP1Fallback } from './p1'
-
-export { BgmAuthError } from './p1'
+import { saveItem } from './storage'
 
 const ACC_KEY = 'btt:bgm'
 /** 每种状态最多读 4000 部,再多就在界面上说明没读全 */
@@ -36,10 +35,8 @@ export function loadAccount(): BgmAccount | null {
 }
 
 export function saveAccount(a: BgmAccount | null) {
-  try {
-    if (a) localStorage.setItem(ACC_KEY, JSON.stringify(a))
-    else localStorage.removeItem(ACC_KEY)
-  } catch {}
+  if (a) saveItem(ACC_KEY, JSON.stringify(a))
+  else localStorage.removeItem(ACC_KEY)
 }
 
 
@@ -73,6 +70,8 @@ export interface RemotePull {
 }
 
 const pullKey = (username: string) => `bgm:pull:${username}`
+const libKey = (username: string) => `bgm:lib2:${username}` // lib2:加了封面字段,旧缓存作废
+const timelineKey = (username: string) => `bgm:tl:${username}`
 
 /** 上次拉到的收藏(写回成功的改动已经补进去),不论多旧 */
 export const lastPull = (username: string): RemotePull | null => {
@@ -87,20 +86,25 @@ export function remoteType(username: string, id: number): number | undefined {
   return r.status[id] ? STATUS_TO_TYPE[r.status[id]] : r.onHold.includes(id) ? 4 : undefined
 }
 
+/** 把一条改动应用到拉取结果上 */
+export function applyPatch(r: RemotePull, id: number, p: PushPatch) {
+  if (p.type !== undefined && TYPE_TO_STATUS[p.type]) {
+    r.status[id] = TYPE_TO_STATUS[p.type]
+    r.onHold = r.onHold.filter((x) => x !== id)
+  }
+  if (p.ep !== undefined) setOrDrop(r.watched, id, p.ep)
+  if (p.rate !== undefined) setOrDrop(r.rates, id, p.rate)
+  if (p.tags || p.comment !== undefined || p.private !== undefined) {
+    const memo = patchMemo(r.memos[id], p)
+    if (memo) r.memos[id] = memo
+    else delete r.memos[id]
+  }
+}
+
 /** 写回成功的内容补进拉取缓存:一小时内再合并时,缓存里就是 bgm 的现状,不会把刚改的盖回去 */
 export function confirmPushed(username: string, id: number, sent: PushPatch) {
   updateCache<RemotePull>(pullKey(username), (r) => {
-    if (sent.type !== undefined) {
-      r.status[id] = TYPE_TO_STATUS[sent.type]
-      r.onHold = r.onHold.filter((x) => x !== id)
-    }
-    if (sent.ep !== undefined) setOrDrop(r.watched, id, sent.ep)
-    if (sent.rate !== undefined) setOrDrop(r.rates, id, sent.rate)
-    if (sent.tags || sent.comment !== undefined || sent.private !== undefined) {
-      const memo = patchMemo(r.memos[id], sent)
-      if (memo) r.memos[id] = memo
-      else delete r.memos[id]
-    }
+    applyPatch(r, id, sent)
     return r
   })
 }
@@ -122,8 +126,11 @@ export function patchMemo(memo: CollectMemo | undefined, patch: CollectMemo): Co
   return Object.keys(m).length ? m : undefined
 }
 
-/** 拉取自己的动画收藏(带 Authorization 可含私有条目),缓存 1 小时;v0 不可用时改走 p1 */
-export async function pullCollections(acc: BgmAccount, force = false): Promise<RemotePull> {
+/**
+ * 拉取自己的动画收藏(带 Authorization 可含私有条目),缓存 1 小时;v0 不可用时改走 p1。
+ * alive 返回 false 表示已经断开或换号:不再翻页,抛错作废。settle 在写缓存之前补正拉取期间送到的改动。
+ */
+export async function pullCollections(acc: BgmAccount, force: boolean, alive: () => boolean, settle: (r: RemotePull) => void): Promise<RemotePull> {
   const key = pullKey(acc.username)
   if (!force) {
     const hit = readCache<RemotePull>(key, 3600_000)
@@ -133,10 +140,15 @@ export async function pullCollections(acc: BgmAccount, force = false): Promise<R
   const last = force ? null : lastPull(acc.username)
   const prev = last && Date.now() - last.fullAt < DAY_MS ? last : null
   const u = encodeURIComponent(acc.username)
+  const check = () => {
+    if (!alive()) throw new Error('stale session')
+  }
   const out = await withP1Fallback(
-    () => collectRemote((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, rowV0, prev),
-    () => collectRemote((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, rowP1, prev),
+    () => collectRemote((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, rowV0, prev, check),
+    () => collectRemote((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, rowP1, prev, check),
   )
+  check()
+  settle(out)
   writeCache(key, out)
   return out
 }
@@ -176,7 +188,7 @@ const rowP1 = (s: any): RemoteRow => {
 type Pager = (type: number, offset: number) => Promise<Response>
 
 /** 两代接口都按更新时间从新到旧排;只改评分时新版站点不更新这个时间,所以仍要每天读一次全部 */
-async function collectRemote(page: Pager, size: number, row: (raw: any) => RemoteRow, prev: RemotePull | null): Promise<RemotePull> {
+async function collectRemote(page: Pager, size: number, row: (raw: any) => RemoteRow, prev: RemotePull | null, check: () => void): Promise<RemotePull> {
   const at = Date.now()
   const out: RemotePull = { status: {}, watched: {}, rates: {}, memos: {}, onHold: [], at, fullAt: prev?.fullAt ?? at, partial: false }
   if (prev) {
@@ -196,8 +208,9 @@ async function collectRemote(page: Pager, size: number, row: (raw: any) => Remot
         out.partial = true
         break
       }
+      check()
       const resp = await page(type, offset)
-      if (!resp.ok) throw new Error(`拉取收藏(type=${type}): HTTP ${resp.status}`)
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
       const rows: RemoteRow[] = (data.data ?? []).map(row)
       for (const c of rows) {
@@ -218,21 +231,21 @@ async function collectRemote(page: Pager, size: number, row: (raw: any) => Remot
   return out
 }
 
-export function clearPullCache(username: string) {
-  clearCacheKey(pullKey(username))
+/** 断开或换号:这个账号留在浏览器里的收藏、时间线缓存全部清掉(可能含私密条目) */
+export function clearAccountCaches(username: string) {
+  for (const k of [pullKey(username), libKey(username), timelineKey(username)]) clearCacheKey(k)
 }
 
 /**
  * 云端状态合并进本机。
  * 首次连接:状态本机优先、进度取较大值,差异作为 pushes 返回(推回 bgm)。
- * 此后:bgm 为准(写回队列里尚未推送的条目除外);进度只在云端 > 0 时覆盖,
- * 避免"看过但 bgm 未记集数"这类条目把本机进度抹掉。
+ * 此后:bgm 为准;进度只在云端 > 0 时覆盖,避免"看过但 bgm 未记集数"这类条目把本机进度抹掉。
+ * remote 要先叠上还没送到的改动(Outbox.overlayPending),否则旧值会盖掉它们。
  */
 export function mergeRemote(
   local: Tracking,
   remote: RemotePull,
   firstMerge: boolean,
-  queued: Set<number>,
 ): { tracking: Tracking; pushes: Record<number, PushPatch> } {
   const status = { ...local.status }
   const watched = { ...local.watched }
@@ -244,7 +257,6 @@ export function mergeRemote(
   if (firstMerge) for (const k of Object.keys(local.status)) ids.add(Number(k))
 
   for (const id of ids) {
-    if (queued.has(id)) continue
     const rs = remote.status[id]
     const rw = remote.watched[id] ?? 0
     const rr = remote.rates[id] ?? 0
@@ -281,12 +293,12 @@ export function mergeRemote(
   }
   // 搁置:课表按未追显示(进度/评分保留)。首次合并时本机有状态的以本机为准,上面已处理。
   for (const id of remote.onHold) {
-    if (queued.has(id) || (firstMerge && local.status[id])) continue
+    if (firstMerge && local.status[id]) continue
     delete status[id]
     if (remote.rates[id]) rates[id] = remote.rates[id]
     if (remote.memos[id]) memos[id] = remote.memos[id]
   }
-  return { tracking: { status, watched, rates, memos }, pushes }
+  return { tracking: { ...local, status, watched, rates, memos }, pushes }
 }
 
 // ── 统计页:全量收藏(五种状态、全历史,缓存 24h) ─────────────────────
@@ -319,7 +331,7 @@ const TAG_NOISE = new Set([
 ])
 
 export async function pullLibrary(acc: BgmAccount, force = false): Promise<Library> {
-  const key = `bgm:lib2:${acc.username}` // lib2:加了封面字段,旧缓存作废
+  const key = libKey(acc.username)
   if (!force) {
     const hit = readCache<Library>(key, 86400_000)
     if (hit) return hit
@@ -395,10 +407,6 @@ async function collectLibrary(page: Pager, size: number, row: (raw: any, type: L
   return { items, fetchedAt: Date.now(), partial }
 }
 
-export function clearLibraryCache(username: string) {
-  clearCacheKey(`bgm:lib2:${username}`)
-}
-
 // ── 统计页:时间胶囊(bgm 新版 p1 公开时间线,经同源 /api/timeline 转发) ────
 
 export type CapsuleKind = 'wish' | 'done' | 'watching' | 'hold' | 'drop' | 'progress' | 'ep'
@@ -465,7 +473,7 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
 
 /** 全量时间线(观看节奏用):按 until 翻页,翻到 400 天前或 40 页封顶;缓存 6 小时 */
 export async function fetchAllTimeline(username: string, force = false): Promise<CapsuleEvent[]> {
-  const key = `bgm:tl:${username}`
+  const key = timelineKey(username)
   if (!force) {
     const hit = readCache<CapsuleEvent[]>(key, 6 * 3600_000)
     if (hit) return hit

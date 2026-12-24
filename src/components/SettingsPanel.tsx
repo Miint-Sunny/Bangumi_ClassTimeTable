@@ -2,9 +2,11 @@ import { useRef, useState } from 'react'
 import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
 import { clearApiCache } from '../lib/api'
+import { makeBackup, readBackup, restoreBackup } from '../lib/backup'
 import { LANGS, t, wdFull } from '../lib/i18n'
 import type { Persisted } from '../lib/store'
-import { syncLines, type SyncState } from '../lib/sync'
+import type { SyncState } from '../lib/sync'
+import { syncLines } from '../lib/syncText'
 import type { OauthConf } from '../lib/oauth'
 
 /** Bangumi 各域名登录互不相通,按自己常用的点 */
@@ -82,8 +84,7 @@ export default function SettingsPanel({
 
   // 追番数据备份:换浏览器/清缓存前先导出
   const exportBackup = () => {
-    const payload = { app: 'bangumi-timetable', version: 1, exportedAt: new Date().toISOString(), data: backup }
-    const blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' })
+    const blob = new Blob([makeBackup(backup)], { type: 'application/json' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     const d = new Date()
@@ -94,12 +95,16 @@ export default function SettingsPanel({
 
   const importBackup = async (file: File) => {
     try {
-      const raw = JSON.parse(await file.text())
-      const data = raw?.data ?? raw // 兼容裸 Persisted 格式
-      if (!data?.tracking || !data?.settings) throw new Error(t('不是有效的备份文件'))
-      const n = Object.keys(data.tracking.status ?? {}).length
-      if (!window.confirm(t('导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态),确定?', { n }))) return
-      localStorage.setItem('btt:v1', JSON.stringify(data))
+      const b = readBackup(await file.text())
+      const owner = b.data.tracking.owner
+      const n = Object.keys(b.data.tracking.status).length
+      if (account && owner && owner !== account.username)
+        throw new Error(t('备份属于账号 @{a},当前连接的是 @{b}。请先断开账号再导入。', { a: owner, b: account.username }))
+      const ask = account
+        ? '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态)。当前已连接 Bangumi 账号,bgm.tv 上已有的收藏在同步后仍以 bgm.tv 为准。确定导入?'
+        : '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态),确定?'
+      if (!window.confirm(t(ask, { n }))) return
+      if (!restoreBackup(b)) throw new Error(t('浏览器存储空间不足'))
       location.reload()
     } catch (e) {
       window.alert(t('导入失败:{e}', { e: e instanceof Error ? e.message : String(e) }))
@@ -159,7 +164,7 @@ export default function SettingsPanel({
           </div>
         )}
         {loginErr && <div className="set-sub err">{loginErr}</div>}
-        {((account && !account.invalid) || sync.error?.kind === 'login') &&
+        {((account && !account.invalid) || sync.error?.kind === 'login' || sync.error?.kind === 'room') &&
           syncLines(sync, nameOf).map((l) => (
             <div key={l.text} className={`set-sub${l.err ? ' err' : ''}`}>
               {l.text}

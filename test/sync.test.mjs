@@ -1,223 +1,450 @@
-/** 账号同步:写回、拉取、合并。接口规则见 bgm-mock.mjs */
+/** 账号同步:写回、拉取、合并、会话、多标签页。接口规则见 bgm-mock.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { at, fresh, load } from './helper.mjs'
 import { MockBgm, installBrowser } from './bgm-mock.mjs'
 
 const HOUR = 3600_000
-const track = (p) => ({ status: {}, watched: {}, rates: {}, memos: {}, ...p })
-
-async function setup({ eps = 12 } = {}) {
-  const ls = installBrowser()
-  const bgm = new MockBgm().addUser('t', 'u').addEpisodes(1, eps).addEpisodes(2, eps).install()
-  const box = await fresh('/src/lib/outbox.ts')
-  const m = await load('/src/lib/bgm.ts')
-  const acc = { token: 't', username: 'u', nickname: 'u', mergedOnce: true }
-  /** 拉取 + 合并,与 App 里的顺序一致 */
-  const sync = async (local, { first = false, force = false } = {}) => {
-    if (!first) await box.drainQueue(acc, force)
-    const r = m.mergeRemote(local, await m.pullCollections(acc, force), first, box.queuedIds())
-    for (const [id, p] of Object.entries(r.pushes)) box.enqueuePush(Number(id), p, m.STATUS_TO_TYPE[r.tracking.status[id]])
-    if (first) await box.drainQueue(acc)
-    return r.tracking
-  }
-  return { ls, bgm, box, m, acc, sync }
-}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const later = (t, ms) => {
   const now = Date.now() + ms
   t.mock.timers.reset()
   t.mock.timers.enable({ apis: ['Date'], now })
 }
+const account = (token, username, p) => ({ token, username, nickname: username, mergedOnce: false, ...p })
+
+/** 打开一个标签页。tab() 再开一个,共用同一份浏览器存储。 */
+async function open({ signedIn = true, local, legacyQueue, debounce = 60_000 } = {}) {
+  const ls = installBrowser()
+  if (local) ls.setItem('btt:v1', JSON.stringify({ settings: {}, tracking: local }))
+  if (signedIn) ls.setItem('btt:bgm', JSON.stringify(account('t', 'u', { mergedOnce: true })))
+  if (legacyQueue) ls.setItem('btt:bgm:queue', JSON.stringify(legacyQueue))
+  const bgm = new MockBgm().addUser('t', 'u').addUser('t2', 'v').addEpisodes(1, 12).addEpisodes(2, 12).install()
+  const { SyncEngine } = await fresh('/src/lib/sync.ts')
+  const { LocalStore } = await load('/src/lib/store.ts')
+  const tab = () => {
+    const store = new LocalStore()
+    const e = new SyncEngine(store, () => {}, debounce)
+    return { store, e, rec: () => store.get().tracking }
+  }
+  return { ls, bgm, tab, ...tab() }
+}
+/** 拦住下一个符合条件的应答;release() 放行 */
+function hold(bgm, match) {
+  let release
+  let reached
+  const arrived = new Promise((r) => (reached = r))
+  bgm.gate = async (req) => {
+    if (!match(req)) return
+    bgm.gate = null
+    reached()
+    await new Promise((r) => (release = r))
+  }
+  return { arrived, release: () => release() }
+}
+const isList = (r) => /collections$/.test(r.path)
+const isWrite = (r) => r.method !== 'GET'
+
+// ── 写回 ────────────────────────────────────────────────────────
 
 test('改一集:bgm 上的进度跟着变,同一次改的评分也写进去', async () => {
-  const { bgm, box, acc } = await setup()
+  const { bgm, e } = await open()
   bgm.put('t', 1, { type: 3, ep: 3 })
-  box.enqueuePush(1, { ep: 4 }, 3)
-  box.enqueuePush(1, { rate: 8 }, 3)
-  assert.equal(await box.drainQueue(acc), 1)
-  assert.deepEqual([bgm.row('t', 1).ep, bgm.row('t', 1).rate, box.queuedIds().size], [4, 8, 0])
+  await e.sync()
+  e.setWatched(1, 4)
+  e.setRate(1, 8)
+  await e.flush()
+  assert.deepEqual([bgm.row('t', 1).ep, bgm.row('t', 1).rate, e.get().waiting], [4, 8, 0])
+  assert.deepEqual(bgm.timeline, [], '状态没变,不刷「在看」动态')
 })
 
 test('进度往回减:从最后标记的一集取消;跳着标过的不动', async () => {
-  const { bgm, box, acc } = await setup()
+  const { bgm, e } = await open()
   Object.assign(bgm.put('t', 1, { type: 3, ep: 3 }), { marks: new Set([1001, 1002, 1007]) })
-  box.enqueuePush(1, { ep: 4 }, 3)
-  await box.drainQueue(acc)
+  await e.sync()
+  e.setWatched(1, 4)
+  await e.flush()
   assert.deepEqual([...bgm.row('t', 1).marks].sort(), [1001, 1002, 1003, 1007])
-  box.enqueuePush(1, { ep: 2 }, 3)
-  await box.drainQueue(acc)
+  e.setWatched(1, 2)
+  await e.flush()
   assert.deepEqual([...bgm.row('t', 1).marks].sort(), [1001, 1002])
 })
 
-test('只改进度不重发收藏状态:不刷「在看」动态', async () => {
-  const { bgm, box, acc, sync } = await setup()
-  bgm.put('t', 1, { type: 3, ep: 3 })
-  await sync(track())
-  for (const ep of [4, 5]) {
-    box.enqueuePush(1, { ep }, 3)
-    await box.drainQueue(acc)
-  }
-  assert.equal(bgm.row('t', 1).ep, 5)
-  assert.deepEqual(bgm.timeline, [])
+test('bgm 拒绝写回:记下原因、不反复重发、不被旧值盖掉;改好以后能送出去', async () => {
+  const { bgm, e, rec } = await open()
+  bgm.put('t', 1, { type: 3 })
+  await e.sync()
+  e.setMemo(1, { tags: ['神'] })
+  await e.flush()
+  assert.deepEqual([e.get().waiting, e.get().failed], [0, [{ id: 1, reason: 'HTTP 400 tag 最短为两个字' }]])
+  const posts = bgm.count('POST', /./)
+  await e.sync()
+  assert.deepEqual([rec().memos[1], bgm.count('POST', /./)], [{ tags: ['神'] }, posts], '自动同步不重发,本机内容还在')
+  await e.sync(true)
+  assert.equal(bgm.count('POST', /./), posts + 1, '手动同步再试一次')
+  e.setMemo(1, { tags: ['神作'] })
+  await e.flush()
+  assert.deepEqual([bgm.row('t', 1).tags, e.get().failed], [['神作'], []])
 })
 
+test('bgm 登记的集数不够:能标的先标上,并说明原因', async () => {
+  const { bgm, e, rec } = await open()
+  bgm.put('t', 1, { type: 3, ep: 11 })
+  await e.sync()
+  e.setWatched(1, 14)
+  await e.sync(true)
+  assert.deepEqual([bgm.row('t', 1).ep, rec().watched[1], e.get().failed], [12, 14, [{ id: 1, reason: 'eps:12' }]])
+})
+
+test('v0 不通时走 p1;转发不收 PATCH 时,进度单独改走 p1', async () => {
+  const a = await open()
+  a.bgm.v0Status = 502
+  a.e.setStatus(1, 'watching')
+  a.e.setWatched(1, 2)
+  await a.e.flush()
+  assert.deepEqual([a.bgm.row('t', 1).type, a.bgm.row('t', 1).ep], [3, 2])
+
+  const b = await open()
+  b.bgm.relayPatch = false
+  const real = globalThis.fetch
+  globalThis.fetch = (url, init) => (String(url).startsWith('https://') ? Promise.reject(new TypeError('CORS')) : real(url, init))
+  b.e.setStatus(1, 'watching')
+  b.e.setWatched(1, 2)
+  await b.e.flush()
+  assert.deepEqual([b.bgm.row('t', 1).ep, b.e.get().waiting], [2, 0])
+})
+
+test('没有备用通道的镜像站:断网恢复后立刻能用', async () => {
+  const { bgm, e } = await open()
+  bgm.relay = false
+  bgm.put('t', 1, { type: 3, ep: 3 })
+  bgm.offline = true
+  await e.sync()
+  assert.equal(e.get().error.kind, 'sync')
+  bgm.offline = false
+  await e.sync()
+  assert.deepEqual([e.get().error, e.get().at > 0], [undefined, true])
+})
+
+test('点了想看又取消:没送出去的撤回;bgm 上已有收藏的只撤状态,评分照发;没收藏的番改进度不往 bgm 写', async () => {
+  const { bgm, e, rec } = await open()
+  bgm.put('t', 2, { type: 1 })
+  await e.sync()
+  e.setStatus(1, 'wish')
+  e.setStatus(1, null)
+  e.setWatched(1, 3)
+  e.setStatus(2, 'watching')
+  e.setRate(2, 7)
+  e.setStatus(2, null)
+  await e.flush()
+  assert.deepEqual([bgm.row('t', 1), rec().watched[1]], [undefined, 3])
+  assert.deepEqual([bgm.row('t', 2).type, bgm.row('t', 2).rate], [1, 7])
+})
+
+// ── 拉取与合并 ──────────────────────────────────────────────────
+
 test('写回成功后一小时内再同步:用的是缓存,但不退回旧值', async () => {
-  const { bgm, box, acc, sync } = await setup()
+  const { bgm, e, rec } = await open()
   bgm.put('t', 1, { type: 1, ep: 3, rate: 5, comment: '旧' })
-  let local = await sync(track())
-  local = track({ status: { 1: 'watching' }, watched: { 1: 4 }, rates: { 1: 8 }, memos: { 1: { comment: '新' } } })
-  box.enqueuePush(1, { type: 3, ep: 4, rate: 8, comment: '新' }, 3)
-  await box.drainQueue(acc)
+  await e.sync()
+  e.setStatus(1, 'watching')
+  e.setWatched(1, 4)
+  e.setRate(1, 8)
+  e.setMemo(1, { comment: '新' })
+  await e.flush()
+  const before = rec()
   const gets = bgm.count('GET', /collections$/)
-  assert.deepEqual(await sync(local), local)
+  await e.sync()
+  assert.deepEqual(rec(), before)
   assert.equal(bgm.count('GET', /collections$/), gets, '没有多拉')
 })
 
 test('写回成功后隔一小时再同步:以 bgm 为准,两边一致', async (t) => {
-  const { bgm, box, acc, sync } = await setup()
+  const { bgm, e, rec } = await open()
   bgm.put('t', 1, { type: 3, ep: 3 })
-  const local = { ...(await sync(track())), watched: { 1: 4 } }
-  box.enqueuePush(1, { ep: 4 }, 3)
-  await box.drainQueue(acc)
+  await e.sync()
+  e.setWatched(1, 4)
+  await e.flush()
   later(t, HOUR + 1000)
-  assert.equal((await sync(local)).watched[1], 4)
+  await e.sync()
+  assert.equal(rec().watched[1], 4)
   bgm.put('t', 1, { ep: 6 })
   later(t, HOUR + 1000)
-  assert.equal((await sync(local)).watched[1], 6, 'bgm 上的新改动照常拉下来')
+  await e.sync()
+  assert.equal(rec().watched[1], 6, 'bgm 上的新改动照常拉下来')
 })
 
 test('断网时改动不丢:试多少次都留着,恢复后送到', async () => {
-  const { bgm, box, acc, sync } = await setup()
+  const { bgm, e, rec } = await open()
   bgm.put('t', 1, { type: 3, ep: 3 })
-  const local = { ...(await sync(track())), watched: { 1: 4 } }
+  await e.sync()
   bgm.offline = true
-  box.enqueuePush(1, { ep: 4 }, 3)
-  for (let i = 0; i < 6; i++) await box.drainQueue(acc)
-  assert.deepEqual(box.pushSummary(), { waiting: 1, failed: [] })
+  e.setWatched(1, 4)
+  for (let i = 0; i < 6; i++) await e.flush()
+  assert.deepEqual([e.get().waiting, e.get().failed], [1, []])
   bgm.offline = false
-  assert.equal((await sync(local)).watched[1], 4)
-  assert.deepEqual([bgm.row('t', 1).ep, box.queuedIds().size], [4, 0])
-})
-
-test('bgm 拒绝写回:记下原因、不反复重发、不被旧值盖掉;改好以后能送出去', async () => {
-  const { bgm, box, acc, sync } = await setup()
-  bgm.put('t', 1, { type: 3 })
-  const local = { ...(await sync(track())), memos: { 1: { tags: ['神'] } } }
-  box.enqueuePush(1, { tags: ['神'] }, 3)
-  assert.equal(await box.drainQueue(acc), 0)
-  assert.deepEqual(box.pushSummary(), { waiting: 0, failed: [{ id: 1, reason: 'HTTP 400 tag 最短为两个字' }] })
-  const posts = bgm.count('POST', /./)
-  assert.deepEqual((await sync(local)).memos[1], { tags: ['神'] })
-  assert.equal(bgm.count('POST', /./), posts, '自动同步不重发')
-  await box.drainQueue(acc, true)
-  assert.equal(bgm.count('POST', /./), posts + 1, '手动同步再试一次')
-  box.enqueuePush(1, { tags: ['神作'] }, 3)
-  await box.drainQueue(acc)
-  assert.deepEqual([bgm.row('t', 1).tags, box.pushSummary().failed], [['神作'], []])
-})
-
-test('bgm 登记的集数不够:能标的先标上,并说明原因', async () => {
-  const { bgm, box, acc } = await setup()
-  bgm.put('t', 1, { type: 3, ep: 11 })
-  box.enqueuePush(1, { ep: 14 }, 3)
-  await box.drainQueue(acc)
-  assert.equal(bgm.row('t', 1).ep, 12)
-  assert.deepEqual(box.pushSummary().failed, [{ id: 1, reason: 'eps:12' }])
-})
-
-test('v0 不通时走 p1;转发不收 PATCH 时,进度单独改走 p1', async () => {
-  const a = await setup()
-  a.bgm.v0Status = 502
-  a.box.enqueuePush(1, { type: 3, ep: 2 }, 3)
-  await a.box.drainQueue(a.acc)
-  assert.deepEqual([a.bgm.row('t', 1).type, a.bgm.row('t', 1).ep], [3, 2])
-
-  const b = await setup()
-  b.bgm.relayPatch = false
-  const real = globalThis.fetch
-  globalThis.fetch = (url, init) => (String(url).startsWith('https://') ? Promise.reject(new TypeError('CORS')) : real(url, init))
-  b.box.enqueuePush(1, { type: 3, ep: 2 }, 3)
-  await b.box.drainQueue(b.acc)
-  assert.deepEqual([b.bgm.row('t', 1).ep, b.box.queuedIds().size], [2, 0])
+  await e.sync()
+  assert.deepEqual([rec().watched[1], bgm.row('t', 1).ep, e.get().waiting], [4, 4, 0])
 })
 
 test('首次连接:本机没填过的字段不动 bgm 上的;填过的逐项推回', async () => {
-  const { bgm, sync } = await setup()
+  const { bgm, e, rec } = await open({ signedIn: false, local: { status: { 1: 'watching' }, memos: { 1: { tags: ['新标签'] } } } })
   bgm.put('t', 1, { type: 3, comment: '私密吐槽', private: true, tags: ['旧标签'] })
-  const local = await sync(track({ status: { 1: 'watching' }, memos: { 1: { tags: ['新标签'] } } }), { first: true })
+  await e.login(account('t', 'u'))
   const { comment, private: priv, tags } = bgm.row('t', 1)
   assert.deepEqual([comment, priv, tags], ['私密吐槽', true, ['新标签']])
-  assert.deepEqual(local.memos[1], { tags: ['新标签'], comment: '私密吐槽', private: true })
+  assert.deepEqual(rec().memos[1], { tags: ['新标签'], comment: '私密吐槽', private: true })
 })
 
 test('首次连接时本机在看、bgm 搁置:本机的推回去,之后不再被清掉', async () => {
-  const { bgm, sync } = await setup()
+  const { bgm, e, rec } = await open({ signedIn: false, local: { status: { 1: 'watching' } } })
   bgm.put('t', 1, { type: 4, ep: 2 })
-  let local = await sync(track({ status: { 1: 'watching' } }), { first: true })
+  await e.login(account('t', 'u'))
   assert.equal(bgm.row('t', 1).type, 3)
-  local = await sync(local, { force: true })
-  assert.equal(local.status[1], 'watching')
-})
-
-test('点了想看又取消:没送出去的撤回;bgm 上已有收藏的只撤状态,评分照发', async () => {
-  const { bgm, box, acc, sync } = await setup()
-  bgm.put('t', 2, { type: 1 })
-  await sync(track())
-  box.enqueuePush(1, { type: 1 }, 1)
-  box.cancelStatus('u', 1)
-  box.enqueuePush(2, { type: 3, rate: 7 }, 3)
-  box.cancelStatus('u', 2)
-  await box.drainQueue(acc)
-  assert.equal(bgm.row('t', 1), undefined)
-  assert.deepEqual([bgm.row('t', 2).type, bgm.row('t', 2).rate], [1, 7])
+  await e.sync(true)
+  assert.equal(rec().status[1], 'watching')
 })
 
 test('看过、在看都读全;平时只读最近动过的看过', async (t) => {
-  const { bgm, sync } = await setup()
+  const { bgm, e, rec } = await open()
+  const count = (s) => Object.values(rec().status).filter((x) => x === s).length
+  const donePages = () => bgm.log.filter((r) => r.query.get('type') === '2').length
   const old = at('2019-01-01T00:00:00Z')
   for (let i = 0; i < 120; i++) bgm.put('t', 1000 + i, { type: 2, rate: 9, at: old - i })
   for (let i = 0; i < 510; i++) bgm.put('t', 5000 + i, { type: 3, at: old - i })
-  let local = await sync(track())
-  assert.deepEqual([Object.values(local.status).filter((s) => s === 'done').length, Object.values(local.status).filter((s) => s === 'watching').length], [120, 510])
+  await e.sync()
+  assert.deepEqual([count('done'), count('watching')], [120, 510])
 
   later(t, 2 * HOUR)
   bgm.log.length = 0
   bgm.put('t', 1119, { rate: 3, at: Date.now() })
-  local = await sync(local)
-  assert.equal(local.rates[1119], 3)
-  assert.equal(bgm.log.filter((r) => r.query.get('type') === '2').length, 2, '第二页全是旧的,就此打住')
-  assert.equal(Object.values(local.status).filter((s) => s === 'done').length, 120)
+  await e.sync()
+  assert.deepEqual([rec().rates[1119], donePages(), count('done')], [3, 2, 120], '第二页全是旧的,就此打住')
 
   later(t, 25 * HOUR)
   bgm.log.length = 0
-  await sync(local)
-  assert.equal(bgm.log.filter((r) => r.query.get('type') === '2').length, 3, '隔天从头读一遍')
+  await e.sync()
+  assert.equal(donePages(), 3, '隔天从头读一遍')
 })
 
-test('发送期间新加的条目同一轮送走,同时来的调用等同一轮', async () => {
-  const { bgm, box, acc } = await setup()
-  box.enqueuePush(1, { type: 3 }, 3)
-  let open
-  bgm.gate = () => new Promise((r) => (open = r))
-  const first = box.drainQueue(acc)
-  while (!open) await new Promise((r) => setTimeout(r, 5))
-  box.enqueuePush(2, { type: 1 }, 1)
-  const second = box.drainQueue(acc)
-  bgm.gate = null
-  open()
-  assert.deepEqual(await Promise.all([first, second]), [2, 2])
-  assert.equal(bgm.row('t', 2).type, 1)
+// ── 同步途中又改了 ──────────────────────────────────────────────
+
+test('拉取途中改进度并且已经送到:晚到的旧值盖不回来,也不进缓存', async () => {
+  const { bgm, e, rec } = await open()
+  bgm.put('t', 1, { type: 3, ep: 1 })
+  await e.sync()
+  const page = hold(bgm, (r) => isList(r) && r.query.get('type') === '3') // 旧进度已经读到,还没返回
+  const syncing = e.sync(true)
+  await page.arrived
+  e.setWatched(1, 2)
+  await e.flush()
+  assert.equal(bgm.row('t', 1).ep, 2)
+  page.release()
+  await syncing
+  assert.equal(rec().watched[1], 2)
+  await e.sync()
+  assert.equal(rec().watched[1], 2, '缓存里也是新的')
 })
 
-test('存储满了:如实返回,队列退到内存仍能送出去', async () => {
-  const { ls, bgm, box, acc } = await setup()
-  const { savePersisted, loadPersisted } = await load('/src/lib/store.ts')
-  assert.equal(savePersisted(loadPersisted()), true)
+test('首次合并途中改了一项:这一项留着,别的字段照常合并', async () => {
+  const { bgm, e, rec } = await open({ signedIn: false, local: { status: { 1: 'watching' }, rates: { 1: 7 } } })
+  bgm.put('t', 1, { type: 3, ep: 1, comment: '云端' })
+  const page = hold(bgm, isList)
+  const syncing = e.login(account('t', 'u'))
+  await page.arrived
+  e.setWatched(1, 5)
+  page.release()
+  await syncing
+  assert.deepEqual([rec().watched[1], rec().rates[1], rec().memos[1]], [5, 7, { comment: '云端' }])
+  assert.deepEqual([bgm.row('t', 1).ep, bgm.row('t', 1).rate], [5, 7])
+})
+
+test('连续改:前一次还在路上时又改,最后一次的值送到', async () => {
+  const { bgm, e } = await open()
+  bgm.put('t', 1, { type: 3, ep: 3 })
+  await e.sync()
+  e.setWatched(1, 4)
+  const first = hold(bgm, isWrite)
+  const a = e.flush()
+  await first.arrived
+  e.setWatched(1, 5)
+  e.setStatus(2, 'wish') // 另一部也在同一轮送走
+  const b = e.flush()
+  first.release()
+  await Promise.all([a, b])
+  assert.deepEqual([bgm.row('t', 1).ep, bgm.row('t', 2).type, e.get().waiting], [5, 1, 0])
+})
+
+// ── 换账号、断开 ────────────────────────────────────────────────
+
+test('换账号:上一个人的记录和待写回的改动都不进新账号,换回来还在', async () => {
+  const { bgm, e, rec } = await open()
+  bgm.put('t', 1, { type: 3, ep: 3, comment: '私密', private: true })
+  await e.sync()
+  bgm.offline = true
+  e.setRate(1, 9)
+  await e.flush()
+  bgm.offline = false
+  bgm.put('t2', 2, { type: 1 })
+  await e.login(account('t2', 'v')) // 令牌失效后不断开、直接换号
+  await e.sync(true)
+  assert.deepEqual([[...bgm.users.get('t2').items.keys()], rec().status, rec().memos], [[2], { 2: 'wish' }, {}])
+  assert.equal(bgm.log.filter((r) => r.token === 't2' && isWrite(r)).length, 0)
+
+  await e.login(account('t', 'u'))
+  assert.deepEqual([rec().status, rec().rates[1], bgm.row('t', 1).rate], [{ 1: 'watching' }, 9, 9])
+})
+
+test('断开后再连另一个账号:同样不混', async () => {
+  const { bgm, e, rec } = await open()
+  bgm.put('t', 1, { type: 3, ep: 3 })
+  await e.sync()
+  e.logout()
+  assert.equal(rec().status[1], 'watching', '断开后本机记录还在')
+  await e.login(account('t2', 'v'))
+  assert.deepEqual([rec().status, bgm.users.get('t2').items.size], [{}, 0])
+})
+
+test('断开账号:收藏、时间线缓存一并清掉;旧同步晚到的结果作废,不再发请求', async () => {
+  const { ls, bgm, e, rec } = await open()
+  bgm.put('t', 1, { type: 3, ep: 3 })
+  await e.sync()
+  for (const k of ['bgm:lib2:u', 'bgm:tl:u']) ls.setItem(`btt:cache:${k}`, '{}')
+  bgm.put('t', 2, { type: 3 })
+  const page = hold(bgm, isList)
+  const syncing = e.sync(true)
+  await page.arrived
+  e.logout()
+  const sent = bgm.log.length
+  page.release()
+  await syncing
+  await sleep(20)
+  assert.deepEqual([rec().status[2], e.get().account, e.get().busy], [undefined, null, false])
+  assert.ok(bgm.log.length <= sent + 1, '最多是已经在翻的那一页')
+  assert.deepEqual([...ls.data.keys()].filter((k) => /bgm/.test(k)), [])
+})
+
+test('批量写回途中换号:旧账号停下,不会拿旧身份发新账号的改动', async () => {
+  const { bgm, e } = await open()
+  e.setStatus(1, 'wish')
+  e.setStatus(2, 'wish')
+  const first = hold(bgm, isWrite)
+  const flushing = e.flush()
+  await first.arrived
+  const next = e.login(account('t2', 'v'))
+  first.release()
+  await Promise.all([flushing, next])
+  e.setStatus(2, 'watching')
+  await e.flush()
+  assert.deepEqual([...bgm.users.get('t').items.keys()], [1])
+  assert.deepEqual([[...bgm.users.get('t2').items.keys()], bgm.row('t2', 2).type], [[2], 3])
+})
+
+test('续期途中断开:账号不会自己回来', async () => {
+  const { ls, bgm, e } = await open({ signedIn: false })
+  globalThis.location = { origin: 'https://x.test' }
+  let reply
+  const real = bgm.fetch.bind(bgm)
+  globalThis.fetch = (url, init) =>
+    String(url) === 'oauth.json'
+      ? Promise.resolve(Response.json({ clientId: 'c', tokenProxy: 'https://x.test', redirectUri: 'https://x.test/' }))
+      : String(url).includes('/oauth/')
+        ? new Promise((r) => (reply = () => r(Response.json({ access_token: 't', refresh_token: 'r2' }))))
+        : real(String(url), init)
+  const syncing = e.login(account('old', 'u', { kind: 'oauth', refreshToken: 'r', expiresAt: Date.now() - 1000 }))
+  while (!reply) await sleep(5)
+  e.logout()
+  reply()
+  await syncing
+  assert.deepEqual([e.get().account, ls.getItem('btt:bgm')], [null, null])
+})
+
+// ── 多标签页 ────────────────────────────────────────────────────
+
+test('两个标签页同时改:各改各的都留下,后写的不抹掉先写的', async () => {
+  const { ls, store, e, rec, tab } = await open({ signedIn: false })
+  const b = tab()
+  e.setStatus(1, 'watching')
+  e.setWatched(1, 3)
+  b.store.update({ settings: { ...b.store.get().settings, tzMode: 'jst' } }) // 还没收到通知就写
+  b.e.setStatus(2, 'wish')
+  store.pull()
+  const disk = JSON.parse(ls.getItem('btt:v1'))
+  assert.deepEqual(disk.tracking.status, { 1: 'watching', 2: 'wish' })
+  assert.deepEqual([rec().status, rec().watched[1], store.get().settings.tzMode], [{ 1: 'watching', 2: 'wish' }, 3, 'jst'])
+  e.setStatus(2, null)
+  b.store.pull()
+  assert.deepEqual(b.rec().status, { 1: 'watching' }, '取消也跟着走')
+})
+
+test('两个标签页:一页送到的改动,另一页晚到的拉取盖不掉;同一条不会发两次', async () => {
+  const { bgm, e, rec, tab } = await open()
+  bgm.put('t', 1, { type: 3, ep: 1 })
+  await e.sync()
+  const b = tab()
+  const page = hold(bgm, (r) => isList(r) && r.query.get('type') === '3')
+  const syncing = b.e.sync(true)
+  await page.arrived
+  e.setWatched(1, 2)
+  await Promise.all([e.flush(), b.e.flush()])
+  page.release()
+  await syncing
+  b.store.pull()
+  assert.deepEqual([b.rec().watched[1], rec().watched[1], bgm.row('t', 1).ep], [2, 2, 2])
+  assert.equal(bgm.count('PATCH', /episodes$/), 1)
+})
+
+test('一页断开账号,另一页跟着断开,续期也不会把账号写回来', async () => {
+  const { ls, bgm, e, tab } = await open()
+  bgm.put('t', 1, { type: 3, ep: 1 })
+  const b = tab()
+  await b.e.sync()
+  e.logout()
+  b.e.follow()
+  await b.e.sync()
+  assert.deepEqual([b.e.get().account, ls.getItem('btt:bgm')], [null, null])
+})
+
+// ── 存储、升级、备份 ────────────────────────────────────────────
+
+test('存储满了:如实返回,改动退到内存仍能送出去;换号时收不下旧记录就不换', async () => {
+  const { ls, bgm, store, e, rec } = await open({ local: { status: { 2: 'wish' }, owner: 'u' } })
   ls.quota = 0
-  assert.equal(savePersisted(loadPersisted()), false)
-  box.enqueuePush(1, { type: 3 }, 3)
-  await box.drainQueue(acc)
+  e.setStatus(1, 'watching')
+  assert.equal(store.saved, false)
+  await e.flush()
   assert.equal(bgm.row('t', 1).type, 3)
+  assert.throws(() => e.login(account('t2', 'v')))
+  assert.deepEqual([rec().status, e.get().account.username], [{ 1: 'watching', 2: 'wish' }, 'u'])
+  ls.quota = Infinity
+  e.setWatched(1, 1)
+  assert.deepEqual([store.saved, JSON.parse(ls.getItem('btt:v1')).tracking.status[1]], [true, 'watching'], '腾出空间后把没存下的一起补上')
+})
+
+test('旧版升级:共用队列归当前账号,记录补上归属', async () => {
+  const { ls, bgm, e, rec } = await open({ local: { status: { 1: 'watching' } }, legacyQueue: { 1: { type: 3, ep: 4, tries: 2 } } })
+  assert.equal(rec().owner, 'u')
+  await e.sync()
+  assert.deepEqual([bgm.row('t', 1).ep, ls.getItem('btt:bgm:queue')], [4, null])
+})
+
+test('备份:带上操作日志和讨论会标记,不带令牌;坏文件和坏字段拦下来', async () => {
+  const { ls, store, e } = await open()
+  const { makeBackup, readBackup, restoreBackup } = await load('/src/lib/backup.ts')
+  e.setStatus(1, 'watching')
+  ls.setItem('btt:log', '[{"id":1}]')
+  ls.setItem('btt:discuss:202701', '{"5":"wish"}')
+  ls.setItem('btt:room:host:202701', '{"hostKey":"secret"}')
+  const text = makeBackup(store.get())
+  assert.doesNotMatch(text, /"token"|hostKey/)
+
+  ls.clear()
+  assert.equal(restoreBackup(readBackup(text)), true)
+  assert.deepEqual([JSON.parse(ls.getItem('btt:v1')).tracking.status, ls.getItem('btt:log'), ls.getItem('btt:discuss:202701')], [{ 1: 'watching' }, '[{"id":1}]', '{"5":"wish"}'])
+
+  for (const bad of ['不是 JSON', '[]', '{"settings":1,"tracking":2}', '{"settings":{}}']) assert.throws(() => readBackup(bad), /有效的备份/)
+  const { data } = readBackup(JSON.stringify({ settings: { lang: 'xx', theme: 'light', friends: 'a' }, tracking: { status: { 1: 'wish', 2: 'nope', x: 'wish' }, rates: { 1: 99 } } }))
+  assert.deepEqual([data.settings.lang === 'xx', data.settings.theme, data.settings.friends, data.tracking.status, data.tracking.rates], [false, 'light', [], { 1: 'wish' }, {}])
 })
 
 test('续期:先读站点配置再判断过期;断网不判失效,bgm 拒绝才判', async () => {

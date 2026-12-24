@@ -5,7 +5,7 @@
  * 2026-09 v0 后端整体 502 时,登录/同步/统计全部改走 p1;v0 一恢复自动切回。
  *
  * 规则:v0 回 5xx 或浏览器层失败 → 记为"v0 不可用"10 分钟,期间直接走 p1,不再每次先撞一下;
- *       p1 转发不存在(GitHub Pages 镜像)→ 维持 v0 的原始错误,让上层照旧提示。
+ *       p1 转发不存在(GitHub Pages 镜像)或也不通 → 维持 v0 的原始错误,下次照样先试 v0。
  */
 import { bgmFetch, timed } from './api'
 
@@ -72,7 +72,10 @@ export async function withP1Fallback<T>(viaV0: () => Promise<T>, viaP1: () => Pr
   try {
     return await viaP1()
   } catch (e) {
-    if (e instanceof P1Unavailable) throw new Error(v0Err?.message ?? lastV0Error)
+    if (e instanceof P1Unavailable) {
+      v0DownUntil = 0 // 没有别的路可走,冷却只会让唯一的接口白等十分钟
+      throw new Error(v0Err?.message ?? lastV0Error)
+    }
     throw e
   }
 }

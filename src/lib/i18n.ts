@@ -486,6 +486,17 @@ const DICT: Record<string, [string, string, string]> = {
     '読み込むと、この端末の記録と設定を上書きします({n}作品分)。続行しますか?',
     'Importing will overwrite local data & settings ({n} tracked shows). Continue?',
   ],
+  '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态)。当前已连接 Bangumi 账号,bgm.tv 上已有的收藏在同步后仍以 bgm.tv 为准。确定导入?': [
+    '匯入將覆蓋本機的追番記錄與設定(備份含 {n} 部追番狀態)。目前已連接 Bangumi 帳號,bgm.tv 上已有的收藏在同步後仍以 bgm.tv 為準。確定匯入?',
+    '読み込むと、この端末の記録と設定を上書きします({n}作品分)。Bangumi アカウントに接続中のため、bgm.tv にあるコレクションは同期後に bgm.tv の内容へ戻ります。読み込みますか?',
+    'Importing will overwrite local data & settings ({n} tracked shows). You are connected to Bangumi, so shows already in your bgm.tv collection will follow bgm.tv again after the next sync. Import?',
+  ],
+  '备份属于账号 @{a},当前连接的是 @{b}。请先断开账号再导入。': [
+    '備份屬於帳號 @{a},目前連接的是 @{b}。請先斷開帳號再匯入。',
+    'このバックアップは @{a} のものですが、接続中のアカウントは @{b} です。切断してから読み込んでください。',
+    'This backup belongs to @{a}, but you are connected as @{b}. Disconnect first, then import.',
+  ],
+  浏览器存储空间不足: ['瀏覽器儲存空間不足', 'ブラウザの保存容量が不足しています', 'Browser storage is full'],
   '导入失败:{e}': ['匯入失敗:{e}', '読み込み失敗:{e}', 'Import failed: {e}'],
   不是有效的备份文件: ['不是有效的備份檔案', '有効なバックアップではありません', 'Not a valid backup file'],
 
@@ -585,6 +596,11 @@ const DICT: Record<string, [string, string, string]> = {
   '验证失败,请检查网络后重试': ['驗證失敗,請檢查網路後重試', '確認に失敗。ネットワークをご確認ください', 'Verification failed — check your network'],
   'bgm.tv 接口暂时不可用,请稍后再试': ['bgm.tv 介面暫時無法使用,請稍後再試', 'bgm.tv API が一時的に利用できません。しばらくしてからお試しください', 'bgm.tv API is temporarily unavailable — try again later'],
   '无法连接 bgm.tv': ['無法連接 bgm.tv', 'bgm.tv に接続できません', 'cannot reach bgm.tv'],
+  '浏览器存储空间不足,无法切换账号。请清理浏览器存储空间后重试。': [
+    '瀏覽器儲存空間不足,無法切換帳號。請清理瀏覽器儲存空間後重試。',
+    'ブラウザの保存容量が不足し、アカウントを切り替えられません。保存領域を空けてから再試行してください。',
+    'Browser storage is full, so the account cannot be switched. Free up storage and try again.',
+  ],
   '已写回 {n} 条': ['已寫回 {n} 條', '{n}件を反映済み', '{n} pushed'],
   '{n} 条待写回': ['{n} 條待寫回', '{n}件が反映待ち', '{n} waiting to push'],
   '《{name}》写回失败:{e}': ['《{name}》寫回失敗:{e}', '「{name}」を反映できません:{e}', 'Could not push "{name}": {e}'],

@@ -45,7 +45,7 @@ async function viaProxy(path: string, init?: RequestInit): Promise<Response | nu
   try {
     const resp = await fetch(PROXY + path, timed(init, 12000))
     if (!resp.headers.get('X-Bgm-Proxy')) {
-      proxyMissing = true // 不是我们的代理在回话(镜像站的静态 404 / index.html)
+      if (resp.status < 500) proxyMissing = true // 不是我们的代理在回话(镜像站的静态 404 / index.html)
       return null
     }
     return resp

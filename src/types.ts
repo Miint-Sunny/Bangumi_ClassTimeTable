@@ -80,6 +80,7 @@ export interface Tracking {
   watched: Record<number, number> // subject id → 看到第几集
   rates: Record<number, number> // subject id → 我的评分 1~10(bgm 同一套语义)
   memos: Record<number, CollectMemo> // subject id → 标签/吐槽/可见性
+  owner?: string // 这份记录属于哪个 bgm 用户名;没连接过账号时为空
 }
 
 export interface Settings {
