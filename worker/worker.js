@@ -6,8 +6,8 @@
  * 授权码/refresh_token,补上 client_id + client_secret 转发给 bgm.tv,
  * 把响应原样传回。不落任何日志、不存任何令牌,进出都只在内存里。
  *
- * 部署形态(根目录 wrangler.toml):静态站点与本代理同域名 ——
- * 命中 dist/ 静态资源的请求直出,其余(/oauth/*)才进到这里,同源无需 CORS;
+ * 部署形态(根目录 wrangler.toml):静态站点与本代理同域名,同源无需 CORS。
+ * run_worker_first = true:所有请求先到这里,不归下列路由的原样交给静态资源。
  * ALLOWED_ORIGINS 仅在需要放行额外来源时填写。
  *
  * 路由:

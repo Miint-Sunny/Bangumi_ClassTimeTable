@@ -5,7 +5,7 @@ bangumi-data (https://github.com/bangumi-data/bangumi-data) 是一个按季度�
 元数据集，每条记录带多语言 titleTranslate 和 sites[].bangumi.id(即 Bangumi subject id)。
 我们用它做本地标题对齐，避免逐条调 Bangumi API —— 也能离线工作。
 
-数据走 jsDelivr CDN 拉取（不直接爬 Bangumi 网站），首次运行缓存到 bangumi/data.json，
+数据走 jsDelivr CDN 拉取（不直接爬 Bangumi 网站），首次运行缓存到 scripts/cache/bangumi-data.json，
 之后用本地文件；--refresh 强制重下。
 """
 
