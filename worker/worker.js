@@ -6,8 +6,8 @@
  * 授权码/refresh_token,补上 client_id + client_secret 转发给 bgm.tv,
  * 把响应原样传回。不落任何日志、不存任何令牌,进出都只在内存里。
  *
- * 部署形态(根目录 wrangler.toml):静态站点与本代理同域名 ——
- * 命中 dist/ 静态资源的请求直出,其余(/oauth/*)才进到这里,同源无需 CORS;
+ * 部署形态(根目录 wrangler.toml):静态站点与本代理同域名,同源无需 CORS。
+ * run_worker_first = true:所有请求先到这里,不归下列路由的原样交给静态资源。
  * ALLOWED_ORIGINS 仅在需要放行额外来源时填写。
  *
  * 路由:
@@ -15,7 +15,7 @@
  *   POST /oauth/token    { code, redirect_uri }          → 授权码换令牌
  *   POST /oauth/refresh  { refresh_token, redirect_uri } → 续期
  *   GET  /api/timeline?user=&limit=&until=    → 转发 bgm 新版 p1 公开时间线(未开 CORS,统计页"时间胶囊"用)
- *   GET/POST /api/bgm/<v0 路径|calendar>       → 转发 api.bgm.tv(前端直连失败时的同源兜底,透传 Authorization,不缓存私有请求)
+ *   GET/POST(分集进度另有 PATCH) /api/bgm/<v0 路径|calendar> → 转发 api.bgm.tv(前端直连失败时的同源兜底,透传 Authorization,不缓存私有请求)
  *   GET/PUT/PATCH /api/p1/<白名单路径>          → 转发 next.bgm.tv/p1(v0 故障时登录/同步/统计的替代通道;p1 未开 CORS,接受同一套令牌)
  *   POST /api/room · GET/POST /api/room/<code>… → 讨论会房间(Durable Object,见文件末尾 Room 类)
  *   其余                                       → 静态资源(ASSETS)
@@ -104,7 +104,10 @@ export default {
  * Authorization 原样透传、绝不缓存;公开 GET 边缘缓存 5 分钟。不落日志、不存令牌,进出都只在内存里。
  * 回包统一带 X-Bgm-Proxy: 1,前端据此区分"转发在回话"与"镜像站的静态 404 页"。
  */
-const BGM_ROUTES = [[/^\/(v0\/[\w\-.%~]+(\/[\w\-.%~]+)*|calendar)$/, ['GET', 'POST']]]
+const BGM_ROUTES = [
+  [/^\/v0\/users\/-\/collections\/\d{1,9}\/episodes$/, ['GET', 'POST', 'PATCH']], // 分集进度:v0 只有这一条用 PATCH 写
+  [/^\/(v0\/[\w\-.%~]+(\/[\w\-.%~]+)*|calendar)$/, ['GET', 'POST']],
+]
 const P1_ROUTES = [
   [/^\/me$/, ['GET']], // 令牌 → 身份
   [/^\/collections\/subjects$/, ['GET']], // 自己的收藏(含私有、进度)
