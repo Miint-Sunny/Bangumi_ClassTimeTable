@@ -43,6 +43,7 @@ type SortKey = 'date' | 'wish'
 type Loaded<T> = T | 'loading' | 'failed'
 
 const ONE_COLUMN = '(max-width: 860px)' // 与 discuss.css 的单栏断点一致
+const LEAD_FACTS = 3 // 手机上封面右侧只放前三项(首播、来源、制作公司),其余在封面下方占整行
 const marksKey = (season: string) => `btt:discuss:${season}`
 const posKey = (season: string) => `btt:discuss:pos:${season}`
 const readJson = <T,>(k: string, fallback: T): T => {
@@ -516,9 +517,9 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
                 <h3 className="dq-title">{displayName(cur)}</h3>
                 {subName(cur) && <div className="dq-jp">{subName(cur)}</div>}
                 <dl>
-                  {facts.map(([k, v]) =>
+                  {facts.map(([k, v], i) =>
                     v ? (
-                      <div key={k}>
+                      <div key={k} className={i < LEAD_FACTS ? 'lead' : undefined}>
                         <dt>{k}</dt>
                         <dd>{v}</dd>
                       </div>

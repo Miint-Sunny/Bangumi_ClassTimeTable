@@ -116,6 +116,28 @@ button.dq-row:hover { background: var(--hover); }
   .dq-table .tr > :nth-child(2) { display: none; }
   .dq-table .tr > span { padding: 8px; }
 }
+@media (max-width: 720px) {
+  .dq { padding-top: 8px; }
+  /* 页头:标题和说明各占一行,按钮同在第三行 */
+  .dq-head { gap: 8px; }
+  .dq-head h2, .dq-head > .dq-sub, .dq-head > .dq-err { width: 100%; }
+  .dq-head > .dq-sp { display: none; }
+  .dq-head > .iconbtn { padding: 0 10px; }
+  .dq-room { flex: 1 1 auto; padding-left: 10px; }
+  .dq-room .state { flex: 1; }
+  .dq-room b { margin: 0 2px 0 8px; letter-spacing: .04em; }
+  .dq-room .iconbtn { padding: 0 7px; }
+  /* 资料:封面占左列六行,最后一行吸收封面多出的高度;没有标 lead 的各项从封面下方起占整行 */
+  .dq-show { padding: 16px 16px 12px; }
+  .dq-show .top { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: repeat(5, auto) 1fr; gap: 4px 16px; }
+  .dq-show .tx, .dq-show dl { display: contents; }
+  .dq-show .dq-cover { grid-row: 1 / span 6; width: 112px; height: 157px; margin-bottom: 8px; }
+  .dq-show .tx > *, .dq-show dl > .lead { grid-column: 2; }
+  .dq-show .tx > .dq-sub, .dq-show dl > div:not(.lead) { grid-column: 1 / -1; }
+  .dq-show .dq-title { font-size: 20px; line-height: 27px; }
+  .dq-show .dq-jp { margin: 0 0 4px; font-size: 13px; }
+  .dq-show dl > div { grid-template-columns: 64px minmax(0, 1fr); gap: 8px; font-size: 14px; line-height: 22px; }
+}
 
 /* 手机投票页 */
 .dq-phone { box-sizing: border-box; max-width: 480px; min-height: 100dvh; margin: 0 auto; padding: 0 16px max(16px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
