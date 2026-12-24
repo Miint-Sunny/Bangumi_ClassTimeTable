@@ -15,7 +15,7 @@ import { closeRoom, createRoom, joinUrl, loadHostRoom, RoomError, roomState, sav
 import { QrSvg } from '../lib/qr'
 import { boardText, buildBoard, downloadBlob, renderBoardPng, TIER_LABEL, TIERS, type VoteNames } from '../lib/consensus'
 import { fmtSeason } from '../lib/seasons'
-import { displayName, subName, t, wdFull } from '../lib/i18n'
+import { fmtCount, displayName, subName, t, wdFull } from '../lib/i18n'
 
 interface Props {
   season: string // 下季 yyyymm
@@ -57,7 +57,7 @@ const isoWeekday = (iso: string) => {
   return wd === 0 ? 7 : wd
 }
 const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
-const fmtN = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)}w` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
+const fmtN = fmtCount
 
 export default function DiscussPage({ season, shows, tracking, settings, friends, hostNick, now, onSetStatus, onSubjectInfo, onClose }: Props) {
   const [sort, setSort] = useState<SortKey>('date')
@@ -216,13 +216,13 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
       setRoom(hr)
       saveHostRoom(season, hr)
     } catch (e) {
-      setRoomErr(e instanceof RoomError && e.message === 'no room service' ? t('镜像站没有房间服务,请用 bgmtimetable.com 打开') : t('开房间失败:{e}', { e: e instanceof Error ? e.message : String(e) }))
+      setRoomErr(e instanceof RoomError && e.message === 'no room service' ? t('镜像站点不支持房间功能，请访问 bgmtimetable.com') : t('无法创建房间：{e}', { e: e instanceof Error ? e.message : String(e) }))
     } finally {
       setRoomBusy(false)
     }
   }
   const endRoom = async () => {
-    if (!room || !window.confirm(t('关闭房间?参会者将无法再投票。'))) return
+    if (!room || !window.confirm(t('关闭房间？关闭后投票记录将被删除，无法恢复。'))) return
     try {
       await closeRoom(room.code, room.hostKey)
     } catch {}
@@ -237,7 +237,7 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     } catch {
-      window.prompt(t('复制这个链接发给大家'), joinUrl(room.code))
+      window.prompt(t('复制房间链接'), joinUrl(room.code))
     }
   }
 
@@ -313,7 +313,7 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
     return v
   }
   const board = useMemo(() => (boardOpen ? buildBoard(list, votesFor) : null), [boardOpen, list, rs, marks, friendWish, room]) // eslint-disable-line react-hooks/exhaustive-deps
-  const boardTitle = t('{s} 新番共识榜', { s: fmtSeason(season) })
+  const boardTitle = t('{s} 新番投票结果', { s: fmtSeason(season) })
   const copyBoard = async () => {
     if (!board) return
     const text = boardText(board, boardTitle, list.length)
@@ -322,7 +322,7 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
       setTextCopied(true)
       window.setTimeout(() => setTextCopied(false), 1500)
     } catch {
-      window.prompt(t('复制下面的文字'), text)
+      window.prompt(t('复制以下文本'), text)
     }
   }
   const exportBoard = async () => {
@@ -342,17 +342,17 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
         </button>
         <h2>{t('{s} 新番讨论会', { s: fmtSeason(season) })}</h2>
         <span className="sub">
-          {t('共 {n} 部', { n: list.length })} · {t('已过 {n} 部', { n: counts.seen })} · {t('想看 {a} · 观望 {b} · 跳过 {c}', { a: counts.wish, b: counts.maybe, c: counts.skip })}
+          {t('共 {n} 部', { n: list.length })} · {t('已选择 {n} 部', { n: counts.seen })} · {t('想看 {a} · 观望 {b} · 跳过 {c}', { a: counts.wish, b: counts.maybe, c: counts.skip })}
           {daysTo > 0 ? ` · ${t('距开播 {n} 天', { n: daysTo })}` : ''}
           {room ? ` · ${t('房间 {code}', { code: room.code })}` : ''}
         </span>
-        <button className="iconbtn st-refresh" onClick={() => setBoardOpen(true)} title={t('按大家的票分层:都想看 / 有人想看 / 观望 / 跳过')}>
-          📋 {t('共识榜')}
+        <button className="iconbtn st-refresh" onClick={() => setBoardOpen(true)}>
+          {t('投票结果')}
         </button>
       </div>
 
       {!cur ? (
-        <div className="st-empty">{t('暂无下季数据')}</div>
+        <div className="st-empty">{t('暂无下季番剧')}</div>
       ) : (
         <div className="dc-frame">
           <aside className="dc-agenda">
@@ -363,8 +363,8 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
               <span className="seg">
                 {(
                   [
-                    ['date', '按首播日'],
-                    ['wish', '按期待'],
+                    ['date', '按首播日期'],
+                    ['wish', '按想看人数'],
                   ] as [SortKey, string][]
                 ).map(([k, label]) => (
                   <button key={k} className={sort === k ? 'on' : ''} onClick={() => setSort(k)}>
@@ -392,7 +392,7 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
                 )
               })}
             </div>
-            <div className="dc-agenda-foot">{t('点行跳转,← → 翻页;点 = 每个人的态度(我 · 好友)')}</div>
+            <div className="dc-agenda-foot">{t('按 ← → 键切换番剧。圆点依次表示我和好友的选择。')}</div>
           </aside>
 
           <section className="dc-focus">
@@ -414,16 +414,16 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
                     <span className="k">{t('来源')}</span>
                     <span className="v">
                       {cur.sourceType ?? '—'}
-                      {cur.epsTotal ? ` · ${t('全 {n} 集', { n: cur.epsTotal })}` : ''}
+                      {cur.epsTotal ? ` · ${t('全 {n} 话', { n: cur.epsTotal })}` : ''}
                     </span>
                   </span>
                   <span>
-                    <span className="k">bgm</span>
-                    <span className="v pink">{cur.wish !== undefined ? t('期待 {n}', { n: fmtN(cur.wish) }) : '…'}</span>
+                    <span className="k">Bangumi</span>
+                    <span className="v pink">{cur.wish !== undefined ? t('{n} 人想看', { n: fmtN(cur.wish) }) : '…'}</span>
                     {cur.ratingTotal ? <span className="v soft"> · {t('{n} 人评分', { n: cur.ratingTotal })}</span> : null}
                   </span>
                 </div>
-                {staffLines(cur.id) ?? <div className="dc-kv soft">{t(noStaff.has(cur.id) ? 'bgm.tv 暂时没给出制作信息' : '制作/声优载入中…')}</div>}
+                {staffLines(cur.id) ?? <div className="dc-kv soft">{t(noStaff.has(cur.id) ? '无法加载制作和声优信息' : '正在加载制作和声优信息…')}</div>}
                 {(cur.tags?.length || info?.hotTags?.length) ? (
                   <div className="dc-tags">
                     {(cur.tags?.length ? cur.tags : (info?.hotTags ?? []).slice(0, 6)).map((tag) => (
@@ -448,19 +448,19 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
                 </a>
               )}
               <a href={`https://bgm.tv/subject/${cur.id}`} target="_blank" rel="noopener noreferrer">
-                bgm
+                Bangumi
               </a>
               <a href={`https://search.bilibili.com/bangumi?keyword=${encodeURIComponent(cur.nameCn)}`} target="_blank" rel="noopener noreferrer">
-                {t('B站番剧')}
+                {t('哔哩哔哩番剧')}
               </a>
               <a href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(cur.nameCn)}`} target="_blank" rel="noopener noreferrer">
-                {t('B站搜索')}
+                {t('哔哩哔哩搜索')}
               </a>
             </div>
 
             <div className="dc-bar">
               <span className="dc-me">
-                <span className="k">{t('我')}</span>
+                <span className="k">{t('我的选择')}</span>
                 {MARKS.map((m) => (
                   <button key={m} className={'dc-mark ' + m + (myMark(cur.id) === m ? ' on' : '')} onClick={() => setMark(cur.id, m)}>
                     {t(MARK_LABEL[m])}
@@ -468,11 +468,11 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
                 ))}
               </span>
               <span className="dc-them">
-                <span className="k">{t('大家')}</span>
+                <span className="k">{t('参与者')}</span>
                 {room ? (
                   <>
                     <span className="dc-room">
-                      <button className="dc-qr-mini" onClick={() => setQrOpen(true)} title={t('扫码进入房间')}>
+                      <button className="dc-qr-mini" onClick={() => setQrOpen(true)} title={t('扫描二维码进入房间')}>
                         <QrSvg text={joinUrl(room.code)} px={52} />
                       </button>
                       <b title={joinUrl(room.code)}>{room.code}</b>
@@ -494,20 +494,20 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
                     })}
                   </>
                 ) : (
-                  <button className="iconbtn" disabled={roomBusy} onClick={openRoom} title={t('开一个房间,大家用手机链接投票')}>
-                    {roomBusy ? '…' : t('开房间')}
+                  <button className="iconbtn" disabled={roomBusy} onClick={openRoom} title={t('创建房间后，参与者可通过链接投票')}>
+                    {roomBusy ? '…' : t('创建房间')}
                   </button>
                 )}
                 {roomErr && <span className="soft">{roomErr}</span>}
                 {friends.length > 0 ? (
                   <>
                     <span className="dc-pill wish">
-                      {t('bgm 想看')} {(friendWish.get(cur.id) ?? []).join(' · ') || '—'}
+                      {t('Bangumi 想看')} {(friendWish.get(cur.id) ?? []).join(' · ') || '—'}
                     </span>
                     {friendState === 'loading' && <span className="soft">…</span>}
                   </>
                 ) : (
-                  !room && <span className="soft">{t('在「设置 → 好友」里填上 bgm 用户名,这里会显示他们的想看')}</span>
+                  !room && <span className="soft">{t('在“设置 > 好友”中添加好友后，可显示好友想看的番剧')}</span>
                 )}
               </span>
               <span className="dc-nav">
@@ -528,7 +528,7 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
             <QrSvg text={joinUrl(room.code)} px={320} />
             <div className="code">{room.code}</div>
             <div className="url">{joinUrl(room.code)}</div>
-            <div className="soft">{t('扫码或打开链接,填昵称即可投票')}</div>
+            <div className="soft">{t('扫描二维码或打开链接，输入昵称后即可投票')}</div>
           </div>
         </div>
       )}
@@ -536,24 +536,24 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
         <div className="dc-overlay" onClick={() => setBoardOpen(false)}>
           <div className="dc-board" onClick={(e) => e.stopPropagation()}>
             <div className="dc-board-head">
-              <h3>📋 {boardTitle}</h3>
+              <h3>{boardTitle}</h3>
               <span className="sub">
-                {board.people.length ? `${t('{n} 人参与:{names}', { n: board.people.length, names: board.people.join(' · ') })} · ` : ''}
-                {t('已过 {n} 部', { n: list.length - board.unvoted })} / {list.length}
+                {board.people.length ? `${t('{n} 人参与：{names}', { n: board.people.length, names: board.people.join(' · ') })} · ` : ''}
+                {t('已投票 {n} 部', { n: list.length - board.unvoted })} / {list.length}
               </span>
               <span className="dc-board-actions">
                 <button className="iconbtn" onClick={copyBoard}>
                   {textCopied ? t('已复制') : t('复制文本')}
                 </button>
                 <button className="iconbtn" disabled={exporting} onClick={exportBoard}>
-                  {exporting ? t('导出中…') : t('导出图片')}
+                  {exporting ? t('正在导出…') : t('导出图片')}
                 </button>
                 <button className="iconbtn" onClick={() => setBoardOpen(false)}>
                   {t('关闭')}
                 </button>
               </span>
             </div>
-            {board.rows.length === 0 && <div className="st-empty">{t('还没有人表态')}</div>}
+            {board.rows.length === 0 && <div className="st-empty">{t('暂无投票')}</div>}
             {TIERS.map((tier) => {
               const rows = board.rows.filter((r) => r.tier === tier)
               if (!rows.length) return null
@@ -579,11 +579,11 @@ export default function DiscussPage({ season, shows, tracking, settings, friends
                 </div>
               )
             })}
-            <div className="foot">{board.unvoted ? t('未过 {n} 部', { n: board.unvoted }) : ''}</div>
+            <div className="foot">{board.unvoted ? t('未投票 {n} 部', { n: board.unvoted }) : ''}</div>
           </div>
         </div>
       )}
-      <p className="pv-foot">{t('名单来自 bangumi-data 与 yuc.wiki 新番表,封面/期待/简介/制作/声优来自 bgm.tv;好友的想看来自其 bgm 公开收藏,每天更新一次。想看会同步到你的 bgm 收藏,观望/跳过只存本机。')}</p>
+      <p className="pv-foot">{t('“想看”将同步至 Bangumi 收藏，“观望”和“跳过”仅保存在本机。好友数据每日更新。')}</p>
     </div>
   )
 }

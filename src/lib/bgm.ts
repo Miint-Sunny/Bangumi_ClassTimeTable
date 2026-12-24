@@ -124,7 +124,7 @@ async function collectRemote(page: Pager, size: number, row: (raw: any) => Remot
     const maxRows = type === 2 ? 1000 : 500
     for (let offset = 0; offset < maxRows; offset += size) {
       const resp = await page(type, offset)
-      if (!resp.ok) throw new Error(`拉取收藏(type=${type}): HTTP ${resp.status}`)
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
       let pastCutoff = false
       for (const raw of data.data ?? []) {
@@ -413,7 +413,7 @@ async function collectLibrary(page: Pager, size: number, row: (raw: any, type: L
         break
       }
       const resp = await page(type, offset)
-      if (!resp.ok) throw new Error(`拉取收藏(type=${type}): HTTP ${resp.status}`)
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
       const rows: any[] = data.data ?? []
       for (const raw of rows) items.push(row(raw, type))

@@ -38,7 +38,7 @@ export async function fetchSeasonList(): Promise<string[]> {
 
 export async function fetchSeasonPack(yyyymm: string): Promise<Show[]> {
   const resp = await fetch(`${import.meta.env.BASE_URL}data/season-${yyyymm}.json`)
-  if (!resp.ok) throw new Error(`季度数据包 ${yyyymm} 加载失败(HTTP ${resp.status})`)
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   const data = await resp.json()
   return (data.shows ?? []).map(
     (s: any): Show => ({

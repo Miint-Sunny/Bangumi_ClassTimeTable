@@ -21,6 +21,4 @@ export function weightedScore(score?: number, total?: number): number | undefine
 export const MIN_VOTES = 10
 
 /** 评分人数紧凑显示:987 → "987",1234 → "1.2k" */
-export function fmtVotes(n: number): string {
-  return n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n)
-}
+export { fmtCount as fmtVotes } from './i18n'

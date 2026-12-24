@@ -13,9 +13,9 @@ const CHANGELOG: LogEntry[] = [
   {
     d: '2026-12-22',
     x: {
-      'zh-Hans': '课表重排:晚间按小时一行、每张卡片自己标时刻,白天档和时刻未定的收成封面墙(在追的始终是大卡片),打开就停在「现在」,一周从九屏多缩到三屏以内;首播、最终话在封面上有角标,停更和已完结的收在表下。月视图改成封面月历。手机上默认看今天、七天课表一屏放下。下季前瞻改为每天自动收录,带精确时刻、封面和想看人数,还能用月历看开播日。修复:点「日」「月」会卡死;哆啦A梦等长寿番一直显示「本周无」;讨论会房间关了参会者看不到。首次打开的下载量从约 1.3 MB 降到不到 0.2 MB,bgm 接口挂掉时课表照常打开',
-      'zh-Hant': '課表重排:晚間按小時一行、每張卡片自己標時刻,白天檔和時刻未定的收成封面牆(在追的始終是大卡片),打開就停在「現在」,一週從九屏多縮到三屏以內;首播、最終話在封面上有角標,停更和已完結的收在表下。月視圖改成封面月曆。手機上預設看今天、七天課表一屏放下。下季前瞻改為每天自動收錄,帶精確時刻、封面和想看人數,還能用月曆看開播日。修復:點「日」「月」會卡死;哆啦A夢等長壽番一直顯示「本週無」;討論會房間關了參會者看不到。首次打開的下載量從約 1.3 MB 降到不到 0.2 MB,bgm 介面掛掉時課表照常打開',
-      ja: '週間表を組み直し:夜は 1 時間 1 行で各カードに時刻を表示、昼間と時刻未定は表紙の壁に集約(視聴中は常に大きいカード)、開くと「現在」の位置から始まり、9 画面以上あった 1 週間が 3 画面以内に。初回・最終回は表紙に帯、休止と放送終了は表の下へ。月表示は表紙カレンダーに。スマホでは初期表示が今日になり、7 日分が 1 画面に収まります。次期の先取りは毎日自動収録になり、正確な時刻・表紙・期待数つき、放送開始日を月表示でも確認可能。修正:「日」「月」で固まる、ドラえもんなどの長寿作品が常に「今週なし」、座談会ルームを閉じても参加者に伝わらない。初回の通信量は約 1.3 MB から 0.2 MB 未満に、bgm の API が落ちていても表は開きます',
+      'zh-Hans': '周课表的当前时间线横穿整周，打开后定位到当前时间；片名显示更完整，在追的番剧以淡粉底色标示；本周无更新和已完结的番剧列在表格下方。日课表按时刻、片名、话数、评分和观看进度分列。月视图改为封面月历。下季前瞻每日自动更新，包含放送时间、封面和想看人数。修复：部分情况下无法打开日视图和月视图；长寿番剧误显示为本周无更新；房间关闭后参与者页面未更新。首次打开的下载量由约 1.3 MB 降至 0.2 MB 以内；Bangumi 服务不可用时仍可打开课表',
+      'zh-Hant': '週課表的目前時間線橫穿整週，開啟後定位到目前時間；片名顯示更完整，在追的番劇以淡粉底色標示；本週無更新和已完結的番劇列在表格下方。日課表按時刻、片名、話數、評分和觀看進度分列。月檢視改為封面月曆。下季前瞻每日自動更新，包含放送時間、封面和想看人數。修正：部分情況下無法開啟日檢視和月檢視；長壽番劇誤顯示為本週無更新；房間關閉後參與者頁面未更新。首次開啟的下載量由約 1.3 MB 降至 0.2 MB 以內；Bangumi 服務無法使用時仍可開啟課表',
+      ja: '週間表の現在時刻の線が週全体を横断し、開くと現在時刻の位置から始まります。タイトルの表示を拡大し、視聴中の作品は淡いピンクの背景で表示。今週更新のない作品と放送終了の作品は表の下にまとめました。日表示は時刻・タイトル・話数・評価・視聴進捗の列に分割。月表示は表紙カレンダーに変更。次期の先取りは毎日自動更新され、放送時刻・表紙・期待数を表示します。修正:日表示と月表示が開けないことがある問題、長寿作品が「今週更新なし」と表示される問題、ルーム終了後に参加者の画面が更新されない問題。初回の通信量は約 1.3 MB から 0.2 MB 未満に。Bangumi のサービスが利用できないときも表を開けます',
       en: 'Timetable re-laid out: one row per hour in the evening with the exact time on each card, daytime and time-TBA shows folded into a wall of covers (shows you follow always stay full-size), and it opens at “now” — a week shrinks from nine-plus screens to under three. Premieres and finales get a ribbon on the cover; paused and finished shows move below the table. Month view is now a cover calendar. On phones, today is the default view and all seven days fit one screen. Next season is now collected automatically every day with exact times, covers and wish counts, and has a premiere calendar. Fixed: Day / Month views freezing; long-runners like Doraemon always showing “off this week”; participants not seeing that a discussion room had closed. First load drops from about 1.3 MB to under 0.2 MB, and the timetable still opens when the bgm API is down',
     },
   },
@@ -275,9 +275,9 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
 
         <div className="about-head">
           <h2>{t('番组课表')}</h2>
-          <div className="tagline">{t('像课表一样追番。')}</div>
+          <div className="tagline">{t('番剧放送课表与追番记录')}</div>
           <div className="ver">
-            {t('版本 {v}', { v: __APP_VERSION__ })} · bgmtimetable.com · {t('以 MIT 协议开源')}
+            {t('版本 {v}', { v: __APP_VERSION__ })} · bgmtimetable.com · {t('基于 MIT 许可证开源')}
           </div>
         </div>
 
@@ -288,17 +288,17 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
             </svg>
             {t('GitHub 仓库')}
           </a>
-          <a className="iconbtn" href={`${REPO}/issues/new`} target="_blank" rel="noreferrer" title={t('用得不顺、数据不对、想要新功能,都欢迎')}>
-            {t('🐛 反馈问题')}
+          <a className="iconbtn" href={`${REPO}/issues/new`} target="_blank" rel="noreferrer" title={t('报告问题或提出功能建议')}>
+            {t('反馈问题')}
           </a>
         </div>
 
         <div className="set-note about-credit">
-          {t('数据来自 Bangumi、bangumi-data、番組維基(bgm.wiki)与 yuc.wiki,感谢各社区的维护者。')}
+          {t('数据来自 Bangumi、bangumi-data、番組維基（bgm.wiki）与 yuc.wiki，感谢各社区的维护者。')}
         </div>
 
         <div className="dm-sec">
-          <div className="sec-t">{t('更新历史')}</div>
+          <div className="sec-t">{t('更新记录')}</div>
           <div className="changelog">
             {CHANGELOG.map((e, i) => (
               <div key={i} className="cl-row">

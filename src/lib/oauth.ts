@@ -6,6 +6,7 @@
  * 站点根目录存在 oauth.json 时,设置页才显示一键登录;个人令牌登录始终可用。
  * 两种方式取得的令牌走完全相同的同步逻辑(lib/bgm.ts)。
  */
+import { t } from './i18n'
 import type { BgmAccount } from '../types'
 import { verifyToken } from './bgm'
 
@@ -79,7 +80,7 @@ export async function completeOauthLogin(conf: OauthConf): Promise<BgmAccount | 
     sessionStorage.removeItem(STATE_KEY)
   } catch {}
   history.replaceState(null, '', location.pathname) // 先清 URL,防止刷新重放授权码
-  if (!expect || params.get('state') !== expect) throw new Error('state 校验失败,请重新登录')
+  if (!expect || params.get('state') !== expect) throw new Error(t('授权信息已失效，请重新登录'))
   const tok = await proxy(conf, '/oauth/token', { code, redirect_uri: conf.redirectUri })
   const me = await verifyToken(tok.access_token)
   return {

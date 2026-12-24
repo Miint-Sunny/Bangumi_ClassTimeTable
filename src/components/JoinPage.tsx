@@ -38,12 +38,12 @@ export default function JoinPage({ code, shows, onSubjectInfo, onClose }: Props)
 
   const explain = (e: unknown): string => {
     if (e instanceof RoomError) {
-      if (e.message === 'no room service') return t('镜像站没有房间服务,请用 bgmtimetable.com 打开')
+      if (e.message === 'no room service') return t('镜像站点不支持房间功能，请访问 bgmtimetable.com')
       if (e.status === 404) return t('房间不存在或已过期')
       if (e.status === 429) return t('房间人数已满')
-      return `${t('出错了')}: ${e.message}`
+      return t('无法连接房间：{e}', { e: e.message })
     }
-    return String(e instanceof Error ? e.message : e)
+    return t('无法连接房间，请检查网络连接后重试')
   }
 
   const join = async () => {
@@ -76,7 +76,7 @@ export default function JoinPage({ code, shows, onSubjectInfo, onClose }: Props)
       } catch (e) {
         if (!alive) return
         if (e instanceof RoomError && e.status === 404) {
-          setErr(t('房间已结束'))
+          setErr(t('房间已关闭'))
           setJoined(false)
         }
       }
@@ -115,19 +115,19 @@ export default function JoinPage({ code, shows, onSubjectInfo, onClose }: Props)
     <div className="join-page">
       <div className="jp-head">
         <span className="jp-code">
-          🗣 {t('房间 {code}', { code })}
+          {t('房间 {code}', { code })}
         </span>
         {rs && <span className="soft">{t('{n} 人在线', { n: rs.members.length })}</span>}
       </div>
 
       {!joined ? (
         <div className="jp-card jp-form">
-          <label htmlFor="jp-nick">{t('你的昵称')}</label>
+          <label htmlFor="jp-nick">{t('昵称')}</label>
           <input
             id="jp-nick"
             value={nick}
             maxLength={16}
-            placeholder={t('大家认得出你的名字')}
+            placeholder={t('最多 16 个字符')}
             onChange={(e) => setNick(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && join()}
             autoFocus
@@ -136,19 +136,19 @@ export default function JoinPage({ code, shows, onSubjectInfo, onClose }: Props)
             {busy ? '…' : t('进入房间')}
           </button>
           {err && <div className="jp-err">{err}</div>}
-          <div className="soft">{t('不用登录,昵称只存在你的手机上;主持人翻页时这里会自动跟着切。')}</div>
+          <div className="soft">{t('无需登录。昵称和投票对房间内所有人可见，房间 24 小时无活动后自动删除。')}</div>
         </div>
       ) : err ? (
         <div className="jp-card">
           <div className="jp-err">{err}</div>
         </div>
       ) : !rs?.current ? (
-        <div className="jp-card jp-wait">{t('等待主持人开始…')}</div>
+        <div className="jp-card jp-wait">{t('正在等待主持人开始…')}</div>
       ) : !cur ? (
         <div className="jp-card jp-wait">…</div>
       ) : (
         <div className="jp-card jp-show">
-          <div className="jp-pos">{pos > 0 ? t('第 {i} / {n} 部', { i: pos, n: rs.order.length }) : ''}</div>
+          <div className="jp-pos">{pos > 0 ? t('第 {i} 部，共 {n} 部', { i: pos, n: rs.order.length }) : ''}</div>
           {cur.image ? <img className="jp-cover" src={cur.image} alt="" /> : <div className="jp-cover ph">{displayName(cur).slice(0, 1)}</div>}
           <div className="jp-title">{displayName(cur)}</div>
           {subName(cur) && <div className="jp-sub">{subName(cur)}</div>}
@@ -156,7 +156,7 @@ export default function JoinPage({ code, shows, onSubjectInfo, onClose }: Props)
             {cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}${cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}` : t('日期待定')}
             {cur.web ? ` · ${t('网络放送')}` : ''}
             {cur.sourceType ? ` · ${cur.sourceType}` : ''}
-            {cur.wish !== undefined ? ` · ${t('期待 {n}', { n: cur.wish })}` : ''}
+            {cur.wish !== undefined ? ` · ${t('{n} 人想看', { n: cur.wish })}` : ''}
           </div>
           <div className="jp-votes">
             {VOTES.map((v) => (

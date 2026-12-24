@@ -229,7 +229,7 @@ export async function fetchUserWatching(username: string): Promise<FriendCollect
   let offset = 0
   for (let page = 0; page < 3; page++) {
     const resp = await bgmFetch(`/v0/users/${encodeURIComponent(username)}/collections?subject_type=2&type=3&limit=50&offset=${offset}`)
-    if (!resp.ok) throw new Error(`用户 ${username}: HTTP ${resp.status}`)
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
     const data = await resp.json()
     for (const c of data.data ?? []) {
       out.push({ subjectId: c.subject_id, ep: c.ep_status ?? 0, updatedAt: c.updated_at })

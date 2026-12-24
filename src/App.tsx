@@ -88,9 +88,9 @@ const FILTERS: { k: Filter; label: string }[] = [
 ]
 
 const CONT_OPTS: { k: Continuity; label: string; title: string }[] = [
-  { k: 'new', label: '本季新番', title: '本季新开播' },
-  { k: 'carry', label: '上季续播', title: '上季开播、本季继续(季初已播 ≤20 集)' },
-  { k: 'long', label: '长期放送', title: '年番/多年番(季初已播 >20 集)' },
+  { k: 'new', label: '本季新番', title: '本季开播' },
+  { k: 'carry', label: '上季续播', title: '上季开播，本季继续播出，本季开始前已播出不超过 20 话' },
+  { k: 'long', label: '长期放送', title: '本季开始前已播出超过 20 话' },
 ]
 
 /** Show.region → 筛选类:实锤日本 / 中国 / 其他海外 / 拿不准 */
@@ -98,10 +98,10 @@ const regionClass = (r: string | undefined): RegionClass =>
   r === undefined ? 'jp' : r === 'cn' ? 'cn' : r === 'unknown' ? 'unknown' : 'other'
 
 const REG_OPTS: { k: RegionClass; label: string; title: string }[] = [
-  { k: 'jp', label: '日本', title: '有实锤的日本动画(bangumi-data/yuc 收录,或 bgm 官方产地标注)' },
-  { k: 'cn', label: '中国', title: '国创(bgm 官方产地标注)' },
-  { k: 'other', label: '其他地区', title: '欧美/韩国等海外作品' },
-  { k: 'unknown', label: '未知', title: '暂无可靠产地信号,不硬归类;每日自动复查,有实锤后自动归位' },
+  { k: 'jp', label: '日本', title: '已确认产地为日本' },
+  { k: 'cn', label: '中国', title: '已确认产地为中国' },
+  { k: 'other', label: '其他地区', title: '欧美、韩国等其他地区' },
+  { k: 'unknown', label: '未知', title: '产地尚未确认，数据每日更新' },
 ]
 
 const REP_OPTS: { v: number; label: string }[] = [
@@ -477,7 +477,7 @@ export default function App() {
             m.set(user, { ep: c.ep, updatedAt: c.updatedAt })
           }
         } catch (e) {
-          errs[user] = e instanceof Error && e.message.includes('404') ? '用户不存在或收藏不公开' : '拉取失败'
+          errs[user] = e instanceof Error && e.message.includes('404') ? '用户不存在或收藏未公开' : '无法加载'
         }
         if (!alive) return
       }
@@ -826,7 +826,7 @@ export default function App() {
 
   const subPage = (el: ReactNode) => (
     <ErrorBoundary key={page} onBack={() => gotoPage('timetable')}>
-      <Suspense fallback={<div className="loading">{t('载入中…')}</div>}>{el}</Suspense>
+      <Suspense fallback={<div className="loading">{t('正在加载…')}</div>}>{el}</Suspense>
     </ErrorBoundary>
   )
 
@@ -869,8 +869,8 @@ export default function App() {
             groups={[
               {
                 options: [
-                  { value: 'live', label: `${season.label}${t('(当季)')}` },
-                  ...(upcoming ? [{ value: upcoming.season, label: `${fmtSeason(upcoming.season)}${t('(下季)')}` }] : []),
+                  { value: 'live', label: `${season.label}${t('（当季）')}` },
+                  ...(upcoming ? [{ value: upcoming.season, label: `${fmtSeason(upcoming.season)}${t('（下季）')}` }] : []),
                 ],
               },
               ...Object.entries(
@@ -949,7 +949,7 @@ export default function App() {
               key={k}
               className={effView === k ? 'on' : ''}
               disabled={(archive || upcomingSel) && k === 'day'}
-              title={(archive || upcomingSel) && k === 'day' ? t('日视图仅当季可用') : undefined}
+              title={(archive || upcomingSel) && k === 'day' ? t('日视图仅支持当季') : undefined}
               onClick={() => changeView(k)}
             >
               {t(label)}
@@ -960,7 +960,7 @@ export default function App() {
         {phone ? (
           <Dropdown
             className={`chip chip-dd${filter === 'all' ? '' : ' on'}`}
-            title={t('显示哪些番')}
+            title={t('显示范围')}
             value={filter}
             onChange={(v) => setFilter(v as Filter)}
             groups={[{ options: FILTERS.map((f) => ({ value: f.k, label: t(f.label) })) }]}
@@ -976,7 +976,7 @@ export default function App() {
         <span className="adv-wrap">
           <button
             className={`chip${advCount > 0 ? ' on' : ''}`}
-            title={t('范围 / 产地 / 口碑 / 来源 / 题材')}
+            title={t('按范围、产地、评分、来源或题材筛选')}
             onClick={() => setAdvOpen((v) => !v)}
           >
             {t('筛选')}
@@ -1017,7 +1017,7 @@ export default function App() {
                 </div>
               )}
               <div className="fp-row">
-                <span className="fp-t">{t('口碑')}</span>
+                <span className="fp-t">{t('评分')}</span>
                 <span className="seg small">
                   {REP_OPTS.map((o) => (
                     <button key={o.v} className={repMin === o.v ? 'on' : ''} onClick={() => setRepMin(o.v)}>
@@ -1025,7 +1025,7 @@ export default function App() {
                     </button>
                   ))}
                 </span>
-                <span className="fp-hint">{t('按评分人数加权,小样本高分不虚高')}</span>
+                <span className="fp-hint">{t('按评分人数加权计算')}</span>
               </div>
               {facets.src.length > 0 && (
                 <div className="fp-row">
@@ -1083,7 +1083,7 @@ export default function App() {
           <input
             type="search"
             className="search"
-            placeholder={t('搜索标题 / 标签…')}
+            placeholder={t('搜索标题或标签')}
             value={query}
             autoFocus={phone}
             onChange={(e) => setQuery(e.target.value)}
@@ -1162,7 +1162,7 @@ export default function App() {
         </div>
       ) : effShows === null ? (
         <div className="loading">
-          {archive ? t('正在加载 {s} 归档…', { s: fmtSeason(seasonSel) }) : t('正在拉取本季放送表…')}
+          {archive ? t('正在加载 {s}课表…', { s: fmtSeason(seasonSel) }) : t('正在加载本季课表…')}
         </div>
       ) : (
         <div className="content-row">

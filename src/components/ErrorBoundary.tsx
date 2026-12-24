@@ -18,7 +18,7 @@ export default class ErrorBoundary extends Component<Props, { failed: boolean }>
     if (!this.state.failed) return this.props.children
     return (
       <div className="error-box">
-        {t('这一页没能打开,可能是网站刚更新,或者网络断了。')}
+        {t('无法打开此页面。请检查网络连接，然后刷新页面。')}
         <div className="error-actions">
           <button className="iconbtn accent" onClick={() => location.reload()}>
             {t('刷新')}

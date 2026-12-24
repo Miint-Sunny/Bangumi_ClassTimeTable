@@ -23,7 +23,7 @@ export interface Board {
 }
 
 export const TIERS: Tier[] = ['all', 'some', 'maybe', 'skip']
-export const TIER_LABEL: Record<Tier, string> = { all: '都想看', some: '有人想看', maybe: '观望', skip: '跳过' }
+export const TIER_LABEL: Record<Tier, string> = { all: '全员想看', some: '部分想看', maybe: '观望', skip: '跳过' }
 const VOTE_LABEL = { wish: '想看', maybe: '观望', skip: '跳过' } as const
 
 const md = (iso?: string) => (iso ? `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}` : '')
@@ -63,8 +63,8 @@ const voteLine = (v: VoteNames, sep = ' | ') =>
 /** 发群用的纯文本 */
 export function boardText(board: Board, title: string, total: number): string {
   const lines: string[] = [`🗣 ${title}`]
-  if (board.people.length) lines.push(t('{n} 人参与:{names}', { n: board.people.length, names: board.people.join(' · ') }))
-  lines.push(t('已过 {n} 部', { n: total - board.unvoted }) + ` / ${total}`, '')
+  if (board.people.length) lines.push(t('{n} 人参与：{names}', { n: board.people.length, names: board.people.join(' · ') }))
+  lines.push(t('已投票 {n} 部', { n: total - board.unvoted }) + ` / ${total}`, '')
   for (const tier of TIERS) {
     const rows = board.rows.filter((r) => r.tier === tier)
     if (!rows.length) continue
@@ -75,7 +75,7 @@ export function boardText(board: Board, title: string, total: number): string {
     }
     lines.push('')
   }
-  if (board.unvoted) lines.push(t('未过 {n} 部', { n: board.unvoted }))
+  if (board.unvoted) lines.push(t('未投票 {n} 部', { n: board.unvoted }))
   lines.push('bgmtimetable.com')
   return lines.join('\n')
 }
@@ -126,8 +126,8 @@ export async function renderBoardPng(board: Board, title: string, total: number)
   ctx.fillStyle = colors.soft
   ctx.font = `14px ${font}`
   const sub = [
-    board.people.length ? t('{n} 人参与:{names}', { n: board.people.length, names: board.people.join(' · ') }) : '',
-    `${t('已过 {n} 部', { n: total - board.unvoted })} / ${total}`,
+    board.people.length ? t('{n} 人参与：{names}', { n: board.people.length, names: board.people.join(' · ') }) : '',
+    `${t('已投票 {n} 部', { n: total - board.unvoted })} / ${total}`,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -169,7 +169,7 @@ export async function renderBoardPng(board: Board, title: string, total: number)
   y += 16
   ctx.fillStyle = colors.subtle
   ctx.font = `12px ${font}`
-  ctx.fillText([board.unvoted ? t('未过 {n} 部', { n: board.unvoted }) : '', 'bgmtimetable.com'].filter(Boolean).join(' · '), pad, y)
+  ctx.fillText([board.unvoted ? t('未投票 {n} 部', { n: board.unvoted }) : '', 'bgmtimetable.com'].filter(Boolean).join(' · '), pad, y)
 
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'))
 }

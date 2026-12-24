@@ -10,7 +10,7 @@ export function buildIcs(shows: Show[], tracking: Tracking, now: number): string
     'VERSION:2.0',
     'PRODID:-//bangumi-timetable//CN',
     'CALSCALE:GREGORIAN',
-    'X-WR-CALNAME:我的番组课表',
+    'X-WR-CALNAME:番组课表',
   ]
 
   for (const show of shows) {
