@@ -31,7 +31,7 @@ const CHANGELOG: LogEntry[] = [
         '· 长期放送的番剧误显示为本周无更新；已登记结束日期、仍在放送的番剧不在当季课表中',
         '· 换季后讨论会入口消失',
         '· 投票房间在断网或刷新后投错作品；房间关闭后参与者页面未更新',
-        '· 统计页换账号后显示上一个账号的内容；图表年份错位，手机上日期标签重叠',
+        '· 统计页的观看习惯无法加载；换账号后显示上一个账号的内容；图表年份错位，手机上日期标签重叠',
         '· 平板和横屏窗口中筛选面板显示不全',
       ].join('\n'),
       'zh-Hant': [
@@ -52,7 +52,7 @@ const CHANGELOG: LogEntry[] = [
         '· 長期放送的番劇誤顯示為本週無更新；已登記結束日期、仍在放送的番劇不在當季課表中',
         '· 換季後討論會入口消失',
         '· 投票房間在斷網或重新整理後投錯作品；房間關閉後參與者頁面未更新',
-        '· 統計頁換帳號後顯示上一個帳號的內容；圖表年份錯位，手機上日期標籤重疊',
+        '· 統計頁的觀看習慣無法載入；換帳號後顯示上一個帳號的內容；圖表年份錯位，手機上日期標籤重疊',
         '· 平板和橫向視窗中篩選面板顯示不全',
       ].join('\n'),
       ja: [
@@ -73,7 +73,7 @@ const CHANGELOG: LogEntry[] = [
         '· 長寿作品が「今週更新なし」と表示される。終了日が登録された放送中の作品が今期の時間割にない',
         '· シーズンが切り替わると座談会の入口が消える',
         '· 投票ルームで切断や再読み込みの後に別の作品へ投票される。ルーム終了後に参加者の画面が更新されない',
-        '· 統計ページでアカウント切り替え後に前の内容が表示される。グラフの年がずれ、スマホで日付が重なる',
+        '· 統計ページの視聴リズムが読み込めない。アカウント切り替え後に前の内容が表示される。グラフの年がずれ、スマホで日付が重なる',
         '· タブレットや横向きの画面で絞り込みパネルが切れる',
       ].join('\n'),
       en: [
@@ -94,7 +94,7 @@ const CHANGELOG: LogEntry[] = [
         '· Long-running shows marked as not updating this week; airing shows with a listed end date missing from the season',
         '· The discussion entry disappearing at the change of season',
         '· Votes going to the wrong show after a disconnect or reload; participant pages not updating when a room closed',
-        '· Stats showing the previous account after switching; misaligned years and overlapping dates in charts',
+        '· Watch rhythm failing to load in Stats; Stats showing the previous account after switching; misaligned years and overlapping dates in charts',
         '· The filter panel being cut off on tablets and landscape screens',
       ].join('\n'),
     },
