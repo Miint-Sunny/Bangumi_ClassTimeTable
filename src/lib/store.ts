@@ -1,4 +1,4 @@
-import type { AirFix, CollectMemo, Settings, Tracking, WatchStatus } from '../types'
+import type { AirFix, Cancelled, CollectMemo, Edited, Settings, Tracking, WatchStatus } from '../types'
 import type { Continuity } from './progress'
 import { detectLang } from './i18n'
 import { saveItem } from './storage'
@@ -62,7 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   panelWidthDay: 640,
 }
 
-export const emptyTracking = (): Tracking => ({ status: {}, watched: {}, rates: {}, memos: {} })
+export const emptyTracking = (): Tracking => ({ status: {}, watched: {}, rates: {}, memos: {}, edited: {}, cancelled: {} })
 
 const readRaw = (): string | null => {
   try {
@@ -111,6 +111,8 @@ export function sanitizePersisted(p: any): Persisted {
       watched: mapOf<number>(tr.watched, (v) => Number.isFinite(v) && v >= 0),
       rates: mapOf<number>(tr.rates, (v) => Number.isInteger(v) && v >= 1 && v <= 10),
       memos: mapOf<CollectMemo>(tr.memos, (v) => typeof v === 'object' && v !== null && (v.tags === undefined || Array.isArray(v.tags))),
+      edited: mapOf<Edited>(tr.edited, (v) => typeof v === 'object' && v !== null && Object.values(v).every(Number.isFinite)),
+      cancelled: mapOf<Cancelled>(tr.cancelled, (v) => Number.isFinite(v?.at)),
       owner: typeof tr.owner === 'string' && tr.owner ? tr.owner : undefined,
     },
     overrides: mapOf<AirFix>(p?.overrides, (v) => typeof v === 'object' && v !== null),
@@ -208,6 +210,8 @@ export class LocalStore {
             watched: rebase(a.watched, b.watched, c.watched),
             rates: rebase(a.rates, b.rates, c.rates),
             memos: rebase(a.memos, b.memos, c.memos),
+            edited: rebase(a.edited, b.edited, c.edited),
+            cancelled: rebase(a.cancelled, b.cancelled, c.cancelled),
             owner: c.owner === b.owner ? a.owner : c.owner,
           },
       overrides: rebase(disk.overrides, base.overrides, mine.overrides),

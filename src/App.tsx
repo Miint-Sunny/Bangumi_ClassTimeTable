@@ -206,7 +206,7 @@ export default function App() {
     async (token: string) => {
       const me = await verifyToken(token.trim()) // 失败抛错,由设置页展示
       try {
-        void engine.login({ token: token.trim(), ...me, mergedOnce: false })
+        void engine.login({ token: token.trim(), ...me })
       } catch (e) {
         engine.loginFailed(e)
       }
@@ -636,14 +636,6 @@ export default function App() {
     return true
   })
 
-  // 旧书签打开 #discuss、或页面开着跨过季度线,而下季还没有名单:回到课表
-  useEffect(() => {
-    if (page !== 'discuss' || !shows || upcoming) return
-    history.replaceState(null, '', location.pathname + location.search)
-    pageRef.current = 'timetable'
-    setPage('timetable')
-  }, [page, shows, upcoming])
-
   const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
@@ -949,6 +941,9 @@ export default function App() {
         <Notice err>{t('{n} 条改动未能写回 bgm.tv,原因见设置。', { n: sync.failed.length })}</Notice>
       )}
 
+      {account && sync.conflicts.length > 0 && (
+        <Notice>{t('{n} 项追番记录在本机和 bgm.tv 上不一致,无法判断哪一方较新,请在设置中选择。', { n: sync.conflicts.length })}</Notice>
+      )}
       {page === 'timetable' && noEnhance && !archive && (
         <Notice err>{t('未能读取放送校正数据,部分番剧的时间可能不准确。请稍后刷新页面。')}</Notice>
       )}
@@ -1144,6 +1139,7 @@ export default function App() {
           onLogin={bgmLogin}
           onLogout={() => engine.logout()}
           onSyncNow={() => void engine.sync(true)}
+          onResolve={(c, side) => engine.resolve(c, side)}
           onChange={patchSettings}
           onExportIcs={exportIcs}
           onAbout={() => {

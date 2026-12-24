@@ -75,12 +75,21 @@ export interface CollectMemo {
   private?: boolean
 }
 
+/** 键名同 bgm 收藏的六项,见 reconcile.ts */
+export type Edited = Partial<Record<'type' | 'ep' | 'rate' | 'tags' | 'comment' | 'private', number>>
+export interface Cancelled {
+  at: number // 取消的时刻
+  was?: string // 当时 bgm 上那一条的摘要;不知道时为空
+}
+
 export interface Tracking {
   status: Record<number, WatchStatus>
   watched: Record<number, number> // subject id → 看到第几集
   rates: Record<number, number> // subject id → 我的评分 1~10(bgm 同一套语义)
   memos: Record<number, CollectMemo> // subject id → 标签/吐槽/可见性
   owner?: string // 这份记录属于哪个 bgm 用户名;没连接过账号时为空
+  edited: Record<number, Edited> // 本机改过、还没和 bgm 对上的项,各是什么时候改的(ms)
+  cancelled: Record<number, Cancelled> // 取消追番的记录:bgm 不能删收藏,同步时靠它不把取消的又加回来
 }
 
 export interface Settings {
@@ -102,7 +111,7 @@ export interface BgmAccount {
   username: string
   nickname: string
   avatar?: string
-  mergedOnce?: boolean // 首次双向合并已完成,此后拉取以 bgm 为准
+  mergedOnce?: boolean // 旧版的标记:本机记录和这个账号合并过
   invalid?: boolean // 令牌已失效(401),等用户重新登录
   kind?: 'token' | 'oauth' // 缺省 = 'token'(手动粘贴的个人令牌)
   refreshToken?: string // 仅 oauth:用于到期前静默续期

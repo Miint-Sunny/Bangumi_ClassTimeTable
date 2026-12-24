@@ -3,13 +3,14 @@
  *
  *  - 只有 bgm 明确拒绝(4xx)才算失败:记下原因、留在队列里,等用户再改、点立即同步,或一天后再试。
  *    断网、超时、5xx、限流都只是「还没送到」,不计次数。
- *  - 队列里留着的改动,合并前先叠到拉取结果上(overlay),旧值盖不回来。
+ *  - 写回内容以比较结果为准(settle):bgm 较新的,以及需要用户选择的,从队列中移除。
  *  - 确认按内容比对:发送期间又改过的字段留着继续发。
  *  - 每个账号一份队列。换号、断开以后,旧账号还在路上的发送到此为止(alive)。
- *  - 送到的改动记下时刻(acks):比它更早开始的拉取可能还是旧值,由 overlay 补正,跨标签页同样有效。
+ *  - 送到的改动记下时刻(acks):比它更早开始的拉取可能还是旧值,由 overlayAcks 补正,跨标签页同样有效。
  */
-import { applyPatch, confirmPushed, remoteType, type RemotePull } from './bgm'
-import { BgmAuthError, JSON_HDR, V0Down, p1, v0, withP1Fallback } from './p1'
+import { applyPatch, confirmPushed, fetchEpisodes, lastPull, remoteType, type EpRow, type RemotePull } from './bgm'
+import { BgmAuthError, JSON_HDR, Rejected, V0Down, ensureOk, p1, v0, withP1Fallback } from './p1'
+import { FIELDS } from './reconcile'
 import { saveItem } from './storage'
 
 const LEGACY_KEY = 'btt:bgm:queue' // 旧版所有账号共用一份
@@ -39,7 +40,6 @@ interface Box {
   items: Queue
   acks: Ack[]
 }
-const FIELDS = ['type', 'ep', 'rate', 'tags', 'comment', 'private'] as const
 const hasWork = (it: QueueItem) => FIELDS.some((f) => it[f] !== undefined)
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -59,18 +59,8 @@ export function adoptLegacyQueue(username: string) {
 
 // ── 发送 ──────────────────────────────────────────────────────────
 
-/** bgm 明确拒绝了这条改动,原样重发也没用 */
-class PushRejected extends Error {}
 /** 失败原因:bgm 的章节列表比要写的进度短,后面跟实际集数 */
 export const SHORT_EPS = 'eps:'
-
-async function ensureOk(resp: Response) {
-  if (resp.ok) return
-  const why = await resp.json().then((b) => b.description || b.message || b.title, () => '')
-  const msg = `HTTP ${resp.status}${why ? ` ${why}` : ''}`
-  const later = resp.status >= 500 || resp.status === 408 || resp.status === 429
-  throw later ? new Error(msg) : new PushRejected(msg)
-}
 
 /** 状态、评分、标签、吐槽、可见性。进度不能走这里:v0 的 ep_status 只收书籍,带上就整条退回。 */
 async function pushFields(token: string, id: number, f: PushPatch) {
@@ -85,30 +75,20 @@ async function pushFields(token: string, id: number, f: PushPatch) {
   )
 }
 
-interface EpRow {
-  episode: { id: number; type: number; sort: number }
-  type: number // 0 = 没标记
-}
-
 /**
  * 进度 = bgm 上已标记的章节数。加:从头补标没看的本篇;减:从后往前取消。
- * 已经跳着标过的章节不动,总数对得上就行。
+ * 已经跳着标过的章节不动,总数对得上就行。返回写完以后 bgm 上实际是几集。
+ * seen = 上次看到 bgm 上是几集;对不上说明那边也动过,这时取大的,不把那边新标的取消掉。
  */
-async function pushProgress(token: string, id: number, want: number) {
-  await withP1Fallback(
+async function pushProgress(token: string, id: number, want: number, seen: number | undefined): Promise<number> {
+  return withP1Fallback(
     async () => {
       const path = `/v0/users/-/collections/${id}/episodes`
-      const rows: EpRow[] = []
-      for (;;) {
-        const resp = await v0(token, `${path}?limit=1000&offset=${rows.length}`)
-        await ensureOk(resp)
-        const page = await resp.json()
-        rows.push(...(page.data ?? []))
-        if (!page.data?.length || rows.length >= (page.total ?? 0)) break
-      }
+      const rows = await fetchEpisodes(token, id)
       const main = (r: EpRow) => r.episode.type === 0
       const marked = rows.filter((r) => r.type !== 0)
       const more = want - marked.length
+      if (more < 0 && seen !== undefined && marked.length !== seen) return marked.length
       const picked =
         more > 0
           ? rows.filter((r) => main(r) && r.type === 0).sort((a, b) => a.episode.sort - b.episode.sort).slice(0, more)
@@ -120,9 +100,12 @@ async function pushProgress(token: string, id: number, want: number) {
         if (resp.status === 405) throw new V0Down('HTTP 405')
         await ensureOk(resp)
       }
-      if (picked.length < more) throw new PushRejected(`${SHORT_EPS}${marked.length + picked.length}`)
+      return marked.length + Math.sign(more) * picked.length
     },
-    async () => ensureOk(await p1(token, `/collections/subjects/${id}`, { method: 'PATCH', headers: JSON_HDR, body: JSON.stringify({ epStatus: want }) })),
+    async () => {
+      await ensureOk(await p1(token, `/collections/subjects/${id}`, { method: 'PATCH', headers: JSON_HDR, body: JSON.stringify({ epStatus: want }) }))
+      return want
+    },
   )
 }
 
@@ -131,7 +114,11 @@ export class Outbox {
   private tail: Promise<unknown> = Promise.resolve()
   private unsaved: Box | null = null // 存储写不进去时退到内存,至少本次打开期间还能送出去
 
-  constructor(private username: string) {
+  /** onConfirm:bgm 上已经是 state;sent 是为此发出去的(进度可能因为那边更多而不一样) */
+  constructor(
+    private username: string,
+    private onConfirm: (id: number, state: PushPatch, sent: PushPatch) => void = () => {},
+  ) {
     this.key = `btt:bgm:box:${username}`
   }
 
@@ -171,7 +158,7 @@ export class Outbox {
     if (!it) return
     const remote = remoteType(this.username, id)
     delete it.type
-    it.cur = remote
+    it.cur = remote // 搁置、看过等原样留着
     if (remote === undefined || !hasWork(it)) delete b.items[id]
     this.save(b)
   }
@@ -194,28 +181,34 @@ export class Outbox {
     for (const a of this.load().acks) if (a.at >= r.at) applyPatch(r, a.id, a.sent)
   }
 
-  /** 还没送到的改动也叠上去:合并时看到的就是「全部送到以后」的样子 */
-  overlayPending(r: RemotePull): RemotePull {
-    for (const [key, it] of Object.entries(this.load().items)) {
-      const id = Number(key)
-      const known = r.status[id] || r.onHold.includes(id)
-      applyPatch(r, id, { ...it, type: it.type ?? (known ? undefined : it.cur) })
+  /** 等待写回的条目,不含被 bgm 拒绝的 */
+  waiting = (): number[] => Object.entries(this.load().items).filter(([, it]) => it.error === undefined).map(([id]) => Number(id))
+
+  /** 使队列与比较结果一致:没有写回内容的条目移除。内容不变的条目保留失败记录,避免重复发送。 */
+  settle(want: Map<number, { patch: PushPatch; cur: number }>, keep: (id: number) => boolean) {
+    const b = this.load()
+    for (const key of Object.keys(b.items)) if (!want.has(Number(key)) && !keep(Number(key))) delete b.items[key]
+    for (const [id, { patch, cur }] of want) {
+      const old = b.items[id]
+      const unchanged = old && FIELDS.every((f) => same(old[f], patch[f]))
+      b.items[id] = unchanged ? { ...old, cur } : { ...patch, cur }
     }
-    return r
+    this.save(b)
   }
 
   /** 送到了:从队列里划掉这几个字段(期间又改过的留着),并补进拉取缓存 */
-  private confirm(id: number, sent: PushPatch) {
-    confirmPushed(this.username, id, sent)
+  private confirm(id: number, state: PushPatch, sent = state) {
+    confirmPushed(this.username, id, state)
     const b = this.load()
     const now = Date.now()
-    b.acks = [...b.acks.filter((a) => now - a.at < ACK_KEEP), { id, at: now, sent }]
+    b.acks = [...b.acks.filter((a) => now - a.at < ACK_KEEP), { id, at: now, sent: state }]
     const it = b.items[id]
     if (it) {
       for (const f of FIELDS) if (sent[f] !== undefined && same(it[f], sent[f])) delete it[f]
       if (!hasWork(it)) delete b.items[id]
     }
     this.save(b)
+    this.onConfirm(id, state, sent)
   }
 
   private async pushOne(token: string, id: number, it: QueueItem, alive: () => boolean) {
@@ -228,15 +221,20 @@ export class Outbox {
       this.confirm(id, fields)
     }
     if (ep === undefined) return
+    const seen = lastPull(this.username)?.rows[id]?.ep
+    let got: number
     try {
-      await pushProgress(token, id, ep)
+      got = await pushProgress(token, id, ep, seen)
     } catch (e) {
       // 收藏刚在 bgm 上被删掉:先建回来再写进度
-      if (!(e instanceof PushRejected) || cur === undefined || !/add subject to your collection|not collected/.test(e.message)) throw e
+      if (!(e instanceof Rejected) || cur === undefined || !/add subject to your collection|not collected/.test(e.message)) throw e
       await pushFields(token, id, { type: cur })
-      await pushProgress(token, id, ep)
+      got = await pushProgress(token, id, ep, undefined)
     }
-    if (alive()) this.confirm(id, { ep })
+    if (!alive()) return
+    if (got >= ep) return this.confirm(id, { ep: got }, { ep })
+    this.confirm(id, { ep: got }) // 能标的都标上了,差的那几集 bgm 没登记
+    throw new Rejected(`${SHORT_EPS}${got}`)
   }
 
   /**
@@ -271,7 +269,7 @@ export class Outbox {
         if (!alive()) break
         const b = this.load()
         const now = b.items[key]
-        if (e instanceof PushRejected) {
+        if (e instanceof Rejected) {
           tried.add(key)
           // 期间又改过的,按新内容重新来,不沿用这次的失败
           if (now && FIELDS.every((f) => now[f] === undefined || same(now[f], it[f]))) {

@@ -5,15 +5,15 @@
  * 存于独立的 localStorage 键,不进备份文件。
  *
  * 同步语义:
- *  - 应用内改动 → 立即入队,防抖后逐条写回,见 outbox.ts(bgm API 无删除收藏,本地取消追番不回写)
- *  - bgm 侧改动 → 定期拉取合并,以 bgm 为准(还没送到的改动先叠上去)
- *  - 首次连接 → 双向合并:状态本机优先、进度取较大值,差异推回 bgm
+ *  - 应用内改动 → 立即入队,防抖后逐条写回(bgm API 无删除收藏,本地取消追番不回写,只记下来不再加回)
+ *  - bgm 侧改动 → 定期拉取,逐项和本机比较,保留较新的一方(reconcile.ts)
  *  - bgm 的"搁置"课表不建模:按未追显示,本地进度保留
  */
-import type { BgmAccount, CollectMemo, Tracking, WatchStatus } from '../types'
+import type { BgmAccount, CollectMemo, WatchStatus } from '../types'
 import { clearCacheKey, readCache, updateCache, writeCache } from './api'
 import type { PushPatch } from './outbox'
-import { isoDate, p1, v0, withP1Fallback } from './p1'
+import { STATUS_TO_TYPE, type RemoteRow, type Row } from './reconcile'
+import { ensureOk, isoDate, p1, v0, withP1Fallback } from './p1'
 import { saveItem } from './storage'
 import { unescapeHtml } from './text'
 
@@ -21,9 +21,6 @@ const ACC_KEY = 'btt:bgm'
 /** 每种状态最多读 4000 部,再多就在界面上说明没读全 */
 const MAX_ROWS = 4000
 const DAY_MS = 86400_000
-
-export const STATUS_TO_TYPE: Record<WatchStatus, number> = { wish: 1, done: 2, watching: 3, dropped: 5 }
-const TYPE_TO_STATUS: Record<number, WatchStatus> = { 1: 'wish', 2: 'done', 3: 'watching', 5: 'dropped' }
 
 export function loadAccount(): BgmAccount | null {
   try {
@@ -58,11 +55,7 @@ export async function verifyToken(token: string): Promise<Identity> {
 }
 
 export interface RemotePull {
-  status: Record<number, WatchStatus>
-  watched: Record<number, number>
-  rates: Record<number, number>
-  memos: Record<number, CollectMemo>
-  onHold: number[]
+  rows: Record<number, RemoteRow>
   at: number // 开始拉取的时刻
   fullAt: number // 上次把「看过」从头读到尾的时刻
   partial: boolean // 某种状态超过 MAX_ROWS,没读全
@@ -75,29 +68,29 @@ const timelineKey = (username: string) => `bgm:tl:${username}`
 /** 上次拉到的收藏(写回成功的改动已经补进去),不论多旧 */
 export const lastPull = (username: string): RemotePull | null => {
   const v = readCache<RemotePull>(pullKey(username), Infinity)
-  return v?.fullAt ? v : null // 旧版缓存只读到 2024-09,作废
+  return v?.rows ? v : null
+}
+
+/** 旧版留下的拉取缓存,只剩「上次和 bgm 一致时是什么样」这一个用处 */
+export function legacyPull(username: string): Record<number, Row> | null {
+  const v = readCache<any>(pullKey(username), Infinity)
+  if (!v?.status) return null
+  const rows: Record<number, Row> = {}
+  const add = (id: number, type: number) =>
+    (rows[id] = { type, ep: v.watched?.[id] ?? 0, rate: v.rates?.[id] ?? 0, tags: v.memos?.[id]?.tags ?? [], comment: v.memos?.[id]?.comment ?? '', private: !!v.memos?.[id]?.private })
+  for (const [id, st] of Object.entries(v.status)) add(Number(id), STATUS_TO_TYPE[st as WatchStatus])
+  for (const id of v.onHold ?? []) add(id, 4)
+  return rows
 }
 
 /** bgm 上这部现在是哪种收藏(4 = 搁置);没收藏或没拉过返回 undefined */
-export function remoteType(username: string, id: number): number | undefined {
-  const r = lastPull(username)
-  if (!r) return undefined
-  return r.status[id] ? STATUS_TO_TYPE[r.status[id]] : r.onHold.includes(id) ? 4 : undefined
-}
+export const remoteType = (username: string, id: number): number | undefined => lastPull(username)?.rows[id]?.type
 
 /** 把一条改动应用到拉取结果上 */
 export function applyPatch(r: RemotePull, id: number, p: PushPatch) {
-  if (p.type !== undefined && TYPE_TO_STATUS[p.type]) {
-    r.status[id] = TYPE_TO_STATUS[p.type]
-    r.onHold = r.onHold.filter((x) => x !== id)
-  }
-  if (p.ep !== undefined) setOrDrop(r.watched, id, p.ep)
-  if (p.rate !== undefined) setOrDrop(r.rates, id, p.rate)
-  if (p.tags || p.comment !== undefined || p.private !== undefined) {
-    const memo = patchMemo(r.memos[id], p)
-    if (memo) r.memos[id] = memo
-    else delete r.memos[id]
-  }
+  const row = (r.rows[id] ??= { type: 0, ep: 0, rate: 0, tags: [], comment: '', private: false, at: 0 })
+  Object.assign(row, p)
+  if (!row.type) delete r.rows[id] // 不知道状态,不算一条收藏
 }
 
 /** 写回成功的内容补进拉取缓存:一小时内再合并时,缓存里就是 bgm 的现状,不会把刚改的盖回去 */
@@ -117,11 +110,6 @@ export function confirmPushed(username: string, id: number, sent: PushPatch) {
   })
 }
 
-const setOrDrop = (m: Record<number, number>, id: number, v: number) => {
-  if (v > 0) m[id] = v
-  else delete m[id]
-}
-
 /** 只改给了的字段;改完什么都不剩返回 undefined */
 export function patchMemo(memo: CollectMemo | undefined, patch: CollectMemo): CollectMemo | undefined {
   const m = { ...memo }
@@ -135,17 +123,18 @@ export function patchMemo(memo: CollectMemo | undefined, patch: CollectMemo): Co
 }
 
 /**
- * 拉取自己的动画收藏(带 Authorization 可含私有条目),缓存 1 小时;v0 不可用时改走 p1。
+ * 拉取自己的动画收藏(带 Authorization 可含私有条目);v0 不可用时改走 p1。
+ * how:cached = 一小时内拉过就用缓存;fresh = 重新拉;full = 重新拉,连「看过」也从头读。
  * alive 返回 false 表示已经断开或换号:不再翻页,抛错作废。settle 在写缓存之前补正拉取期间送到的改动。
  */
-export async function pullCollections(acc: BgmAccount, force: boolean, alive: () => boolean, settle: (r: RemotePull) => void): Promise<RemotePull> {
+export async function pullCollections(acc: BgmAccount, how: 'cached' | 'fresh' | 'full', alive: () => boolean, settle: (r: RemotePull) => void): Promise<RemotePull> {
   const key = pullKey(acc.username)
-  if (!force) {
+  if (how === 'cached') {
     const hit = readCache<RemotePull>(key, 3600_000)
-    if (hit?.fullAt) return hit
+    if (hit?.rows) return hit
   }
   // 「看过」可达上千部:每天从头读一遍,其余时候只读上次拉取以后动过的
-  const last = force ? null : lastPull(acc.username)
+  const last = how === 'full' ? null : lastPull(acc.username)
   const prev = last && Date.now() - last.fullAt < DAY_MS ? last : null
   const u = encodeURIComponent(acc.username)
   const check = () => {
@@ -161,26 +150,18 @@ export async function pullCollections(acc: BgmAccount, force: boolean, alive: ()
   return out
 }
 
-/** 一条收藏记录的统一视图(v0 与 p1 字段名不同,p1 的进度/私有在 interest 里) */
-interface RemoteRow {
-  id: number
-  ep: number
-  rate: number
-  tags: string[]
-  comment: string
-  private: boolean
-  at: string
-}
-const rowV0 = (c: any): RemoteRow => ({
+type Fetched = Omit<RemoteRow, 'type'> & { id: number }
+/** v0 与 p1 字段名不同,p1 的进度/私有在 interest 里 */
+const rowV0 = (c: any): Fetched => ({
   id: c.subject_id,
   ep: c.ep_status ?? 0,
   rate: c.rate ?? 0,
   tags: Array.isArray(c.tags) ? c.tags : [],
   comment: c.comment ?? '',
   private: !!c.private,
-  at: String(c.updated_at ?? ''),
+  at: Date.parse(c.updated_at) || 0,
 })
-const rowP1 = (s: any): RemoteRow => {
+const rowP1 = (s: any): Fetched => {
   const c = s.interest ?? {}
   return {
     id: s.id,
@@ -189,27 +170,18 @@ const rowP1 = (s: any): RemoteRow => {
     tags: Array.isArray(c.tags) ? c.tags : [],
     comment: c.comment ?? '',
     private: !!c.private,
-    at: isoDate(c.updatedAt),
+    at: (c.updatedAt ?? 0) * 1000,
   }
 }
 
 type Pager = (type: number, offset: number) => Promise<Response>
 
 /** 两代接口都按更新时间从新到旧排;只改评分时新版站点不更新这个时间,所以仍要每天读一次全部 */
-async function collectRemote(page: Pager, size: number, row: (raw: any) => RemoteRow, prev: RemotePull | null, check: () => void): Promise<RemotePull> {
+async function collectRemote(page: Pager, size: number, row: (raw: any) => Fetched, prev: RemotePull | null, check: () => void): Promise<RemotePull> {
   const at = Date.now()
-  const out: RemotePull = { status: {}, watched: {}, rates: {}, memos: {}, onHold: [], at, fullAt: prev?.fullAt ?? at, partial: false }
-  if (prev) {
-    out.partial = prev.partial
-    for (const id of Object.keys(prev.status).map(Number)) {
-      if (prev.status[id] !== 'done') continue
-      out.status[id] = 'done'
-      if (prev.watched[id]) out.watched[id] = prev.watched[id]
-      if (prev.rates[id]) out.rates[id] = prev.rates[id]
-      if (prev.memos[id]) out.memos[id] = prev.memos[id]
-    }
-  }
-  const since = prev ? isoDate((prev.at - 2 * DAY_MS) / 1000) : '' // 日期粒度,多读两天
+  const out: RemotePull = { rows: {}, at, fullAt: prev?.fullAt ?? at, partial: prev?.partial ?? false }
+  for (const [id, r] of Object.entries(prev?.rows ?? {})) if (r.type === 2) out.rows[Number(id)] = r
+  const since = prev ? prev.at - DAY_MS : 0 // 本机时钟可能不准,多读一天
   for (const type of [2, 3, 1, 5, 4]) {
     for (let offset = 0; ; offset += size) {
       if (offset >= MAX_ROWS) {
@@ -220,23 +192,44 @@ async function collectRemote(page: Pager, size: number, row: (raw: any) => Remot
       const resp = await page(type, offset)
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
-      const rows: RemoteRow[] = (data.data ?? []).map(row)
-      for (const c of rows) {
-        if (type === 4) {
-          delete out.status[c.id]
-          out.onHold.push(c.id)
-        } else out.status[c.id] = TYPE_TO_STATUS[type]
-        setOrDrop(out.watched, c.id, c.ep)
-        setOrDrop(out.rates, c.id, c.rate)
-        const memo = patchMemo(undefined, c)
-        if (memo) out.memos[c.id] = memo
-        else delete out.memos[c.id]
-      }
+      const rows: Fetched[] = (data.data ?? []).map(row)
+      for (const { id, ...r } of rows) out.rows[id] = { ...r, type }
       if (!rows.length || offset + size >= (data.total ?? 0)) break
-      if (type === 2 && since && rows.every((c) => c.at && c.at.slice(0, 10) < since)) break
+      if (type === 2 && since && rows.every((r) => r.at && r.at < since)) break
     }
   }
   return out
+}
+
+/** 把单独问到的一条补进拉取缓存 */
+export const rememberRow = (username: string, id: number, row: RemoteRow) =>
+  updateCache<RemotePull>(pullKey(username), (r) => ({ ...r, rows: { ...r.rows, [id]: row } }))
+
+/** 单独问一条收藏;不在收藏里返回 null。问不到(断网、v0 不通)抛错。 */
+export async function fetchRow(acc: BgmAccount, id: number): Promise<RemoteRow | null> {
+  const resp = await v0(acc.token, `/v0/users/${encodeURIComponent(acc.username)}/collections/${id}`)
+  if (resp.status === 404) return null
+  await ensureOk(resp)
+  const c = await resp.json()
+  const { id: _, ...row } = rowV0(c)
+  return { ...row, type: c.type }
+}
+
+export interface EpRow {
+  episode: { id: number; type: number; sort: number }
+  type: number // 0 = 没标记
+  updated_at?: number // 秒;0 = 没有记录
+}
+/** 这部番的全部章节,连同我的标记 */
+export async function fetchEpisodes(token: string, id: number): Promise<EpRow[]> {
+  const rows: EpRow[] = []
+  for (;;) {
+    const resp = await v0(token, `/v0/users/-/collections/${id}/episodes?limit=1000&offset=${rows.length}`)
+    await ensureOk(resp)
+    const page = await resp.json()
+    rows.push(...(page.data ?? []))
+    if (!page.data?.length || rows.length >= (page.total ?? 0)) return rows
+  }
 }
 
 /** 断开或换号:这个账号留在浏览器里的收藏、时间线缓存全部清掉(可能含私密条目);还在路上的也作废 */
@@ -266,71 +259,6 @@ function exclusive<T>(key: string, force: boolean, run: (check: () => void) => P
     })
   inflight.set(key, mine)
   return mine
-}
-
-/**
- * 云端状态合并进本机。
- * 首次连接:状态本机优先、进度取较大值,差异作为 pushes 返回(推回 bgm)。
- * 此后:bgm 为准;进度只在云端 > 0 时覆盖,避免"看过但 bgm 未记集数"这类条目把本机进度抹掉。
- * remote 要先叠上还没送到的改动(Outbox.overlayPending),否则旧值会盖掉它们。
- */
-export function mergeRemote(
-  local: Tracking,
-  remote: RemotePull,
-  firstMerge: boolean,
-): { tracking: Tracking; pushes: Record<number, PushPatch> } {
-  const status = { ...local.status }
-  const watched = { ...local.watched }
-  const rates = { ...local.rates }
-  const memos = { ...local.memos }
-  const pushes: Record<number, PushPatch> = {}
-
-  const ids = new Set<number>(Object.keys(remote.status).map(Number))
-  if (firstMerge) for (const k of Object.keys(local.status)) ids.add(Number(k))
-
-  for (const id of ids) {
-    const rs = remote.status[id]
-    const rw = remote.watched[id] ?? 0
-    const rr = remote.rates[id] ?? 0
-    const rm = remote.memos[id]
-    if (firstMerge) {
-      const ls = local.status[id]
-      const merged = ls ?? rs
-      const mw = Math.max(local.watched[id] ?? 0, rw)
-      const mr = local.rates[id] ?? rr // 评分:本机优先
-      const lm = local.memos[id] ?? {} // 标签/吐槽/可见性:本机填过的字段优先,没填过的留 bgm 的
-      const mm = patchMemo(rm, lm)
-      if (merged) status[id] = merged
-      if (mw > 0) watched[id] = mw
-      if (mr > 0) rates[id] = mr
-      if (mm) memos[id] = mm
-      // 本机「在看」、bgm「搁置」时 rs 为空,同样按本机的推回去
-      const push: PushPatch = {}
-      if (merged !== rs) push.type = STATUS_TO_TYPE[merged]
-      if (mw > rw) push.ep = mw
-      if (mr > 0 && mr !== rr) push.rate = mr
-      if (lm.tags && lm.tags.join(' ') !== (rm?.tags ?? []).join(' ')) push.tags = lm.tags
-      if (lm.comment && lm.comment !== rm?.comment) push.comment = lm.comment
-      if (lm.private && !rm?.private) push.private = true
-      if (merged && Object.keys(push).length) pushes[id] = push
-    } else {
-      if (rs) status[id] = rs
-      if (rw > 0) watched[id] = rw
-      if (rr > 0) rates[id] = rr
-      if (rs) {
-        if (rm) memos[id] = rm
-        else delete memos[id] // bgm 为准:云端清空了就清空
-      }
-    }
-  }
-  // 搁置:课表按未追显示(进度/评分保留)。首次合并时本机有状态的以本机为准,上面已处理。
-  for (const id of remote.onHold) {
-    if (firstMerge && local.status[id]) continue
-    delete status[id]
-    if (remote.rates[id]) rates[id] = remote.rates[id]
-    if (remote.memos[id]) memos[id] = remote.memos[id]
-  }
-  return { tracking: { ...local, status, watched, rates, memos }, pushes }
 }
 
 // ── 统计页:全量收藏(五种状态、全历史,缓存 24h) ─────────────────────

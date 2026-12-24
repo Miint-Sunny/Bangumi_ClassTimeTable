@@ -13,9 +13,13 @@ export const fresh = (path) => {
 }
 export const at = (iso) => Date.parse(iso)
 
-/** 测试里自己决定什么时候写回,攒批的定时器不该拖着进程不退出 */
+/**
+ * 调整源码中的两类等待,其余定时器不受影响:
+ * 写回和单独查询之间的 250 ms、120 ms 间隔只用于限制请求频率,缩短为 1 ms;
+ * 60 秒以上的定时器(测试自行决定写回时机,不等防抖)不阻止进程退出。
+ */
 const realTimeout = globalThis.setTimeout
 globalThis.setTimeout = (fn, ms, ...args) => {
-  const t = realTimeout(fn, ms, ...args)
+  const t = realTimeout(fn, ms === 250 || ms === 120 ? 1 : ms, ...args)
   return ms >= 60_000 ? t.unref() : t
 }

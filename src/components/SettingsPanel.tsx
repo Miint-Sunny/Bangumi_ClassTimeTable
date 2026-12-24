@@ -8,7 +8,8 @@ import { LANGS, t, wdFull } from '../lib/i18n'
 import { useEscape } from '../lib/keys'
 import { THEMES, type Persisted } from '../lib/store'
 import type { SyncState } from '../lib/sync'
-import { syncLines } from '../lib/syncText'
+import type { Conflict } from '../lib/reconcile'
+import { conflictField, conflictValue, syncLines } from '../lib/syncText'
 import type { OauthConf } from '../lib/oauth'
 
 /** Bangumi 各域名登录互不相通,按自己常用的点 */
@@ -26,6 +27,7 @@ interface Props {
   onLogin: (token: string) => Promise<void>
   onLogout: () => void
   onSyncNow: () => void
+  onResolve: (c: Conflict, side: 'local' | 'remote') => void
   onChange: (patch: Partial<Settings>) => void
   onExportIcs: () => void
   onAbout: () => void
@@ -44,6 +46,7 @@ export default function SettingsPanel({
   onLogin,
   onLogout,
   onSyncNow,
+  onResolve,
   onChange,
   onExportIcs,
   onAbout,
@@ -104,10 +107,10 @@ export default function SettingsPanel({
       if (account && owner && owner !== account.username)
         throw new Error(t('备份属于账号 @{a},当前连接的是 @{b}。请先断开账号再导入。', { a: owner, b: account.username }))
       const ask = account
-        ? '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态)。当前已连接 Bangumi 账号,bgm.tv 上已有的收藏在同步后仍以 bgm.tv 为准。确定导入?'
+        ? '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态)。当前已连接 Bangumi 账号,导入后会与 bgm.tv 逐项比较,保留较新的一方。确定导入?'
         : '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态),确定?'
       if (!window.confirm(t(ask, { n }))) return
-      if (!restoreBackup(b)) throw new Error(t('浏览器存储空间不足'))
+      if (!restoreBackup(b, account?.username)) throw new Error(t('浏览器存储空间不足'))
       location.reload()
     } catch (e) {
       window.alert(t('导入失败:{e}', { e: e instanceof Error ? e.message : String(e) }))
@@ -173,6 +176,17 @@ export default function SettingsPanel({
               {l.text}
             </div>
           ))}
+        {account &&
+          sync.conflicts.map((c) => (
+            <div key={`${c.id}-${c.field}`} className="set-sub">
+              {t('《{name}》的{field}不一致:', { name: nameOf(c.id), field: conflictField(c) })}{' '}
+              {(['local', 'remote'] as const).map((side) => (
+                <button key={side} className="iconbtn" onClick={() => onResolve(c, side)}>
+                  {t(side === 'local' ? '保留本机:{v}' : '保留 bgm.tv:{v}', { v: conflictValue(c, side) })}
+                </button>
+              ))}
+            </div>
+          ))}
         {!account && (
           <div className="set-sub">
             {oauth && <>{t('「用 Bangumi 登录」跳转 bgm.tv 授权(需在 bgm.tv 域名下登录过),令牌 7 天有效、自动续期。 ')}</>}
@@ -181,7 +195,7 @@ export default function SettingsPanel({
               next.bgm.tv/demo/access-token
             </a>{' '}
             {t(
-              '生成个人令牌(建议选一年有效期)粘贴连接。令牌只保存在本机浏览器,不进备份文件,可随时吊销。 连接后:应用内的追番改动即时写回 bgm.tv;bgm.tv 侧的改动每半小时拉取合并(以 bgm 为准)。 首次连接会双向合并(状态本机优先、进度取较大值)。bgm 的「搁置」在课表按未追显示; 本地取消追番不会删除 bgm 收藏。',
+              '生成个人令牌(建议选一年有效期)粘贴连接。令牌只保存在本机浏览器,不进备份文件,可随时吊销。连接后,应用内的追番改动会写回 bgm.tv,bgm.tv 上的改动会定期拉取。两边不一致时保留较新的一方,无法判断的由你选择。bgm 的「搁置」在课表按未追显示;本地取消追番不会删除 bgm 收藏。',
             )}
           </div>
         )}
