@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align  # noqa: E402
 import bake_season  # noqa: E402
 import bgmwiki_sync  # noqa: E402
+import build_live  # noqa: E402
 import make_enhance  # noqa: E402
 
 OLD = '{"season":"202607","generated_at":"x","shows":[{"id":1,"image":"old"}]}'
@@ -122,6 +123,35 @@ class Postponed(unittest.TestCase):
 
     def test_empty_window_changes_nothing(self):
         self.assertEqual(self.sync({1: {3: 2}}, []), {1: {3: self.at(2)}})
+
+
+class AiringWithEndDate(unittest.TestCase):
+    """仍在放送、但上游已经填了将来结束日期的番,和没填结束日期的一样收进数据包"""
+
+    def test_long_runner_is_kept(self):
+        now = datetime(2026, 12, 24, tzinfo=timezone.utc)
+        item = {**bd_item(1), "begin": "2025-04-05T15:00:00.000Z", "end": "2027-03-27T15:00:00.000Z"}
+        done = {**bd_item(2), "begin": "2025-04-05T15:00:00.000Z", "end": "2025-09-27T15:00:00.000Z"}
+        got = build_live.trim_items({"items": [item, done]}, now, {1, 2})
+        self.assertEqual([x["bgmId"] for x in got], [1])
+
+    def test_gets_subject_info(self):
+        now = datetime.now(timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            item = {**bd_item(1), "begin": (now - timedelta(days=90)).isoformat(), "end": (now + timedelta(days=60)).isoformat()}
+            (d / "bd.json").write_text(json.dumps({"items": [item]}))
+            asked = []
+
+            def api(path):
+                asked.append(path)
+                return [] if path == "/calendar" else {}
+
+            with mock.patch.object(build_live, "BD_CACHE", d / "bd.json"), mock.patch.object(build_live, "OUT", d / "live.json"), \
+                    mock.patch.object(build_live, "ENHANCE", d / "none.json"), mock.patch.object(build_live, "api_get", api), \
+                    mock.patch.object(build_live, "SLEEP", 0):
+                self.assertEqual(run(build_live.main), 0)
+        self.assertIn("/v0/subjects/1", asked)
 
 
 if __name__ == "__main__":
