@@ -98,7 +98,6 @@ export async function completeOauthLogin(conf: OauthConf): Promise<BgmAccount | 
     expiresAt: Date.now() + (tok.expires_in ?? 7 * 86400) * 1000,
     kind: 'oauth',
     ...me,
-    mergedOnce: false,
   }
 }
 

@@ -85,3 +85,15 @@ export const isoDate = (sec: unknown): string =>
   typeof sec === 'number' && sec > 0 ? new Date(sec * 1000).toISOString().slice(0, 10) : ''
 
 export const JSON_HDR = { 'Content-Type': 'application/json' }
+
+/** bgm 明确拒绝(4xx),原样重发也没用 */
+export class Rejected extends Error {}
+
+/** 不成功就抛错:明确拒绝的抛 Rejected,限流、超时、服务故障抛普通错误 */
+export async function ensureOk(resp: Response) {
+  if (resp.ok) return
+  const why = await resp.json().then((b) => b.description || b.message || b.title, () => '')
+  const msg = `HTTP ${resp.status}${why ? ` ${why}` : ''}`
+  const later = resp.status >= 500 || resp.status === 408 || resp.status === 429
+  throw later ? new Error(msg) : new Rejected(msg)
+}

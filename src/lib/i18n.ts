@@ -487,10 +487,10 @@ const DICT: Record<string, [string, string, string]> = {
     '読み込むと、この端末の記録と設定を上書きします({n}作品分)。続行しますか?',
     'Importing will overwrite local data & settings ({n} tracked shows). Continue?',
   ],
-  '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态)。当前已连接 Bangumi 账号,bgm.tv 上已有的收藏在同步后仍以 bgm.tv 为准。确定导入?': [
-    '匯入將覆蓋本機的追番記錄與設定(備份含 {n} 部追番狀態)。目前已連接 Bangumi 帳號,bgm.tv 上已有的收藏在同步後仍以 bgm.tv 為準。確定匯入?',
-    '読み込むと、この端末の記録と設定を上書きします({n}作品分)。Bangumi アカウントに接続中のため、bgm.tv にあるコレクションは同期後に bgm.tv の内容へ戻ります。読み込みますか?',
-    'Importing will overwrite local data & settings ({n} tracked shows). You are connected to Bangumi, so shows already in your bgm.tv collection will follow bgm.tv again after the next sync. Import?',
+  '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态)。当前已连接 Bangumi 账号,导入后会与 bgm.tv 逐项比较,保留较新的一方。确定导入?': [
+    '匯入將覆蓋本機的追番記錄與設定(備份含 {n} 部追番狀態)。目前已連接 Bangumi 帳號,匯入後會與 bgm.tv 逐項比較,保留較新的一方。確定匯入?',
+    '読み込むと、この端末の記録と設定を上書きします({n}作品分)。Bangumi アカウントに接続中のため、読み込み後に bgm.tv と項目ごとに比較し、新しい方を残します。読み込みますか?',
+    'Importing will overwrite local data & settings ({n} tracked shows). You are connected to Bangumi, so each item is then compared with bgm.tv and the newer one is kept. Import?',
   ],
   '备份属于账号 @{a},当前连接的是 @{b}。请先断开账号再导入。': [
     '備份屬於帳號 @{a},目前連接的是 @{b}。請先斷開帳號再匯入。',
@@ -518,6 +518,24 @@ const DICT: Record<string, [string, string, string]> = {
   '登录 bgm 账号后可统计全部历史收藏;现在只统计本机的追番记录。': ['登入 bgm 帳號後可統計全部歷史收藏;現在只統計本機的追番記錄。', 'bgm にログインすると全履歴を集計できます。現在はこの端末の記録だけを集計しています。', 'Sign in to bgm for your full history. Only records on this device are counted now.'],
   '每种收藏状态最多统计 4000 部,其余未计入': ['每種收藏狀態最多統計 4000 部,其餘未計入', '集計は状態ごとに4000作品までです。残りは含まれていません', 'At most 4000 shows of each status are counted'],
   '开播到看完,按收藏更新时间估算': ['開播到看完,按收藏更新時間估算', '放送開始から完走まで(コレクション更新日から推定)', 'premiere to finish, estimated from the collection update time'],
+
+  // ── 本机与 bgm.tv 不一致,由用户选择 ──
+  '{n} 项追番记录在本机和 bgm.tv 上不一致,无法判断哪一方较新,请在设置中选择。': ['{n} 項追番記錄在本機和 bgm.tv 上不一致,無法判斷哪一方較新,請在設定中選擇。', 'この端末と bgm.tv で内容が異なり、どちらが新しいか判断できない項目が{n}件あります。設定で選択してください。', '{n} items differ between this device and bgm.tv, and it is unclear which is newer. Choose in Settings.'],
+  '《{name}》的{field}不一致:': ['《{name}》的{field}不一致:', '「{name}」の{field}が一致しません:', '"{name}": {field} differs:'],
+  '保留本机:{v}': ['保留本機:{v}', 'この端末を残す:{v}', 'Keep local: {v}'],
+  '保留 bgm.tv:{v}': ['保留 bgm.tv:{v}', 'bgm.tv を残す:{v}', 'Keep bgm.tv: {v}'],
+  评分: ['評分', '評価', 'rating'],
+  标签: ['標籤', 'タグ', 'tags'],
+  吐槽: ['吐槽', 'コメント', 'comment'],
+  '{n} 分': ['{n} 分', '{n}点', '{n}/10'],
+  未收藏: ['未收藏', '未登録', 'Not collected'],
+  未评分: ['未評分', '未評価', 'No rating'],
+  '(空)': ['(空)', '(なし)', '(empty)'],
+  '生成个人令牌(建议选一年有效期)粘贴连接。令牌只保存在本机浏览器,不进备份文件,可随时吊销。连接后,应用内的追番改动会写回 bgm.tv,bgm.tv 上的改动会定期拉取。两边不一致时保留较新的一方,无法判断的由你选择。bgm 的「搁置」在课表按未追显示;本地取消追番不会删除 bgm 收藏。': [
+    '產生個人權杖(建議選一年有效期)貼上連接。權杖只保存在本機瀏覽器,不進備份檔案,可隨時吊銷。連接後,應用內的追番改動會寫回 bgm.tv,bgm.tv 上的改動會定期拉取。兩邊不一致時保留較新的一方,無法判斷的由你選擇。bgm 的「擱置」在課表按未追顯示;本地取消追番不會刪除 bgm 收藏。',
+    '個人トークン(有効期限1年を推奨)を発行して貼り付けます。トークンはこのブラウザにのみ保存され、バックアップには含まれず、いつでも失効できます。接続後、ここでの変更は bgm.tv に反映され、bgm.tv 側の変更は定期的に取得されます。食い違う場合は新しい方を残し、判断できないものは選択していただきます。bgm の「保留」は時間割では未登録として表示されます。ここで解除しても bgm の記録は削除されません。',
+    'Create a personal token (one-year validity recommended) and paste it here. It stays in this browser, is never included in backups, and can be revoked any time. Once connected, changes made here are pushed to bgm.tv and changes on bgm.tv are pulled regularly. When the two differ, the newer one is kept; if that cannot be determined, you choose. "On hold" shows as untracked here, and untracking locally never deletes your bgm entry.',
+  ],
 
   // ── Bangumi 账号 ──
   '粘贴访问令牌(token)': ['貼上存取權杖(token)', 'アクセストークンを貼り付け', 'Paste access token'],

@@ -3,8 +3,14 @@
  *  - v0 POST 收藏:非书籍条目带 ep_status 整条退回 400;标签最短两个字;每次带 type 都会发一条时间线
  *  - v0 PATCH 章节:没收藏过退回 400;进度 = 已标记的章节数
  *  - p1 PATCH 进度:直接写 epStatus,同时标记前 N 集
+ *  - 收藏和每一集的标记各有更新时间(单集 0 = 没有记录);单独问没收藏的条目退回 404
  */
 const json = (body, status = 200, headers = {}) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
+
+const v0Row = (id, r) => ({
+  subject_id: id, type: r.type, rate: r.rate, tags: r.tags, comment: r.comment, private: r.private,
+  ep_status: r.ep, updated_at: new Date(r.at).toISOString(), subject: { name: `n${id}`, name_cn: '' },
+})
 
 export function installBrowser() {
   const data = new Map()
@@ -39,7 +45,6 @@ export class MockBgm {
   relay = true // 同源转发在不在(镜像站没有)
   relayPatch = true // 转发的白名单收不收 PATCH
   gate = null // async (req) => void:在应答前拦住请求
-  clock = Date.now()
 
   addUser(token, username) {
     this.users.set(token, { username, items: new Map() })
@@ -49,14 +54,19 @@ export class MockBgm {
     this.episodes.set(id, Array.from({ length: n }, (_, i) => ({ id: id * 1000 + i + 1, type: 0, sort: i + 1 })))
     return this
   }
-  /** 直接在 bgm 上放一条收藏(相当于用户在 bgm 网站上改) */
+  /** 直接在 bgm 上改一条收藏(相当于用户在 bgm 网站上改);at = 什么时候改的 */
   put(token, id, patch) {
     const items = this.users.get(token).items
-    const row = items.get(id) ?? { type: 3, rate: 0, tags: [], comment: '', private: false, ep: 0, marks: new Set(), at: 0 }
-    const next = { ...row, ...patch, at: patch.at ?? this.clock }
-    if (patch.ep !== undefined) next.marks = new Set((this.episodes.get(id) ?? []).slice(0, patch.ep).map((e) => e.id))
+    const row = items.get(id) ?? { type: 3, rate: 0, tags: [], comment: '', private: false, ep: 0, marks: new Map(), at: 0 }
+    const at = patch.at ?? Date.now()
+    const next = { ...row, ...patch, at }
+    if (patch.ep !== undefined) next.marks = new Map((this.episodes.get(id) ?? []).slice(0, patch.ep).map((e) => [e.id, row.marks.get(e.id) ?? Math.floor(at / 1000)]))
     items.set(id, next)
     return next
+  }
+  /** 在 bgm 上删掉一条收藏 */
+  remove(token, id) {
+    this.users.get(token).items.delete(id)
   }
   row(token, id) {
     return this.users.get(token)?.items.get(id)
@@ -100,11 +110,12 @@ export class MockBgm {
       const rows = [...user.items].filter(([, r]) => r.type === type).sort((a, b) => b[1].at - a[1].at)
       return json({
         total: rows.length,
-        data: rows.slice(offset, offset + limit).map(([id, r]) => ({
-          subject_id: id, type: r.type, rate: r.rate, tags: r.tags, comment: r.comment, private: r.private,
-          ep_status: r.ep, updated_at: new Date(r.at).toISOString(), subject: { name: `n${id}`, name_cn: '' },
-        })),
+        data: rows.slice(offset, offset + limit).map(([id, r]) => v0Row(id, r)),
       }, 200, tag)
+    }
+    if ((m = /^\/v0\/users\/([^-/][^/]*)\/collections\/(\d+)$/.exec(req.path)) && req.method === 'GET') {
+      const row = user.items.get(+m[2])
+      return row ? json(v0Row(+m[2], row), 200, tag) : fail(404, 'subject is not collected by user')
     }
     if ((m = /^\/v0\/users\/-\/collections\/(\d+)$/.exec(req.path)) && req.method === 'POST') {
       const b = req.body
@@ -121,13 +132,13 @@ export class MockBgm {
       const row = user.items.get(id)
       if (req.method === 'GET') {
         const [limit, offset] = [Number(req.query.get('limit') ?? 100), Number(req.query.get('offset') ?? 0)]
-        return json({ total: eps.length, data: eps.slice(offset, offset + limit).map((e) => ({ episode: e, type: row?.marks.has(e.id) ? 2 : 0 })) }, 200, tag)
+        return json({ total: eps.length, data: eps.slice(offset, offset + limit).map((e) => ({ episode: e, type: row?.marks.has(e.id) ? 2 : 0, updated_at: row?.marks.get(e.id) ?? 0 })) }, 200, tag)
       }
       if (!row) return fail(400, 'you need to add subject to your collection first')
       if (!req.body.episode_id?.length) return fail(400, 'episode_id is required')
-      for (const e of req.body.episode_id) req.body.type === 0 ? row.marks.delete(e) : row.marks.add(e)
+      for (const e of req.body.episode_id) req.body.type === 0 ? row.marks.delete(e) : row.marks.set(e, Math.floor(Date.now() / 1000))
       row.ep = row.marks.size
-      row.at = this.clock
+      row.at = Date.now()
       return json(null, 204, tag)
     }
     return fail(404, 'no route')
