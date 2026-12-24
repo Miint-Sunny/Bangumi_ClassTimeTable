@@ -1231,7 +1231,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 
   /* 筛选面板改按整条工具条定位,不会从右边伸出屏幕 */
   .adv-wrap { position: static; }
-  .filter-pop { right: 0; max-height: 70dvh; overflow-y: auto; }
+  .filter-pop { right: 0; max-height: min(70dvh, calc(100dvh - 240px)); overflow-y: auto; }
   .filter-pop .chip, .filter-pop .seg button { min-height: 32px; }
   .mg-cell { min-height: 64px; }
   .mg-day { font-size: 11px; padding: 2px 4px; }
@@ -1960,7 +1960,8 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 }
 .mg-cell.out > * { opacity: .35; }
 @media (min-width: 721px) {
-  .filter-pop { left: auto; right: 0; }
+  /* 平板、横屏小窗口高度不够时在面板内滚动,否则超出窗口的选项点不到(148 = 页头、工具条和一行提示) */
+  .filter-pop { left: auto; right: 0; max-height: calc(100dvh - 148px); overflow-y: auto; }
 }
 @media (max-width: 720px) {
   .site-header .page-nav { order: 1; width: 100%; gap: 0; margin: 4px 0 0; }
@@ -2317,6 +2318,11 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 @keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
 
 @keyframes dd-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* 手机横屏:高度很小,按页头和工具条实际占用的高度留 */
+@media (max-width: 720px) and (max-height: 480px) {
+  .filter-pop { max-height: calc(100dvh - 176px); }
+}
 
 /* ── “深色”“高对比度”两个主题:只靠变量达不到对比度要求的几处 ── */
 /* 占位文字不用浏览器默认灰;未点亮的星、月课表里其他月份的日期不再靠半透明压暗 */
