@@ -48,7 +48,8 @@ jobs:
           print(f'{y}{m:02d}')")
           fi
           echo "重烘季度: $SEASON"
-          python3 scripts/bake_season.py --refresh-subjects "$SEASON" | tee bake.log
+          python3 scripts/bake_season.py --refresh-subjects "$SEASON"
+          echo "SEASON=$SEASON" >> "$GITHUB_ENV"   # 提交说明要用;烘焙成功才写
 
       - name: 提交并派发部署
         env:
@@ -60,7 +61,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/data
-          git commit -m "data: 换季重烘归档包 $(grep -o '重烘季度: [0-9]*' bake.log | cut -d' ' -f2)"
+          git commit -m "data: 换季重烘归档包 $SEASON"
           git pull --rebase origin main
           git push
           gh workflow run deploy-cloudflare.yml --ref main
