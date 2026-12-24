@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Settings, Show, Tracking, WatchStatus } from '../types'
-import { fetchSubject, type SubjectInfo } from '../lib/api'
+import { fetchSubject, fillSubjects, type SubjectInfo } from '../lib/api'
 import { fetchFriendLibrary } from '../lib/friends'
 import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, hostSeat, RoomError, VOTE_LABEL, VOTES, type RoomState, type Vote } from '../lib/room'
@@ -137,18 +137,15 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   )
   useEffect(() => {
     let alive = true
-    ;(async () => {
-      for (const s of lineup.filter((x) => (!x.image || x.wish === undefined) && !packed.has(x.id))) {
-        try {
-          const i = await fetchSubject(s.id)
-          if (!alive) return
-          setExtra((m) => new Map(m).set(s.id, i))
-          onSubjectInfo(i)
-        } catch {}
-        await new Promise((done) => setTimeout(done, 120))
+    fillSubjects(
+      lineup.filter((x) => (!x.image || x.wish === undefined) && !packed.has(x.id)),
+      () => alive,
+      (i, id) => {
         if (!alive) return
-      }
-    })()
+        setExtra((m) => new Map(m).set(id, i))
+        onSubjectInfo(i)
+      },
+    )
     return () => {
       alive = false
     }

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import type { AirFix, FriendsMap, Settings, Show } from './types'
-import { cachedSubject, fetchCalendar, fetchSubject, type CalItem, type SubjectInfo } from './lib/api'
+import { fetchCalendar, fillSubjects, type CalItem, type SubjectInfo } from './lib/api'
 import { verifyToken } from './lib/bgm'
 import { SyncEngine } from './lib/sync'
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, type OauthConf } from './lib/oauth'
@@ -325,19 +325,8 @@ export default function App() {
       .sort((a, b) => Number(mine(b)) - Number(mine(a))) // 在追的先补
     if (targets.length === 0) return
     let alive = true
-    ;(async () => {
-      let asked = 0 // 只有真正打到 bgm 的才计数,本机 7 天缓存里有的不占名额
-      for (const t of targets) {
-        const hit = cachedSubject(t.id)
-        if (!hit && ++asked > 40) continue
-        enriched.current.add(t.id)
-        try {
-          applySubjectInfo(hit ?? (await fetchSubject(t.id))) // 途中改了收藏、这一轮作废了,取到的照样用上
-        } catch {}
-        if (!alive) return
-        if (!hit) await new Promise((r) => setTimeout(r, 120))
-      }
-    })()
+    // 途中改了收藏、这一轮作废了,取到的照样用上
+    fillSubjects(targets, () => alive, applySubjectInfo, enriched.current, 40)
     return () => {
       alive = false
     }
@@ -429,16 +418,7 @@ export default function App() {
     const targets = previewShows.filter((s) => (!s.image || s.wish === undefined) && !packed.current.has(s.id) && !enrichedUp.current.has(s.id))
     if (targets.length === 0) return
     let alive = true
-    ;(async () => {
-      for (const s of targets) {
-        enrichedUp.current.add(s.id)
-        try {
-          applySubjectInfo(await fetchSubject(s.id))
-        } catch {}
-        if (!alive) return
-        await new Promise((r) => setTimeout(r, 120))
-      }
-    })()
+    fillSubjects(targets, () => alive, applySubjectInfo, enrichedUp.current)
     return () => {
       alive = false
     }

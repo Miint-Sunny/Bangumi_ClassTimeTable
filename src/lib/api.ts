@@ -246,3 +246,24 @@ export function loadSubject(id: number): Promise<SubjectFull> {
 
 /** 条目详情。缓存键带版本号:3 = 总集数改用条目话数,旧缓存作废。 */
 export const fetchSubject = async (id: number): Promise<SubjectInfo> => cachedSubject(id) ?? (await loadSubject(id)).info
+
+/**
+ * 逐条补取条目详情。本机缓存中有的直接使用;要向 bgm 请求的,每条之间等 120 毫秒,最多 max 条。
+ * alive 返回 false 后不再取下一条;已经取到的仍交给 use。tried 记下取过的条目。
+ */
+export async function fillSubjects(items: { id: number }[], alive: () => boolean, use: (info: SubjectInfo, id: number) => void, tried?: Set<number>, max = Infinity) {
+  let asked = 0
+  for (const { id } of items) {
+    const hit = cachedSubject(id)
+    if (!hit && ++asked > max) continue
+    tried?.add(id)
+    try {
+      use(hit ?? (await fetchSubject(id)), id)
+    } catch {}
+    if (!alive()) return
+    if (!hit) {
+      await new Promise((done) => setTimeout(done, 120))
+      if (!alive()) return
+    }
+  }
+}
