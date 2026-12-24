@@ -284,7 +284,7 @@ export interface LibItem {
   eps: number
   score: number // 站均分
   total: number // 站内收藏人数(冷门指数用)
-  image: string // 封面(r/200)
+  image: string // 封面
   tags: string[] // 条目热门标签(已剔除年份/形态等噪音)
 }
 export interface Library {

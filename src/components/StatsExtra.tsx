@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { coverSrc } from '../lib/api'
 import type { CapsuleEvent, LibItem } from '../lib/bgm'
 import { computeRhythm } from '../lib/rhythm'
 import { TYPE_ORDER, TYPE_VAR, type Catchup, type Deviation, type Drops, type Obscure, type Taste } from '../lib/stats'
@@ -100,7 +101,7 @@ export function CoverGrid({ items, badge }: { items: LibItem[]; badge: (it: LibI
       {items.map((it) => (
         <a key={it.id} className="st-cover" href={`https://bgm.tv/subject/${it.id}`} target="_blank" rel="noreferrer" title={`${it.nameCn}${it.name && it.name !== it.nameCn ? ` / ${it.name}` : ''}`}>
           <span className="img">
-            {it.image ? <img src={it.image} loading="lazy" alt="" /> : <span className="ph">{it.nameCn.slice(0, 1)}</span>}
+            {it.image ? <img loading="lazy" alt="" {...coverSrc(it.image, '120px')} /> : <span className="ph">{it.nameCn.slice(0, 1)}</span>}
             <span className="badge">{badge(it)}</span>
           </span>
           <span className="t">{it.nameCn}</span>

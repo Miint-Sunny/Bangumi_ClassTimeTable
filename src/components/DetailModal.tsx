@@ -1,7 +1,7 @@
 import Icon from './Icon'
 import { useEffect, useMemo, useState } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
-import { fetchSubject, type SubjectInfo } from '../lib/api'
+import { coverSrc, fetchSubject, type SubjectInfo } from '../lib/api'
 import { memoEdits } from '../lib/bgm'
 import { airedEps, behindCount } from '../lib/progress'
 import { MIN_VOTES, fmtVotes } from '../lib/score'
@@ -124,7 +124,7 @@ export function DetailBody(props: Props) {
       </button>
 
       <div className="dm-head">
-          {image ? <img className="cover" src={image} alt="" /> : null}
+          {image ? <img className="cover" alt="" {...coverSrc(image, '96px')} /> : null}
           <div>
             <h2>
               <a href={`https://bgm.tv/subject/${show.id}`} target="_blank" rel="noreferrer">

@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Show } from '../types'
-import { fetchSubject } from '../lib/api'
+import { coverSrc, fetchSubject } from '../lib/api'
 import { fetchBangumiData } from '../lib/bangumiData'
 import { premiereText, seasonLineup } from '../lib/discuss'
 import { fetchEnhance } from '../lib/merge'
@@ -211,7 +211,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
                 </div>
                 {rows.map((r) => (
                   <div key={r.show.id} className="dq-row">
-                    <Cover src={r.show.image} name={nameOf(r.show)} />
+                    <Cover src={r.show.image} name={nameOf(r.show)} width="28px" />
                     <span className="t">{nameOf(r.show)}</span>
                     <span className="v">{VOTES.filter((v) => r.votes[v].length).map((v) => `${t(VOTE_LABEL[v])} ${r.votes[v].length}`).join(' · ')}</span>
                   </div>
@@ -271,7 +271,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
             const s = showOf(x)
             return (
               <button key={x} ref={x === now ? nowRow : undefined} className={'dq-row' + (x === now ? ' cur' : '')} onClick={() => setView(x === now ? 'now' : x)}>
-                <Cover src={s.image ?? covers.get(x)} name={nameOf(s)} />
+                <Cover src={s.image ?? covers.get(x)} name={nameOf(s)} width="28px" />
                 <span className="t">{nameOf(s) || '…'}</span>
                 {v ? (
                   <span className="v">
@@ -299,7 +299,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
           )}
           <div className="dq-box dq-card">
             <div className="info">
-              <Cover src={cover} name={title} />
+              <Cover src={cover} name={title} width="150px" />
               <div>
                 <div className="dq-pos">{posOf(id) > 0 ? t('第 {i} 部，共 {n} 部', { i: posOf(id), n: order.length }) : ''}</div>
                 <h3 className="dq-title">{title || '…'}</h3>
@@ -348,4 +348,5 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
 }
 
 const nameOf = (s: Show) => (s.nameCn || s.nameJp ? displayName(s) : '')
-const Cover = ({ src, name }: { src?: string; name: string }) => (src ? <img className="dq-cover" src={src} loading="lazy" alt="" /> : <span className="dq-cover">{name.slice(0, 1)}</span>)
+const Cover = ({ src, name, width }: { src?: string; name: string; width: string }) =>
+  src ? <img className="dq-cover" loading="lazy" alt="" {...coverSrc(src, width)} /> : <span className="dq-cover">{name.slice(0, 1)}</span>

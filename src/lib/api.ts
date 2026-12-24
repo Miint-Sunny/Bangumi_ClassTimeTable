@@ -106,8 +106,17 @@ async function cachedJson<T>(key: string, path: string, ttlMs: number, trim: (ra
   return v
 }
 
-/** 课表里的封面只有四十来像素宽,用 200 的缩略图,不下载 400 的 */
-export const thumb = (url: string) => url.replace('/r/400/', '/r/200/')
+/**
+ * 封面图片的地址和可选宽度,由浏览器按显示宽度(sizes)和屏幕密度选一张。
+ * sizes 不要写 auto:图片移出页面时 Chrome 会重新选图,切换一次视图就把整张课表的封面按 400 宽再下载一遍。
+ * bgm 的旧接口给 150 像素宽的地址(/pic/cover/c/),新接口给 400 或 800 的(/r/400/pic/cover/l/),后半段路径相同。
+ */
+export function coverSrc(url: string, sizes: string) {
+  const file = /\/pic\/cover\/\w\/(.+)/.exec(url)?.[1]
+  if (!file) return { src: url }
+  const at = (w: number) => `https://lain.bgm.tv/${w === 150 ? 'pic/cover/c' : `r/${w}/pic/cover/l`}/${file}`
+  return { sizes, srcSet: [100, 150, 200, 400].map((w) => `${at(w)} ${w}w`).join(), src: at(200) }
+}
 
 /** bgm 接口给的封面还是 http 地址,页面是 https,逐张都会触发混合内容警告 */
 const cover = (images: any): string | undefined => (images?.common || images?.medium)?.replace(/^http:/, 'https:')
