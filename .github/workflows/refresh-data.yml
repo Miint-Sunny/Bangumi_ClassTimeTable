@@ -41,6 +41,11 @@ jobs:
           BACKFILL_FLAG: ${{ inputs.backfill && '--backfill' || '' }}
         run: |
           if [ -z "$BGM_WIKI_TOKEN" ]; then
+            # 本仓库缺密钥说明配置丢了,要让任务失败好发现;fork 没配是正常的
+            if [ "$GITHUB_REPOSITORY" = "Miint-Sunny/Bangumi_ClassTimeTable" ]; then
+              echo "::error::缺 BGM_WIKI_TOKEN secret"
+              exit 1
+            fi
             echo "::warning::缺 BGM_WIKI_TOKEN secret,跳过同步"
             exit 0
           fi

@@ -2,7 +2,7 @@ name: deploy-cloudflare
 
 # 推 main 时把「静态站 + OAuth 代理」整体部署到 Cloudflare Workers。
 # 需要仓库 secret CLOUDFLARE_API_TOKEN(权限模板"编辑 Cloudflare Workers");
-# 未设置时打印警告并跳过,不算失败。首次部署建议在本地跑 npm run deploy。
+# 未设置时:本仓库任务失败(主站停更要能发现),fork 打印警告并跳过。首次部署建议在本地跑 npm run deploy。
 on:
   push:
     branches: [main]
@@ -29,6 +29,10 @@ jobs:
       - name: 构建并部署到 Cloudflare Workers
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            if [ "$GITHUB_REPOSITORY" = "Miint-Sunny/Bangumi_ClassTimeTable" ]; then
+              echo "::error::缺 CLOUDFLARE_API_TOKEN secret,主站没有部署"
+              exit 1
+            fi
             echo "::warning::缺 CLOUDFLARE_API_TOKEN secret,跳过 Cloudflare 部署(GitHub Pages 照常)"
             exit 0
           fi
