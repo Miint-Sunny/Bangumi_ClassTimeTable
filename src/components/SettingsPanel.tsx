@@ -180,13 +180,15 @@ export default function SettingsPanel({
           ))}
         {account &&
           sync.conflicts.map((c) => (
-            <div key={`${c.id}-${c.field}`} className="set-row">
-              <span className="set-sub">{t('《{name}》的{field}不一致：', { name: nameOf(c.id), field: conflictField(c) })}</span>
-              {(['local', 'remote'] as const).map((side) => (
-                <button key={side} className="iconbtn" onClick={() => onResolve(c, side)}>
-                  {t(side === 'local' ? '保留本机：{v}' : '保留 Bangumi：{v}', { v: conflictValue(c, side) })}
-                </button>
-              ))}
+            <div key={`${c.id}-${c.field}`} className="set-sub">
+              {t('《{name}》的{field}不一致：', { name: nameOf(c.id), field: conflictField(c) })}
+              <span className="bgm-acc">
+                {(['local', 'remote'] as const).map((side) => (
+                  <button key={side} className="iconbtn" onClick={() => onResolve(c, side)}>
+                    {t(side === 'local' ? '保留本机：{v}' : '保留 Bangumi：{v}', { v: conflictValue(c, side) })}
+                  </button>
+                ))}
+              </span>
             </div>
           ))}
         {!account && (
