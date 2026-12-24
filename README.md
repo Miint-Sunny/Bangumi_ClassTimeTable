@@ -110,10 +110,17 @@ npm run build   # 产物在 dist/,纯静态
 
 换季:当季与下季前瞻都自动跟随,刚结束的一季由 `season-archive.yml` 归档。
 yuc 的 PV 和更细的标签是可选增强,在 Claude Code 里运行 `/refresh-data` 按提示导入。
-手动归档:
+手动归档(只需 Python 标准库;缺少 bangumi-data 数据集时自动下载到 `scripts/cache/`):
 
 ```bash
 python3 scripts/bake_season.py 202607   # 可一次传多个 YYYYMM
+```
+
+解析另存的 yuc 页面(`scripts/yuc_scrape.py`)另需 Python 依赖,建议安装在虚拟环境中:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r scripts/requirements.txt
 ```
 
 ## 路线图

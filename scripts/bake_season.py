@@ -4,7 +4,7 @@
   python scripts/bake_season.py 202410 202501 202504 202507 202510 202601 202604 202607
 
 数据源:
-  - bangumi-data 数据集(scripts/cache/bangumi-data.json,align.py 已下载)
+  - bangumi-data 数据集(scripts/cache/bangumi-data.json,缺少时自动下载)
   - 可选 data/YYYYQx.aligned.json(yuc 增强:标签/PV/精确时段,并补 bd 缺失的番)
   - Bangumi 官方 /v0/subjects/{id}(封面/评分/集数;磁盘缓存,0.35s 限速,重跑零请求)
 
@@ -282,7 +282,12 @@ def main() -> None:
     REFRESH_SUBJECTS = args.refresh_subjects
 
     if not BD_CACHE.is_file():
-        parser.error(f"缺 bangumi-data 缓存: {BD_CACHE}(先跑一次 align.py)")
+        from bgm_dataset import fetch_dataset
+
+        try:
+            fetch_dataset(BD_CACHE)
+        except RuntimeError as e:
+            sys.exit(f"无法下载 bangumi-data 数据集。请检查网络连接后重试。{e}")
     raw = json.loads(BD_CACHE.read_text(encoding="utf-8"))
     global bd_items_meta
     bd_items_meta = raw.get("siteMeta") or {}
