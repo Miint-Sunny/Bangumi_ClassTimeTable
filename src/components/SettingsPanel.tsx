@@ -198,7 +198,7 @@ export default function SettingsPanel({
             </a>
             <br />
             {t(
-              '令牌仅保存在本机浏览器中，不会写入备份文件。登录后，追番状态和进度与 Bangumi 收藏双向同步；两边不一致时保留较新的一方，无法判断时由你选择。在本站取消追番不会删除 Bangumi 收藏。Bangumi 中标为“搁置”的番剧不会显示在“我的课表”中。',
+              '令牌仅保存在本机浏览器中，不会写入备份文件。登录后，追番状态和进度与 Bangumi 收藏双向同步；两边不一致时逐项比较，保留较新的内容，无法判断时由你选择。在本站取消追番不会删除 Bangumi 收藏。Bangumi 中标为“搁置”的番剧不会显示在“我的课表”中。',
             )}
           </div>
         )}
@@ -349,7 +349,7 @@ export default function SettingsPanel({
           <a href="https://bgm.wiki" target="_blank" rel="noreferrer">
             番組維基 bgm.wiki
           </a>
-          {t('。yuc.wiki 的数据由人工整理，不自动抓取。')}
+          {t('。yuc.wiki 的季度新番表经 AI 和人工复核后导入。')}
           <br />
           {t('追番记录保存在本机浏览器中，清除浏览器数据后将丢失。登录 Bangumi 后可同步。')}
           <br />
