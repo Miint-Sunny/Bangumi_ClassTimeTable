@@ -6,12 +6,23 @@ import type { SyncState } from './sync'
 
 const LISTED = 3
 
-const reasonText = (r: string) => (r.startsWith(SHORT_EPS) ? t('Bangumi 的章节列表只有 {n} 话', { n: r.slice(SHORT_EPS.length) }) : r)
+/** bgm 拒绝写回时应答里的原因,能认出来的换成用户能理解的句子;其余原样放进“详细信息” */
+function reasonText(r: string): { text: string; detail?: string } {
+  if (r.startsWith(SHORT_EPS)) return { text: t('Bangumi 的章节列表只有 {n} 话', { n: r.slice(SHORT_EPS.length) }) }
+  if (r.includes('最短为两个字')) return { text: t('标签至少需要两个字') }
+  return { text: t('Bangumi 未接受此更改'), detail: r }
+}
 /** 有状态码的给状态码;其余都是没连上 */
 const netText = (detail = '') => /HTTP \d+/.exec(detail)?.[0] ?? t('无法连接 Bangumi')
 
-export function syncLines(s: SyncState, nameOf: (id: number) => string): { text: string; err: boolean }[] {
-  const out: { text: string; err: boolean }[] = []
+export interface SyncLine {
+  text: string
+  err: boolean
+  detail?: string // 接口返回的原始内容,默认收起
+}
+
+export function syncLines(s: SyncState, nameOf: (id: number) => string): SyncLine[] {
+  const out: SyncLine[] = []
   const add = (err: boolean, ...parts: string[]) => out.push({ err, text: parts.join(' · ') })
   if (s.error) {
     const { kind, detail = '' } = s.error
@@ -26,7 +37,10 @@ export function syncLines(s: SyncState, nameOf: (id: number) => string): { text:
   if (s.pushed && !s.error) facts.push(t('已上传 {n} 条更改', { n: s.pushed }))
   if (s.waiting) facts.push(t('{n} 条更改待上传', { n: s.waiting }))
   if (facts.length) add(false, ...facts)
-  for (const f of s.failed.slice(0, LISTED)) add(true, t('《{name}》上传失败：{e}', { name: nameOf(f.id), e: reasonText(f.reason) }))
+  for (const f of s.failed.slice(0, LISTED)) {
+    const { text, detail } = reasonText(f.reason)
+    out.push({ err: true, text: t('《{name}》上传失败：{e}', { name: nameOf(f.id), e: text }), detail })
+  }
   if (s.failed.length > LISTED) add(true, t('另有 {n} 条更改上传失败', { n: s.failed.length - LISTED }))
   if (s.partial) add(false, t('每种收藏状态最多同步 4000 部，其余未同步'))
   return out

@@ -176,6 +176,12 @@ export default function SettingsPanel({
           syncLines(sync, nameOf).map((l) => (
             <div key={l.text} className={`set-sub${l.err ? ' err' : ''}`}>
               {l.text}
+              {l.detail && (
+                <details>
+                  <summary>{t('详细信息')}</summary>
+                  {l.detail}
+                </details>
+              )}
             </div>
           ))}
         {account &&

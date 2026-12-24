@@ -683,6 +683,9 @@ const DICT: Record<string, [string, string, string]> = {
   '开始讨论': ['開始討論', '話し合いを始める', 'Start'],
   '番剧': ['番劇', '作品', 'Show'],
   '令牌仅保存在本机浏览器中，不会写入备份文件。登录后，追番状态和进度与 Bangumi 收藏双向同步；两边不一致时逐项比较，保留较新的内容，无法判断时由你选择。在本站取消追番不会删除 Bangumi 收藏。Bangumi 中标为“搁置”的番剧不会显示在“我的课表”中。': ['權杖僅儲存在本機瀏覽器中，不會寫入備份檔案。登入後，追番狀態和進度與 Bangumi 收藏雙向同步；兩邊不一致時逐項比較，保留較新的內容，無法判斷時由你選擇。在本站取消追番不會刪除 Bangumi 收藏。Bangumi 中標為「擱置」的番劇不會顯示在「我的課表」中。', 'トークンはこのブラウザにのみ保存され、バックアップには含まれません。ログイン後、視聴状態と進捗は Bangumi の収蔵と双方向に同期します。食い違いは項目ごとに比較して新しい方を残し、判断できない場合は選択を求めます。このサイトで追跡をやめても Bangumi の収蔵は削除されません。Bangumi で「保留」の作品は「マイ時間割」に表示されません。', 'The token is stored only in this browser and is not included in backups. After signing in, status and progress sync both ways with your Bangumi collection. Differences are compared field by field and the newer value wins; if that cannot be told, you choose. Removing a show here does not delete it from Bangumi. Shows marked on hold on Bangumi do not appear in My timetable.'],
+  标签至少需要两个字: ['標籤至少需要兩個字', 'タグは 2 文字以上にしてください', 'Tags need at least two characters'],
+  'Bangumi 未接受此更改': ['Bangumi 未接受此變更', 'Bangumi はこの変更を受け付けませんでした', 'Bangumi did not accept this change'],
+  详细信息: ['詳細資訊', '詳細', 'Details'],
   '。yuc.wiki 的季度新番表经 AI 和人工复核后导入。': ['。yuc.wiki 的季度新番表經 AI 和人工複核後匯入。', '。yuc.wiki のシーズン新作表は、AI と人の確認を経て取り込んでいます。', '. The yuc.wiki season list is imported after review by AI and a person.'],
 }
 

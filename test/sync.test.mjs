@@ -639,3 +639,12 @@ test('续期:先读站点配置再判断过期;断网不判失效,bgm 拒绝才�
   reply = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
   assert.equal(await oauth.refreshIfNeeded(acc), null)
 })
+
+test('写回失败的说明:认得的原因换成句子,其余收进详细信息', async () => {
+  const { syncLines } = await load('/src/lib/syncText.ts')
+  const lines = syncLines({ waiting: 0, failed: [{ id: 1, reason: 'HTTP 400 tag 最短为两个字' }, { id: 2, reason: 'HTTP 400 subject is locked' }], conflicts: [] }, (id) => `n${id}`)
+  assert.deepEqual(lines, [
+    { err: true, text: '《n1》上传失败：标签至少需要两个字', detail: undefined },
+    { err: true, text: '《n2》上传失败：Bangumi 未接受此更改', detail: 'HTTP 400 subject is locked' },
+  ])
+})

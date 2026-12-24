@@ -1188,6 +1188,8 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 }
 .set-sub { font-size: 12px; line-height: 19px; margin: 0 0 8px 96px; color: var(--text-soft); }
 .set-sub.err { color: var(--red); }
+.set-sub details { color: var(--text-soft); overflow-wrap: anywhere; }
+.set-sub summary { cursor: pointer; }
 .bgm-acc { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bgm-acc img { width: 22px; height: 22px; border-radius: 50%; }
 .bgm-acc .dim { color: var(--text-subtle); }
