@@ -2,6 +2,7 @@ import Icon from './Icon'
 import { useEffect, useMemo, useState } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
 import { fetchSubject, type SubjectInfo } from '../lib/api'
+import { memoEdits } from '../lib/bgm'
 import { airedEps, behindCount } from '../lib/progress'
 import { MIN_VOTES, fmtVotes } from '../lib/score'
 import { epCountable, nextEpisode, totalEps } from '../lib/schedule'
@@ -9,6 +10,7 @@ import { displayTz, pad, partsInZone, relTime, slotFor } from '../lib/time'
 import { continuity } from '../lib/progress'
 import { paren, displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
 import { useEscape } from '../lib/keys'
+import { MAX_TAGS } from '../lib/reconcile'
 
 /** YYYY-MM-DD → 本地化的"10月3日(周六)" */
 const fmtIsoDate = (iso: string): string => {
@@ -404,7 +406,6 @@ function myFrequentTags(tracking: Tracking): string[] {
     .map(([t]) => t)
 }
 
-const MAX_TAGS = 10
 const splitTags = (s: string) => [...new Set(s.split(/[\s,，、]+/).filter(Boolean))]
 
 /** 收藏面板的标签/吐槽/可见性(对齐 bgm 的加入收藏窗口),显式保存 */
@@ -428,17 +429,14 @@ function MemoForm({
   const [savedAt, setSavedAt] = useState(0)
 
   const parsedTags = useMemo(() => splitTags(tagsText), [tagsText])
-  const tooMany = parsedTags.length > MAX_TAGS
-  const dirtyTags = parsedTags.join(' ') !== (base?.tags ?? []).join(' ')
-  const dirtyComment = comment.trim() !== (base?.comment ?? '')
-  const dirtyPriv = priv !== (base?.private ?? false)
-  const dirty = dirtyTags || dirtyComment || dirtyPriv
+  const { patch, overTags } = memoEdits(base, { tags: parsedTags, comment: comment.trim(), private: priv })
+  const dirty = Object.keys(patch).length > 0
   // 表单开着时记录变了(同步拉到新内容):没动过的字段跟着更新,正在改的留着
   if (memo !== base) {
     setBase(memo)
-    if (!dirtyTags) setTagsText((memo?.tags ?? []).join(' '))
-    if (!dirtyComment) setComment(memo?.comment ?? '')
-    if (!dirtyPriv) setPriv(memo?.private ?? false)
+    if (patch.tags === undefined) setTagsText((memo?.tags ?? []).join(' '))
+    if (patch.comment === undefined) setComment(memo?.comment ?? '')
+    if (patch.private === undefined) setPriv(memo?.private ?? false)
   }
 
   const toggleTag = (t: string) => {
@@ -451,11 +449,7 @@ function MemoForm({
 
   const save = () => {
     // 只交改过的字段:没碰过的可能已经在 bgm 上变了,不能拿旧值盖回去
-    onSave({
-      ...(dirtyTags ? { tags: parsedTags } : {}),
-      ...(dirtyComment ? { comment: comment.trim() } : {}),
-      ...(dirtyPriv ? { private: priv } : {}),
-    })
+    onSave(patch)
     setSavedAt(Date.now())
   }
 
@@ -491,13 +485,13 @@ function MemoForm({
         onChange={(e) => setComment(e.target.value)}
       />
       <div className="memo-actions">
-        <button className="iconbtn accent" disabled={!dirty || tooMany} onClick={save}>
+        <button className="iconbtn accent" disabled={!dirty || overTags} onClick={save}>
           {t('保存')}
         </button>
         <label className="priv">
           <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> {t('仅自己可见')}
         </label>
-        {tooMany && <span style={{ color: 'var(--red)', fontSize: 11 }}>{t('标签不超过 {n} 个', { n: MAX_TAGS })}</span>}
+        {overTags && <span style={{ color: 'var(--red)', fontSize: 11 }}>{t('标签不超过 {n} 个', { n: MAX_TAGS })}</span>}
         {savedAt > 0 && !dirty && stored && <span className="saved">{t('已保存')}</span>}
       </div>
     </div>

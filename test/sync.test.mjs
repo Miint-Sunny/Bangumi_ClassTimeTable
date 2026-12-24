@@ -664,3 +664,12 @@ for (const side of ['local', 'remote']) {
     assert.deepEqual([rec().rates[1], bgm.row('t', 1).rate], side === 'local' ? [9, 9] : [8, 8])
   })
 }
+
+test('评价表单:bgm 上已有的标签可以超过 10 个,只改吐槽时不受上限限制', async () => {
+  const { memoEdits } = await load('/src/lib/bgm.ts')
+  const tags = Array.from({ length: 12 }, (_, i) => `标签${i}`)
+  const form = { tags, comment: '', private: false }
+  assert.deepEqual(memoEdits({ tags }, { ...form, comment: '好看' }), { patch: { comment: '好看' }, overTags: false })
+  assert.equal(memoEdits({ tags }, { ...form, tags: tags.slice(1) }).overTags, true, '改过标签的仍按上限检查')
+  assert.deepEqual(memoEdits({ tags }, form).patch, {})
+})

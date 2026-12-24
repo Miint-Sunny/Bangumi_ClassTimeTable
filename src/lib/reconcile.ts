@@ -36,7 +36,8 @@ export const TYPE_TO_STATUS: Record<number, WatchStatus | undefined> = { 1: 'wis
 
 /** 本机时钟与 bgm 可能有误差,相差 5 分钟以内不判断先后(估计值) */
 const CLOCK_SLACK = 5 * 60_000
-const MAX_TAGS = 10
+/** v0 接口一次最多接受 10 个标签 */
+export const MAX_TAGS = 10
 
 // ── 基准 ────────────────────────────────────────────────────────
 

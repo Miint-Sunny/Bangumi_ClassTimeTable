@@ -12,7 +12,7 @@
 import type { BgmAccount, CollectMemo, WatchStatus } from '../types'
 import { clearCacheKey, readCache, updateCache, writeCache } from './api'
 import type { PushPatch } from './outbox'
-import { STATUS_TO_TYPE, type RemoteRow, type Row } from './reconcile'
+import { MAX_TAGS, STATUS_TO_TYPE, type RemoteRow, type Row } from './reconcile'
 import { ensureOk, isoDate, p1, v0, withP1Fallback } from './p1'
 import { saveItem } from './storage'
 import { unescapeHtml } from './text'
@@ -120,6 +120,15 @@ export function patchMemo(memo: CollectMemo | undefined, patch: CollectMemo): Co
   if (!m.comment) delete m.comment
   if (!m.private) delete m.private
   return Object.keys(m).length ? m : undefined
+}
+
+/** 评价表单与原记录相比改了哪些字段。bgm 网页不限制标签数,已有的可能超过上限,因此只在改过标签时检查。 */
+export function memoEdits(base: CollectMemo | undefined, form: Required<CollectMemo>): { patch: CollectMemo; overTags: boolean } {
+  const patch: CollectMemo = {}
+  if (form.tags.join(' ') !== (base?.tags ?? []).join(' ')) patch.tags = form.tags
+  if (form.comment !== (base?.comment ?? '')) patch.comment = form.comment
+  if (form.private !== (base?.private ?? false)) patch.private = form.private
+  return { patch, overTags: (patch.tags?.length ?? 0) > MAX_TAGS }
 }
 
 /**
