@@ -69,6 +69,38 @@ gh secret set CLOUDFLARE_API_TOKEN   # 粘贴 token
 互不影响)。若报账号相关错误,再补一个 `CLOUDFLARE_ACCOUNT_ID` secret
 (仪表盘右侧栏可查)。
 
+## 发版出错后的退回方法
+
+线上内容以 `main` 为准:推送 `main` 和每天的数据任务都会按 `main` 重新部署。
+只在 Cloudflare 面板或用 `wrangler rollback` 回滚,最多维持到下一次每日任务。
+
+1. 撤销出错的提交并推送,由 CI 重新部署主站和镜像:
+
+   ```bash
+   git pull --rebase
+   git revert <提交号>
+   git push
+   ```
+
+2. 需要立即恢复时,先停用定时任务,再回滚 Worker:
+
+   ```bash
+   gh workflow disable refresh-data.yml
+   npx wrangler deployments list
+   npx wrangler rollback <版本号> --message "回滚原因"
+   ```
+
+   `main` 修复并部署完成后,执行 `gh workflow enable refresh-data.yml` 恢复定时任务。
+   换季当天(每季首月 2 日)还需停用 `season-archive.yml`。
+
+回滚的限制(见 [Cloudflare 文档](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)):
+
+- 只回退代码和静态资源,Durable Object 中的房间数据不回退。
+- 两个版本之间有 Durable Object 迁移(`wrangler.toml` 的 `[[migrations]]`)时无法回滚。
+- GitHub Pages 镜像不支持版本回滚,只能用第 1 步。
+
+页面有离线缓存,退回后访客第二次打开时才会用到旧版本。
+
 ## 说明
 
 - 需要 `www.bgmtimetable.com` 也能访问的话:仪表盘该域名 → Rules →
