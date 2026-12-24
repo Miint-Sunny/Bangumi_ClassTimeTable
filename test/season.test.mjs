@@ -47,3 +47,14 @@ test('导入了 yuc 新番表:排期以 bangumi-data 为准,标签和 PV 用 yuc
   const stale = buildUpcoming(bundle(january), enhance('202610'), at('2026-12-22T00:00:00Z'))
   assert.equal(stale.shows.length, 8, '上一季的 yuc 表不能混进来')
 })
+
+test('只有 yuc 收了的新番:换季后并进当季;首播那一周才出现', async () => {
+  const enh = { ...noEnhance, upcoming: { season: '202701', shows: [{ id: 500, title: '独有', titleJp: '', startDate: '2027-01-14', dayOfWeek: 4, time: null, broadcast: null, web: false, sourceType: null, tags: [], pv: null, official: null, cover: null }] } }
+  const now = at('2027-01-05T03:00:00Z')
+  const shows = buildShows([], bundle(january), enh, now)
+  const only = shows.find((s) => s.id === 500)
+  assert.deepEqual([only.airWeekdayJst, only.firstAirDate, only.upcoming], [4, '2027-01-14', undefined])
+  assert.equal(buildShows([], bundle(january), enh, at('2027-04-02T00:00:00Z')).some((s) => s.id === 500), false, '再下一季不留')
+  // bangumi-data 收录以后不重复
+  assert.equal(buildShows([], bundle([...january, item(500, '2027-01-14T13:00:00Z')]), enh, now).filter((s) => s.id === 500).length, 1)
+})

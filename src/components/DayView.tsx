@@ -1,7 +1,7 @@
 import { Fragment, useMemo } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
 import { addDays, airDay, dayNumber, hhmm, relTime } from '../lib/time'
-import { airings } from '../lib/airings'
+import { airings, firstAirDay } from '../lib/airings'
 import { epCountable, hasTime } from '../lib/schedule'
 import { fmtMDW, t } from '../lib/i18n'
 import ShowCard from './ShowCard'
@@ -57,7 +57,10 @@ export default function DayView({
       rows: [...cells.keys()].sort((a, b) => a - b),
       cells,
       // 什么时刻都不知道的,按来源标的星期(日本时间)列出来,和周视图放在同一天
-      unknown: shows.filter((s) => !hasTime(s) && s.airWeekdayJst === day.wd),
+      unknown: shows.filter((s) => {
+        const first = hasTime(s) || s.airWeekdayJst !== day.wd ? null : firstAirDay(s, settings)
+        return !hasTime(s) && s.airWeekdayJst === day.wd && (!first || dayNumber(first) <= dayNumber(day))
+      }),
       dateLabel: fmtMDW(day.mo, day.d, day.wd),
       nowEff: today.minutes,
       nowInDay: dayNumber(day) === dayNumber(today),

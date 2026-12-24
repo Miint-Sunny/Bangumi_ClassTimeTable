@@ -4,7 +4,7 @@ import type { BdBundle, BdItem } from './bangumiData'
 import { fetchDataFile } from './dataFile'
 import { seasonStartOf } from './seasons'
 import { epTime } from './schedule'
-import { DAY_MS, JST, nextSeason, pad, partsInZone } from './time'
+import { DAY_MS, JST, currentSeason, nextSeason, pad, partsInZone } from './time'
 
 /** yuc 增强数据(public/data/enhance.json,由 refresh-data skill 生成) */
 export interface EnhanceEntry {
@@ -94,35 +94,50 @@ export function buildUpcoming(bd: BdBundle, enhData: EnhanceData, now: number): 
   }
 
   for (const u of enhData.upcoming?.season === season ? enhData.upcoming.shows : []) {
-    const e = enhData.entries[String(u.id)]
-    const lite = bd.subjects[String(u.id)]
     const known = byId.get(u.id)
+    const base = fromYuc(u, bd, enhData)
     byId.set(u.id, {
-      id: u.id,
-      nameCn: u.title || u.titleJp,
-      nameJp: u.titleJp || u.title,
-      image: lite?.i,
-      epsTotal: lite?.e,
-      airWeekdayJst: u.dayOfWeek ?? (u.startDate ? isoWeekdayOf(u.startDate) : undefined),
-      periodDays: 7,
-      sites: [],
-      fromCalendar: false,
-      airFix: e?.air,
-      region: undefined, // yuc 只收日本动画
-      upcoming: true,
-      firstAirDate: u.startDate ?? undefined,
+      ...base,
       ...known, // 排期以 bangumi-data 为准,下面几项 yuc 更全
-      wish: lite?.w,
-      officialSite: known?.officialSite ?? u.official ?? undefined,
-      tags: u.tags.length ? u.tags : (e?.tags ?? lite?.g),
-      pvUrl: u.pv ?? e?.pv,
-      sourceType: u.sourceType ?? e?.sourceType ?? lite?.s,
-      airHint: u.broadcast ?? undefined,
-      web: u.web,
+      upcoming: true,
+      wish: base.wish,
+      officialSite: known?.officialSite ?? base.officialSite,
+      tags: base.tags,
+      pvUrl: base.pvUrl,
+      sourceType: base.sourceType,
+      airHint: base.airHint,
+      web: base.web,
     })
   }
 
   return byId.size >= MIN_UPCOMING ? { season, shows: [...byId.values()] } : null
+}
+
+/** yuc 新番表的一条 + 每日补充信息 → Show;没有时刻,只有日期和星期 */
+function fromYuc(u: YucShow, bd: BdBundle, enhData: EnhanceData): Show {
+  const e = enhData.entries[String(u.id)]
+  const lite = bd.subjects[String(u.id)]
+  return {
+    id: u.id,
+    nameCn: u.title || u.titleJp,
+    nameJp: u.titleJp || u.title,
+    image: lite?.i,
+    epsTotal: lite?.e,
+    airWeekdayJst: u.dayOfWeek ?? (u.startDate ? isoWeekdayOf(u.startDate) : undefined),
+    periodDays: 7,
+    sites: [],
+    fromCalendar: false,
+    airFix: e?.air,
+    region: undefined, // yuc 只收日本动画
+    firstAirDate: u.startDate ?? undefined,
+    wish: lite?.w,
+    officialSite: u.official ?? undefined,
+    tags: u.tags.length ? u.tags : (e?.tags ?? lite?.g),
+    pvUrl: u.pv ?? e?.pv,
+    sourceType: u.sourceType ?? e?.sourceType ?? lite?.s,
+    airHint: u.broadcast ?? undefined,
+    web: u.web,
+  }
 }
 
 /** bangumi-data 条目 + 每日补充信息 → Show */
@@ -217,8 +232,13 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
     const ongoingLong = b.begin < lo // 填了将来的完结日也还在播,已经完结的下一行排除
     if (!recent && !ongoingLong) continue
     if (b.end && b.end < now) continue
+    seen.add(b.bgmId)
     shows.push(fromBd(b, bd, enhData))
   }
+
+  // 只有 yuc 新番表收了的:换季以后从前瞻并进当季,不然标过想看的番一翻季就找不到
+  const yuc = enhData.upcoming
+  if (yuc?.season === currentSeason(now).yyyymm) for (const u of yuc.shows) if (!seen.has(u.id)) shows.push(fromYuc(u, bd, enhData))
 
   return shows
 }

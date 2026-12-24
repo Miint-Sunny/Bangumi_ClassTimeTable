@@ -68,10 +68,10 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
     const buckets = new Map<string, Entry[]>()
     const put = (key: string, e: Entry) => buckets.set(key, [...(buckets.get(key) ?? []), e])
     for (const a of airings(shows, first, days, settings, now)) put(keyOf(a.day), { show: a.show, occ: a.occ, minutes: a.day.minutes, aired: !archive && a.aired })
-    // 下季里只知道首播日、没有时刻的(yuc 有而 bangumi-data 还没收录)
+    // 只知道首播日、没有时刻的(yuc 有而 bangumi-data 没收录),放在首播那天
     for (const s of shows) {
-      const d = s.upcoming && !hasTime(s) ? firstAirDay(s, settings) : null
-      if (d) put(keyOf(d), { show: s, occ: { ep: 1, epEnd: 1, t: Date.UTC(d.y, d.mo - 1, d.d, 3) }, minutes: -1, aired: false })
+      const d = hasTime(s) ? null : firstAirDay(s, settings)
+      if (d) put(keyOf(d), { show: s, occ: { ep: 1, epEnd: 1, t: Date.UTC(d.y, d.mo - 1, d.d, 3) }, minutes: -1, aired: !archive && !s.upcoming && dayNumber(d) < dayNumber(today) })
     }
 
     const cells: Cell[] = []

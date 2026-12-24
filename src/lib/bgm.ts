@@ -1,14 +1,12 @@
 /**
- * Bangumi 账号(个人令牌)登录与追番双向同步。
+ * Bangumi 收藏的读取与合并规则。流程(登录、续期、何时同步)在 sync.ts,写回在 outbox.ts。
  *
- * 令牌在 https://next.bgm.tv/demo/access-token 生成,存于独立的 localStorage 键:
- * 备份导出只读 btt:v1,令牌天然不会进备份文件。
- * 将来接 OAuth 一键登录(需注册应用 + Worker 保管 secret)只是替换"取得令牌"这一步,
- * 本文件其余逻辑照用。同步的流程在 sync.ts,这里只有接口和合并规则。
+ * 令牌来自个人令牌(https://next.bgm.tv/demo/access-token)或一键登录(oauth.ts),
+ * 存于独立的 localStorage 键,不进备份文件。
  *
  * 同步语义:
  *  - 应用内改动 → 立即入队,防抖后逐条写回,见 outbox.ts(bgm API 无删除收藏,本地取消追番不回写)
- *  - bgm 侧改动 → 定期拉取合并,以 bgm 为准(队列里还没推出去的条目除外)
+ *  - bgm 侧改动 → 定期拉取合并,以 bgm 为准(还没送到的改动先叠上去)
  *  - 首次连接 → 双向合并:状态本机优先、进度取较大值,差异推回 bgm
  *  - bgm 的"搁置"课表不建模:按未追显示,本地进度保留
  */

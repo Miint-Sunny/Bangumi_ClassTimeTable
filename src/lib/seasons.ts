@@ -42,6 +42,8 @@ export async function fetchSeasonPack(yyyymm: string): Promise<Show[]> {
   const resp = await fetch(`${import.meta.env.BASE_URL}data/season-${yyyymm}.json`)
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   const data = await resp.json()
+  // 2026-12 起烘焙的包带产地,日本的不写;更早的包整份都没有,不能当成全是日本
+  const hasRegion = (data.shows ?? []).some((s: any) => s.region)
   return (data.shows ?? []).map(
     (s: any): Show => ({
       id: s.id,
@@ -65,7 +67,8 @@ export async function fetchSeasonPack(yyyymm: string): Promise<Show[]> {
       pvUrl: s.pv ?? undefined,
       sourceType: s.sourceType ?? undefined,
       airFix: s.air ?? undefined,
-      region: s.region === 'ja' ? undefined : (s.region ?? 'unknown'), // 2026-12 以前烘焙的包都没有产地
+      region: hasRegion ? s.region : 'unknown',
+      firstAirDate: s.firstAirDate ?? undefined,
     }),
   )
 }

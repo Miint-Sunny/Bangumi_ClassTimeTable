@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
-import { addDays, airDay, airDayStart, dayOrder, hhmm, slotFor, weekStartDay } from '../lib/time'
+import { addDays, airDay, airDayStart, dayNumber, dayOrder, hhmm, slotFor, weekStartDay } from '../lib/time'
 import { airings, firstAirDay } from '../lib/airings'
 import { epTime, hasEnded, hasTime, nextEpisode, type Occurrence } from '../lib/schedule'
 import { isTracked } from '../lib/progress'
@@ -95,7 +95,8 @@ export default function WeekView({
       for (const show of shows) {
         if (seen.has(show)) continue
         if (!hasTime(show)) {
-          unknown(show)
+          const d = firstAirDay(show, settings)
+          if (!d || dayNumber(d) <= dayNumber(first) + 6) unknown(show) // 知道哪天首播的,到那一周才列出来
           continue
         }
         if ((epTime(show, 1) ?? 0) > hi) continue // 还没开播,翻到那一周自然会出现

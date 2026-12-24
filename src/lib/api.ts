@@ -24,7 +24,7 @@ export const timed = (init: RequestInit | undefined, ms: number): RequestInit | 
 /**
  * 请求 api.bgm.tv:直连优先,浏览器层失败(CORS、断网、超时)才转同源代理。
  * 2026-09 bgm 的 /v0 曾对一切跨站 Origin 请求回 502,浏览器直连全挂而 Worker 侧请求不带 Origin 不受影响;
- * 代理只透传 Authorization,不落日志(见 worker/worker.js bgmProxy)。
+ * 代理只透传 Authorization,不落日志(见 worker/worker.js relay)。
  */
 export async function bgmFetch(path: string, init?: RequestInit): Promise<Response> {
   if (preferProxy) {

@@ -94,8 +94,9 @@ test('一周放两次的都列出来;改档的那一集放在实际时刻', asyn
 })
 
 test('只放一次的番播完就归入已完结,不再每周占着「时刻未定」', async () => {
-  const { shows, find, render, hasEnded } = await setup()
+  const { shows, find, render, hasEnded, occurrencesBetween } = await setup()
   assert.equal(hasEnded(find(551304), NOW), true)
+  assert.deepEqual(occurrencesBetween(find(551304), 0, NOW).map((o) => o.ep), [1, 2, 3, 4], '分四次放出的,每次都在')
   const html = await render('WeekView', { shows, weekOffset: 0, onWeekOffset() {}, onToggleDense() {} })
   assert.deepEqual(weekCards(html, find(551304).nameCn), [])
   assert.ok(html.split('本季已完结')[1].includes(find(551304).nameCn))
@@ -135,6 +136,13 @@ test('归档:周表和详情同一个档位;没有每周档位的也找得到', 
       if (slot.known) assert.ok(weekCards(html, x.nameCn).some((c) => c.startsWith(`${slot.day} `) && c.includes(slot.label)), x.nameCn)
     }
   }
+})
+
+test('归档里只知道首播日的:月表放在那一天', async () => {
+  const { render, seasons } = await setup()
+  const show = { id: 1, nameCn: '甲', nameJp: '甲', sites: [], periodDays: 7, airWeekdayJst: 6, firstAirDate: '2026-03-07' }
+  const html = await render('MonthView', { shows: [show], archive: true, seasonStart: seasons.seasonStartOf('202604'), cursor: { y: 2026, mo: 3 }, resetTo: { y: 2026, mo: 4 }, onCursor() {} })
+  assert.match(html.split('class="mg-day">').find((c) => c.startsWith('7<')), /aria-label="甲/)
 })
 
 test('洛杉矶夏令时结束前后:日表、月表落在同一天', async () => {

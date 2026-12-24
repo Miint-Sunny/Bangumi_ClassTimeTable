@@ -80,9 +80,12 @@ test('产地:有依据才算日本;归档包没有产地资料时标未知', asy
   const bd = { byId: new Map([[1, { bgmId: 1, title: 'n1', begin: Date.now(), end: 0, periodDays: 7, sites: [] }]]), subjects: {} }
   const enh = { entries: { 2: { tags: ['治愈'] }, 3: { air: { epDates: {} } } }, regions: { 4: 'cn' } }
   assert.deepEqual(buildShows(cal, bd, enh, Date.now()).map((s) => s.region), [undefined, undefined, 'unknown', 'cn'])
-  globalThis.fetch = async () => Response.json({ shows: [{ id: 5, nameCn: 'TIGER &amp; BUNNY 2', epsTotal: 1155 }, { id: 6, region: 'ja' }] })
+  globalThis.fetch = async () => Response.json({ shows: [{ id: 5, nameCn: 'TIGER &amp; BUNNY 2', epsTotal: 1155 }, { id: 6 }] })
   const pack = await fetchSeasonPack('202204')
-  assert.deepEqual(pack.map((s) => [s.nameCn, s.region, s.epsTotal]), [['TIGER & BUNNY 2', 'unknown', undefined], ['6', undefined, undefined]])
+  assert.deepEqual(pack.map((s) => [s.nameCn, s.region, s.epsTotal]), [['TIGER & BUNNY 2', 'unknown', undefined], ['6', 'unknown', undefined]])
+  // 新包带产地:日本的不写
+  globalThis.fetch = async () => Response.json({ shows: [{ id: 5, region: 'cn' }, { id: 6, firstAirDate: '2026-03-07' }] })
+  assert.deepEqual((await fetchSeasonPack('202604')).map((s) => [s.region, s.firstAirDate]), [['cn', undefined], [undefined, '2026-03-07']])
 })
 
 test('时间线、收藏里的名称也还原转义', async () => {
