@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       season:
-        description: '要重烘的季度 YYYYMM(留空 = 刚结束的上一季)'
+        description: '要重烘的季度 YYYYMM,月份为 01、04、07 或 10(留空 = 刚结束的上一季)'
         type: string
         default: ''
 

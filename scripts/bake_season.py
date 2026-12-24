@@ -232,6 +232,9 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
                 entry["streaming"] = True
         print(f"[{yyyymm}] merged yuc {aligned.name}")
 
+    if not shows:
+        sys.exit(f"[{yyyymm}] 数据集和对齐表中没有本季条目,未写入任何文件。请确认季度是否正确。")
+
     # ── 当季 enhance.json 里人工判读的 air 校正(仅当季匹配时) ──
     for sid_str, air in enhance_air.items():
         sid = int(sid_str)
@@ -278,6 +281,10 @@ def main() -> None:
     parser.add_argument("--refresh-subjects", action="store_true",
                         help="无视 subject 缓存重拉封面/评分/集数(季末重烘用)")
     args = parser.parse_args()
+    # 先整体校验:别的月份会被当成季度写进菜单,一个参数不对就整批不做
+    bad = [s for s in args.seasons if not re.fullmatch(r"\d{4}(01|04|07|10)", s)]
+    if bad:
+        parser.error(f"季度参数无效: {', '.join(bad)}。请使用 YYYYMM 格式,月份为 01、04、07 或 10。本次未写入任何文件。")
     global REFRESH_SUBJECTS
     REFRESH_SUBJECTS = args.refresh_subjects
 
@@ -302,9 +309,6 @@ def main() -> None:
                 enhance_air[k] = v["air"]
 
     for yyyymm in args.seasons:
-        if not re.fullmatch(r"\d{6}", yyyymm):
-            print(f"skip 非法季度 {yyyymm}")
-            continue
         bake(yyyymm, bd_items, enhance_air)
 
     manifest = sorted(
