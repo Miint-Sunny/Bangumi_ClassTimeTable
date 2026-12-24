@@ -3,7 +3,7 @@
  * 追新 vs 补番、冷门指数、口味演变、制作/声优榜、好友重合度。全部纯 HTML/CSS 图表。
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CapsuleEvent, LibItem } from '../lib/bgm'
 import { computeRhythm } from '../lib/rhythm'
 import { TYPE_ORDER, TYPE_VAR, type Catchup, type Deviation, type Drops, type Obscure, type Taste } from '../lib/stats'
@@ -57,6 +57,26 @@ export function XAxis({ labels, short = labels, max = 48, every = 1 }: { labels:
       {list.map((s, i) => (
         <span key={i}>{shown.has(i) ? s : ''}</span>
       ))}
+    </div>
+  )
+}
+
+/** 直方图和横轴标签。hours:24 小时分布,柱顶不标数 */
+export function Histogram({ bars, max, hours }: { bars: { x: ReactNode; n: number; title: string; peak?: boolean }[]; max: number; hours?: boolean }) {
+  return (
+    <div className={hours ? 'st-histwrap hours' : 'st-histwrap'}>
+      <div className="st-hist">
+        {bars.map((b, i) => (
+          <div key={i} className={b.peak ? 'b peak' : 'b'} style={{ height: `${(b.n / max) * 100}%` }} title={b.title}>
+            {!hours && b.n > 0 && <span className="v">{b.n}</span>}
+          </div>
+        ))}
+      </div>
+      <div className="st-hist-x">
+        {bars.map((b, i) => (
+          <span key={i}>{b.x}</span>
+        ))}
+      </div>
     </div>
   )
 }
@@ -179,18 +199,7 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
             {t('时段分布')}
             {hMax > 0 && <span className="hint">{t('高峰时段 {h}:00', { h: peak })}</span>}
           </div>
-          <div className="st-histwrap hours">
-            <div className="st-hist">
-              {hours.map((n, h) => (
-                <div key={h} className={'b' + (h === peak ? ' peak' : '')} style={{ height: `${(n / hMax) * 100}%` }} title={`${h}:00 · ${t('{n} 次', { n })}`} />
-              ))}
-            </div>
-            <div className="st-hist-x">
-              {hours.map((_, h) => (
-                <span key={h}>{h % 6 === 0 ? h : ''}</span>
-              ))}
-            </div>
-          </div>
+          <Histogram hours max={hMax} bars={hours.map((n, h) => ({ x: h % 6 === 0 ? h : '', n, title: `${h}:00 · ${t('{n} 次', { n })}`, peak: h === peak }))} />
         </div>
       </div>
     </>
@@ -211,20 +220,7 @@ export function DeviationSection({ d }: { d: Deviation }) {
         <Kpi n={d.corr === null ? '–' : d.corr.toFixed(2)} l={t('与全站评分的相关系数')} />
         <Kpi n={String(d.n)} l={t('参与对比的番剧')} />
       </div>
-      <div className="st-histwrap">
-        <div className="st-hist">
-          {d.hist.map((n, i) => (
-            <div key={i} className="b" style={{ height: `${(n / max) * 100}%` }} title={`${labels[i]} · ${n}`}>
-              {n > 0 && <span className="v">{n}</span>}
-            </div>
-          ))}
-        </div>
-        <div className="st-hist-x">
-          {labels.map((l) => (
-            <span key={l}>{l}</span>
-          ))}
-        </div>
-      </div>
+      <Histogram max={max} bars={d.hist.map((n, i) => ({ x: labels[i], n, title: `${labels[i]} · ${n}` }))} />
       {d.hidden.length > 0 && (
         <>
           <div className="st-sub">{t('评分高于全站的番剧（我的评分 ≥ 8，相差 ≥ 1.5）')}</div>
@@ -256,20 +252,7 @@ export function DropsSection({ d }: { d: Drops }) {
         ))}
       </div>
       <div className="st-sub">{t('抛弃时的进度分布')}</div>
-      <div className="st-histwrap">
-        <div className="st-hist">
-          {d.hist.slice(1).map((n, i) => (
-            <div key={i} className="b" style={{ height: `${(n / max) * 100}%` }} title={`${i + 1} · ${n}`}>
-              {n > 0 && <span className="v">{n}</span>}
-            </div>
-          ))}
-        </div>
-        <div className="st-hist-x">
-          {d.hist.slice(1).map((_, i) => (
-            <span key={i}>{i === 12 ? '13+' : i + 1}</span>
-          ))}
-        </div>
-      </div>
+      <Histogram max={max} bars={d.hist.slice(1).map((n, i) => ({ x: i === 12 ? '13+' : i + 1, n, title: `${i + 1} · ${n}` }))} />
       {d.byTag.length > 0 && (
         <>
           <div className="st-sub">{t('抛弃率最高的题材（至少 4 部）')}</div>

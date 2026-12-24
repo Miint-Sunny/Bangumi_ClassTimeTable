@@ -115,6 +115,22 @@ const local = new LocalStore()
 const patchSettings = (patch: Partial<Settings>) => local.update({ settings: { ...local.get().settings, ...patch } })
 const patchFilters = (patch: Partial<FilterPrefs>) => local.update({ filters: { ...local.get().filters, ...patch } })
 /** 多选项:至少留一类,清空没有意义 */
+/** 筛选面板的一行标签按钮 */
+function ChipRow({ label, chips }: { label: string; chips: { key: string; text: string; title?: string; count: number; on: boolean; onClick: () => void }[] }) {
+  return (
+    <div className="fp-row">
+      <span className="fp-t">{label}</span>
+      <span className="fp-chips">
+        {chips.map((c) => (
+          <button key={c.key} className={`chip${c.on ? ' on' : ''}`} title={c.title} onClick={c.onClick}>
+            {c.text} <i>{c.count}</i>
+          </button>
+        ))}
+      </span>
+    </div>
+  )
+}
+
 const toggled = <T,>(cur: T[], k: T): T[] => (!cur.includes(k) ? [...cur, k] : cur.length > 1 ? cur.filter((x) => x !== k) : cur)
 
 export default function App() {
@@ -840,37 +856,29 @@ export default function App() {
           </button>
           {advOpen && (
             <div className="filter-pop">
-              <div className="fp-row">
-                <span className="fp-t">{t('范围')}</span>
-                <span className="fp-chips">
-                  {CONT_OPTS.map((o) => (
-                    <button
-                      key={o.k}
-                      className={`chip${contSel.includes(o.k) ? ' on' : ''}`}
-                      title={t(o.title)}
-                      onClick={() => patchFilters({ cont: toggled(contSel, o.k) })}
-                    >
-                      {t(o.label)} <i>{facets.cont[o.k]}</i>
-                    </button>
-                  ))}
-                </span>
-              </div>
+              <ChipRow
+                label={t('范围')}
+                chips={CONT_OPTS.map((o) => ({
+                  key: o.k,
+                  text: t(o.label),
+                  title: t(o.title),
+                  count: facets.cont[o.k],
+                  on: contSel.includes(o.k),
+                  onClick: () => patchFilters({ cont: toggled(contSel, o.k) }),
+                }))}
+              />
               {hasRegions && (facets.reg.cn + facets.reg.other + facets.reg.unknown > 0 || regSel.length < DEFAULT_FILTERS.reg.length) && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('产地')}</span>
-                  <span className="fp-chips">
-                    {REG_OPTS.filter((o) => facets.reg[o.k] > 0 || regSel.length < DEFAULT_FILTERS.reg.length).map((o) => (
-                      <button
-                        key={o.k}
-                        className={`chip${regSel.includes(o.k) ? ' on' : ''}`}
-                        title={t(o.title)}
-                        onClick={() => patchFilters({ reg: toggled(regSel, o.k) })}
-                      >
-                        {t(o.label)} <i>{facets.reg[o.k]}</i>
-                      </button>
-                    ))}
-                  </span>
-                </div>
+                <ChipRow
+                  label={t('产地')}
+                  chips={REG_OPTS.filter((o) => facets.reg[o.k] > 0 || regSel.length < DEFAULT_FILTERS.reg.length).map((o) => ({
+                    key: o.k,
+                    text: t(o.label),
+                    title: t(o.title),
+                    count: facets.reg[o.k],
+                    on: regSel.includes(o.k),
+                    onClick: () => patchFilters({ reg: toggled(regSel, o.k) }),
+                  }))}
+                />
               )}
               <div className="fp-row">
                 <span className="fp-t">{t('评分')}</span>
@@ -884,36 +892,16 @@ export default function App() {
                 <span className="fp-hint">{t('按评分人数加权计算')}</span>
               </div>
               {facets.src.length > 0 && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('来源')}</span>
-                  <span className="fp-chips">
-                    {facets.src.map(([k, n]) => (
-                      <button
-                        key={k}
-                        className={`chip${srcSel === k ? ' on' : ''}`}
-                        onClick={() => patchFilters({ src: srcSel === k ? null : k })}
-                      >
-                        {k} <i>{n}</i>
-                      </button>
-                    ))}
-                  </span>
-                </div>
+                <ChipRow
+                  label={t('来源')}
+                  chips={facets.src.map(([k, n]) => ({ key: k, text: k, count: n, on: srcSel === k, onClick: () => patchFilters({ src: srcSel === k ? null : k }) }))}
+                />
               )}
               {facets.tags.length > 0 && (
-                <div className="fp-row">
-                  <span className="fp-t">{t('题材')}</span>
-                  <span className="fp-chips">
-                    {facets.tags.map(([k, n]) => (
-                      <button
-                        key={k}
-                        className={`chip${tagSel === k ? ' on' : ''}`}
-                        onClick={() => patchFilters({ tag: tagSel === k ? null : k })}
-                      >
-                        {k} <i>{n}</i>
-                      </button>
-                    ))}
-                  </span>
-                </div>
+                <ChipRow
+                  label={t('题材')}
+                  chips={facets.tags.map(([k, n]) => ({ key: k, text: k, count: n, on: tagSel === k, onClick: () => patchFilters({ tag: tagSel === k ? null : k }) }))}
+                />
               )}
               <div className="fp-row">
                 <span className="fp-t">{t('时区')}</span>

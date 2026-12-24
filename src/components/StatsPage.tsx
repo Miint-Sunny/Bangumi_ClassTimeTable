@@ -17,7 +17,7 @@ import { useEscape } from '../lib/keys'
 import { buildDemo, type DemoData } from '../lib/demo'
 import { fetchAllTimeline } from '../lib/bgm'
 import { readLog } from '../lib/log'
-import { CatchupSection, CoverGrid, DeviationSection, DropsSection, FriendsSection, ObscureSection, RhythmSection, StaffSection, TasteSection, XAxis } from './StatsExtra'
+import { CatchupSection, CoverGrid, DeviationSection, DropsSection, FriendsSection, Histogram, ObscureSection, RhythmSection, StaffSection, TasteSection, XAxis } from './StatsExtra'
 
 interface Props {
   account: BgmAccount | null
@@ -207,7 +207,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
                     <Box c="var(--box-purple)" n={fmt2(st.myStd)} l={t('标准差')} />
                     <Box c="var(--box-sky)" n={st.rated.toLocaleString()} l={t('评分数')} />
                   </div>
-                  {st.rated > 0 && <Histogram hist={st.hist} />}
+                  {st.rated > 0 && <ScoreHistogram hist={st.hist} />}
                 </div>
               </>
             )}
@@ -605,23 +605,8 @@ function Timeline({
 }
 
 /** 评分直方图:10 → 1 倒序(与 bgm 主页一致),灰柱、顶端直接标数 */
-function Histogram({ hist }: { hist: number[] }) {
+function ScoreHistogram({ hist }: { hist: number[] }) {
   const max = Math.max(1, ...hist.slice(1))
   const order = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
-  return (
-    <div className="st-histwrap">
-      <div className="st-hist">
-        {order.map((s) => (
-          <div key={s} className="b" style={{ height: `${(hist[s] / max) * 100}%` }} title={`${s} · ${hist[s]}`}>
-            {hist[s] > 0 && <span className="v">{hist[s]}</span>}
-          </div>
-        ))}
-      </div>
-      <div className="st-hist-x">
-        {order.map((s) => (
-          <span key={s}>{s}</span>
-        ))}
-      </div>
-    </div>
-  )
+  return <Histogram max={max} bars={order.map((s) => ({ x: s, n: hist[s], title: `${s} · ${hist[s]}` }))} />
 }
