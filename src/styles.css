@@ -155,6 +155,27 @@
   --hm-2: #8f3f4c;
   --hm-3: #c45566;
   --hm-4: #f07f8f;
+  /* 新版界面的层次:比页面底色依次提亮,关系与 Bangumi 深色一致(表头略亮于格子,外框明显于格线) */
+  --head: #1c1d24;
+  --raise: #1c1d24;
+  --fill: rgba(255, 255, 255, .055);
+  --fill-2: rgba(255, 255, 255, .115);
+  --hover: rgba(255, 255, 255, .045);
+  --line: #2c2e37;
+  --line-soft: #23252d;
+  --edge: #3b3e49;
+  --today: #1b171f;
+  --today-head: #2a1f28;
+  --mine-row: #1f1a21;
+  --ring: rgba(255, 255, 255, .1);
+  --pink-ink: #2b171b;
+  --p-on: #31222a;
+  --p-due: #50313b;
+  --p-text: #f8b9bf;
+  --t-wish: #30281b;
+  --t-done: #23242a;
+  --wish: #dcb765;
+  --wish-mark: #dcb765;
 }
 
 /* ── Bangumi 深色:取自 bgm.tv 官方 dark 主题的实际值 ── */
@@ -207,8 +228,9 @@
 :root[data-theme='contrast'] {
   --bg: #000000;
   --card: #0a0a0c;
-  --border: #565a66;
-  --border-soft: #3c3f48;
+  /* 边框比原值(#565a66、#3c3f48)亮:原值达不到 3:1 */
+  --border: #858794;
+  --border-soft: #6e707c;
   --text: #ffffff;
   --text-soft: #d2d3da;
   --text-subtle: #a6a8b3;
@@ -232,6 +254,27 @@
   --hm-2: #8f3f4c;
   --hm-3: #c45566;
   --hm-4: #f07f8f;
+  /* 格线、外框、控件边界与相邻底色至少 3:1;底色仍以纯黑为基础 */
+  --head: #15161a;
+  --raise: #101014;
+  --fill: rgba(255, 255, 255, .055);
+  --fill-2: rgba(255, 255, 255, .14);
+  --hover: rgba(255, 255, 255, .08);
+  --line: #858794;
+  --line-soft: #6e707c;
+  --edge: #b4b6c2;
+  --today: #19090f;
+  --today-head: #341521;
+  --mine-row: #1b0d13;
+  --ring: rgba(255, 255, 255, .3);
+  --pink-ink: #14060a;
+  --p-on: #3b1826;
+  --p-due: #662640;
+  --p-text: #ffd0da;
+  --t-wish: #3a2d0e;
+  --t-done: #25262d;
+  --wish: #ffd166;
+  --wish-mark: #ffd166;
 }
 * { box-sizing: border-box; }
 html { height: 100%; }
@@ -617,6 +660,9 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
   padding: 0 4px;
   height: 44px;
   gap: 6px;
+  /* 侧栏拖宽后每列变窄:表头保持一行。以自身宽度为查询容器,见下面的 dayhead */
+  white-space: nowrap;
+  container: dayhead / inline-size;
 }
 
 /* 时间轴:每个放送时刻一行 */
@@ -681,6 +727,13 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
 .wg-dayhead.today { background: var(--today-head); }
 .wg-dayhead.today .d1 { color: var(--pink-strong); font-weight: 600; }
 .wg-dayhead.today .today-mark { color: var(--pink-strong); }
+/* 列太窄时只省去“· 今天”,粉色底色已经表示今天。整段实测中文约 110px、英文约 123px */
+@container dayhead (max-width: 112px) {
+  .wg-dayhead .today-mark { display: none; }
+}
+@container dayhead (max-width: 126px) {
+  :root:lang(en) .wg-dayhead .today-mark { display: none; }
+}
 .wg-cell.today { background: var(--today); }
 .wg-cell .conflict {
   align-self: flex-start;
@@ -750,7 +803,7 @@ a.iconbtn:hover { color: var(--pink-strong); text-decoration: none; }
   transition: background-color var(--dur-fast);
 }
 .show-card:active { transform: scale(0.985); transition-duration: 0.06s; }
-.show-card:hover { background: var(--hover); box-shadow: none; transform: none; }
+.show-card:hover { background: var(--hover); box-shadow: none; }
 .show-card .body { min-width: 0; flex: 1; }
 
 /* 片名只在空格和词之间换行(分词见 ShowCard 的 phrases) */
@@ -2306,6 +2359,10 @@ input { -webkit-tap-highlight-color: transparent; }
   font-size: 13px;
   line-height: 19px;
 }
+/* 手机:标签和吐槽输入框至少 16px,否则 iOS 聚焦时会放大整页 */
+@media (max-width: 720px) {
+  .memo-form input:not([type='checkbox']), .memo-form textarea { font-size: 16px; }
+}
 .side-panel.has-detail .links-row .pv-toggle {
   height: 28px;
   display: inline-flex;
@@ -2537,3 +2594,22 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 @keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
 
 @keyframes dd-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* ── “深色”“高对比度”两个主题:只靠变量达不到对比度要求的几处 ── */
+/* 占位文字不用浏览器默认灰;未点亮的星、月课表里其他月份的日期不再靠半透明压暗 */
+:root:is([data-theme='dark'], [data-theme='contrast']) ::placeholder { color: var(--text-subtle); opacity: 1; }
+:root:is([data-theme='dark'], [data-theme='contrast']) .rate-row .star:not(.lit) { color: var(--text-subtle); }
+:root:is([data-theme='dark'], [data-theme='contrast']) .mg-cell.out > * { opacity: 1; }
+:root:is([data-theme='dark'], [data-theme='contrast']) .mg-cell.out .mg-day { color: var(--text-subtle); }
+:root:is([data-theme='dark'], [data-theme='contrast']) .fp-chips .chip i { color: var(--text-soft); opacity: 1; }
+:root:is([data-theme='dark'], [data-theme='contrast']) .fp-chips .chip.on i { color: inherit; }
+/* 不可用的按钮:虚线框加次要文字色,不降低透明度 */
+:root:is([data-theme='dark'], [data-theme='contrast']) .iconbtn:disabled { opacity: 1; background: none; border: 1px dashed var(--line); color: var(--text-soft); }
+
+/* 高对比度:靠底色区分的控件补一圈描边 */
+:root[data-theme='contrast'] :is(.page-nav button.on, .seg, .seg button.on, .dash-row .mini, .dash-row .all, .status-row, .status-row button[class^='on-'],
+  .ep-stepper .step, .ep-stepper .catchup, .dm-tags .tag, .memo-sugg .tag, .links-row a, .links-row .pv-toggle, .fp-chips .chip,
+  .modal .iconbtn:not(:disabled), .side-panel.has-detail .iconbtn:not(:disabled), button.m-title:is(:hover, [aria-expanded='true'])) {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+:root[data-theme='contrast'] :is(.search, .friend-add input, .cut-sel, .memo-form input:not([type='checkbox']), .memo-form textarea):not(:focus) { border-color: var(--line); }
