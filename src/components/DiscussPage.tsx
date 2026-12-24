@@ -1,10 +1,11 @@
 /**
- * 新番讨论会:几个人(腾讯会议里主持人共享屏幕)一部一部过一季的新番。
- * 左侧议程列表(标题 + 各人态度点,当前行高亮自动滚入),右侧聚焦当前一部:封面、首播、来源、
- * 制作/导演/系列构成/人物设定、声优、标签、完整简介、外链(不内嵌视频);底部是我的选择与参与者的票。
+ * 新番讨论会:几个人(腾讯会议里主持人共享屏幕)一部一部过一季的新番。三栏:
+ * 左侧议程,当前行自动滚入;中间是当前一部的资料和外链(不内嵌视频);右侧每位参与者一行,看得出还差谁没投,
+ * 底部是我的选择和翻页。翻页时三栏的位置都不变。
  *
  * 我的"想看"直接落到追番状态(随收藏同步到 bgm);"观望 / 跳过"只是讨论标记,存本机。
  * 开了房间后,我的选择同时作为主持人的票进房间,参与者用手机投票(见 lib/room.ts)。
+ * 投票结果同时存一份在本机,房间关闭或到期后仍能查看(见 lib/results.ts)。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Settings, Show, Tracking, WatchStatus } from '../types'
@@ -14,11 +15,14 @@ import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, hostSeat, RoomError, VOTE_LABEL, VOTES, type RoomState, type Vote } from '../lib/room'
 import { joinUrl, loadHostRoom, saveHostRoom, type HostRoom } from '../lib/roomStore'
 import { useRoom, type RoomConn } from '../lib/useRoom'
-import { QrSvg } from '../lib/qr'
-import { boardText, buildBoard, downloadBlob, KIND_LABEL, renderBoardPng, TIER_LABEL, TIERS, voteGroups, type VoteNames } from '../lib/consensus'
+import { loadResults, NO_VOTES, resultBoard, saveResult, type SavedResult } from '../lib/results'
+import { boardText, buildBoard, downloadBlob, renderBoardPng, type VoteNames } from '../lib/consensus'
 import { fmtSeason, seasonStartOf } from '../lib/seasons'
 import { daysToNext, type Lineup } from '../lib/discuss'
 import { displayName, subName, t, wdFull } from '../lib/i18n'
+import Dropdown from './Dropdown'
+import { Dialog, InviteDialog, ResultTable, VotePanel, type Voter } from './DiscussParts'
+import './discuss.css'
 import { useKeys } from '../lib/keys'
 
 interface Props {
@@ -60,18 +64,24 @@ const isoWeekday = (iso: string) => {
   return wd === 0 ? 7 : wd
 }
 const md = (iso: string) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`
+const fmtTime = (at: number) => {
+  const d = new Date(at)
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
 const fmtN = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)}w` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
 
 export default function DiscussPage({ discussion, ...rest }: Props) {
   if (discussion) return <Discussion key={discussion.season} season={discussion.season} shows={discussion.shows} {...rest} />
   return (
-    <div className="stats-page discuss-page">
-      <div className="st-head">
-        <button className="iconbtn st-back" onClick={rest.onClose}>
-          ← {t('返回课表')}
-        </button>
+    <div className="discuss-page dq">
+      <div className="dq-empty">
+        {t(discussion === null ? '暂无可讨论的番剧' : '载入中…')}
+        {discussion === null && (
+          <button className="iconbtn dq-fill" onClick={rest.onClose}>
+            {t('返回课表')}
+          </button>
+        )}
       </div>
-      <div className="st-empty">{t(discussion === null ? '暂无可讨论的番剧' : '载入中…')}</div>
     </div>
   )
 }
@@ -92,7 +102,9 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   const [roomBusy, setRoomBusy] = useState(false)
   const [roomErr, setRoomErr] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const [qrOpen, setQrOpen] = useState(false)
+  const [invite, setInvite] = useState<'new' | 'again' | null>(null) // new = 刚创建,窗口里多一个"开始讨论"
+  const [results, setResults] = useState<SavedResult[]>(() => loadResults(season))
+  const [picked, setPicked] = useState<string | null>(null) // 看哪一场的结果;null = 默认
   const [boardOpen, setBoardOpen] = useState(false)
   const [textCopied, setTextCopied] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -100,7 +112,8 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   const conn = useMemo<RoomConn | null>(() => (room ? { code: room.code, seat: hostSeat(room), hostKey: room.hostKey, initial: opened } : null), [room, opened])
   const forgetRoom = () => {
     setRoom(null)
-    setQrOpen(false)
+    setInvite(null)
+    setPicked(null)
     saveHostRoom(season, null)
   }
   const link = useRoom(conn, () => {
@@ -108,6 +121,10 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     setRoomErr(t('房间已过期或已关闭'))
   })
   const rs = room ? link.state : null
+  useEffect(() => {
+    if (rs) setResults(saveResult(rs))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rs?.code, rs?.rev])
 
   // ── 每日数据包里还没有封面 / 想看人数的,逐条补(7 天缓存) ──
   const [extra, setExtra] = useState<Map<number, SubjectInfo>>(new Map())
@@ -161,13 +178,13 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   useKeys((e) => {
     if (document.querySelector('.overlay, [aria-expanded="true"]')) return
     if (e.key === 'Escape') {
-      if (qrOpen) setQrOpen(false)
+      if (invite) setInvite(null)
       else if (boardOpen) setBoardOpen(false)
       else if (!room) onClose() // 开着房间时不因为按了一下 Esc(比如退出全屏)就离开
       return true
     }
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
-    if (!step || qrOpen || boardOpen) return // 盖着二维码或投票结果时不翻页
+    if (!step || invite || boardOpen) return // 盖着邀请窗口或投票结果时不翻页
     e.preventDefault()
     go(idx + step)
     return true
@@ -256,6 +273,8 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
       saveHostRoom(season, hr)
       setOpened(state)
       setRoom(hr)
+      setInvite('new')
+      setPicked(null)
     } catch (e) {
       setRoomErr(
         !(e instanceof RoomError) || e.status === 0
@@ -271,7 +290,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     }
   }
   const endRoom = async () => {
-    if (!room || roomBusy || !window.confirm(t('关闭房间？关闭后投票记录将被删除，无法恢复。'))) return
+    if (!room || roomBusy || !window.confirm(t('关闭房间？关闭后参与者无法继续投票，投票结果保留在本机。'))) return
     setRoomBusy(true)
     setRoomErr(null)
     try {
@@ -311,49 +330,12 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     if (room) link.vote(id, next[id] ?? null) // 主持人自己的票也进房间,取消就撤回
   }
 
-  const counts = useMemo(() => {
-    const c = { wish: 0, maybe: 0, skip: 0, seen: 0 }
-    for (const s of list) {
-      const m = myMark(s.id)
-      if (m) {
-        c[m]++
-        c.seen++
-      }
-    }
-    return c
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, marks, tracking.status])
+  const done = list.filter((s) => (room ? rs?.tally[String(s.id)] : myMark(s.id))).length
 
   // 开季后几乎每天都有番剧开播,不再显示倒计时
   const daysTo = now < seasonStartOf(season) ? daysToNext(lineup, settings, now) : null
 
-  const staffLines = (id: number) => {
-    const st = staff.get(id)
-    if (!st) return null
-    const rows: [string, string[]][] = [
-      [t('制作公司'), st.studio],
-      [t('导演'), st.director],
-      [t('系列构成'), st.series],
-      [t('人物设定'), st.chara],
-    ]
-    return (
-      <>
-        {rows.filter(([, v]) => v.length).map(([k, v]) => (
-          <div key={k} className="dc-kv">
-            <span className="k">{k}</span>
-            <span className="v">{v.join(' · ')}</span>
-          </div>
-        ))}
-        {st.actors.length > 0 && (
-          <div className="dc-kv">
-            <span className="k">{t('声优')}</span>
-            <span className="v">{st.actors.slice(0, 8).map((a) => a.name).join(' · ')}</span>
-          </div>
-        )}
-      </>
-    )
-  }
-
+  const st = cur && staff.get(cur.id)
   /**
    * 一部作品所有人的票。有房间用房间里的票(主持人的也在里面),好友在 bgm 上的想看只列作参考;
    * 其中名字和房间里投过票的人相同的,就是本人,以现场的票为准。没有房间时只有我的标记和好友的想看。
@@ -361,7 +343,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   const votesFor = (id: number): VoteNames => {
     const wishes = friendWish.get(id) ?? []
     if (room) {
-      const tl = rs?.tally[String(id)] ?? { wish: [], maybe: [], skip: [] }
+      const tl = rs?.tally[String(id)] ?? NO_VOTES
       const voted = new Set([...tl.wish, ...tl.maybe, ...tl.skip].map((n) => n.toLowerCase()))
       return { ...tl, ref: wishes.filter((u) => !voted.has(u.toLowerCase())) }
     }
@@ -371,12 +353,21 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     v.wish.push(...wishes)
     return v
   }
-  const board = useMemo(() => (boardOpen ? buildBoard(list, votesFor) : null), [boardOpen, list, rs, marks, friendWish, room]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 看哪一场的结果:开着房间就是这间房,否则是最近留下的一场,都没有才是我自己的选择
+  const LIVE = 'live'
+  const past = results.filter((r) => r.code !== room?.code)
+  const shownResult = picked ?? (room || !past.length ? LIVE : past[0].code)
+  const saved = past.find((r) => r.code === shownResult)
+  const total = saved ? saved.order.length : list.length
+  const board = useMemo(
+    () => (!boardOpen ? null : saved ? resultBoard(saved, (id) => list.find((s) => s.id === id)) : buildBoard(list, votesFor)),
+    [boardOpen, saved, list, rs, marks, friendWish, room], // eslint-disable-line react-hooks/exhaustive-deps
+  )
   const detail = typeof info === 'object' ? info : null
   const boardTitle = t('{s} 新番投票结果', { s: fmtSeason(season) })
   const copyBoard = async () => {
     if (!board) return
-    const text = boardText(board, boardTitle, list.length)
+    const text = boardText(board, boardTitle, total)
     try {
       await navigator.clipboard.writeText(text)
       setTextCopied(true)
@@ -389,40 +380,94 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     if (!board || exporting) return
     setExporting(true)
     try {
-      downloadBlob(await renderBoardPng(board, boardTitle, list.length), `bangumi-${season}-consensus.png`)
+      downloadBlob(await renderBoardPng(board, boardTitle, total), `bangumi-${season}-consensus.png`)
     } catch {}
     setExporting(false)
   }
 
+  const voters: Voter[] | null =
+    rs && cur && rs.members.map((nick) => ({ nick, online: rs.online.includes(nick), vote: nick === rs.host ? myMark(cur.id) : (VOTES.find((v) => rs.tally[String(cur.id)]?.[v].includes(nick)) ?? null) }))
+  const facts: [string, string | undefined][] = !cur
+    ? []
+    : [
+        [
+          t('首播'),
+          [
+            cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}${cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}` : t('日期待定'),
+            cur.web && t('网络放送'),
+            cur.early && t('{d} 先行放出', { d: md(cur.early) }),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        ],
+        [t('来源'), [cur.sourceType, cur.epsTotal && t('全 {n} 话', { n: cur.epsTotal })].filter(Boolean).join(' · ')],
+        [t('制作公司'), st?.studio.join(' · ')],
+        [t('导演'), st?.director.join(' · ')],
+        [t('系列构成'), st?.series.join(' · ')],
+        [t('人物设定'), st?.chara.join(' · ')],
+        [t('声优'), st?.actors.slice(0, 8).map((a) => a.name).join(' · ')],
+        [t('标签'), (cur.tags?.length ? cur.tags : (detail?.hotTags ?? []).slice(0, 6)).join(' · ')],
+        ['Bangumi', [cur.wish !== undefined && t('{n} 人想看', { n: fmtN(cur.wish) }), cur.ratingTotal && t('{n} 人评分', { n: cur.ratingTotal })].filter(Boolean).join(' · ')],
+      ]
+  const links: [string, string | undefined][] = !cur
+    ? []
+    : [
+        ['PV', cur.pvUrl],
+        [t('官网'), cur.officialSite],
+        ['Bangumi', `https://bgm.tv/subject/${cur.id}`],
+        [t('哔哩哔哩番剧'), `https://search.bilibili.com/bangumi?keyword=${encodeURIComponent(cur.nameCn)}`],
+        [t('哔哩哔哩搜索'), `https://search.bilibili.com/all?keyword=${encodeURIComponent(cur.nameCn)}`],
+      ]
+
   return (
-    <div className="stats-page discuss-page">
-      <div className="st-head">
-        <button className="iconbtn st-back" onClick={onClose}>
-          ← {t('返回课表')}
-        </button>
+    <div className="discuss-page dq">
+      <header className="dq-head">
         <h2>{t('{s} 新番讨论会', { s: fmtSeason(season) })}</h2>
-        <span className="sub">
-          {t('共 {n} 部', { n: list.length })} · {t('已选择 {n} 部', { n: counts.seen })} · {t('想看 {a} · 观望 {b} · 跳过 {c}', { a: counts.wish, b: counts.maybe, c: counts.skip })}
-          {daysTo ? ` · ${t('距下一部开播 {n} 天', { n: daysTo })}` : ''}
-          {room ? ` · ${t('房间 {code}', { code: room.code })}` : ''}
+        <span className="dq-sub">
+          {[t('共 {n} 部', { n: list.length }), t(room ? '已投票 {n} 部' : '已选择 {n} 部', { n: done }), daysTo && t('距下一部开播 {n} 天', { n: daysTo })].filter(Boolean).join(' · ')}
         </span>
-        <button className="iconbtn st-refresh" onClick={() => setBoardOpen(true)}>
+        <span className="dq-sp" />
+        {roomErr && (
+          <span className="dq-err" role="alert">
+            {roomErr}
+          </span>
+        )}
+        {room ? (
+          <span className="dq-room">
+            <i className={'dq-lamp' + (link.status === 'off' ? ' off' : '')} />
+            <span className="state" title={rs?.online.join(' · ')}>
+              {link.status === 'off' ? t('连接已断开，正在重新连接…') : link.stuck ? t('部分操作尚未送达，正在重试…') : rs ? t('{n} 人在线', { n: rs.online.length }) : '…'}
+            </span>
+            <b>{room.code}</b>
+            <button className="iconbtn" onClick={() => setInvite('again')}>
+              {t('邀请')}
+            </button>
+            <button className="iconbtn" disabled={roomBusy} onClick={endRoom}>
+              {t('关闭房间')}
+            </button>
+          </span>
+        ) : (
+          <button className="iconbtn accent" disabled={roomBusy} onClick={openRoom}>
+            {roomBusy ? '…' : t('创建房间')}
+          </button>
+        )}
+        <button className="iconbtn dq-fill" onClick={() => setBoardOpen(true)}>
           {t('投票结果')}
         </button>
-      </div>
+      </header>
 
       {cur && (
-        <div className="dc-frame">
-          <aside className="dc-agenda">
-            <div className="dc-agenda-head">
-              <span className="dc-pos">
+        <div className="dq-main">
+          <aside className="dq-box dq-agenda">
+            <div className="dq-hd">
+              <span className="dq-pos">
                 {idx + 1} / {list.length}
               </span>
               <span className="seg">
                 {(
                   [
-                    ['date', '按首播日期'],
-                    ['wish', '按想看人数'],
+                    ['date', '首播日期'],
+                    ['wish', '想看人数'],
                   ] as [SortKey, string][]
                 ).map(([k, label]) => (
                   <button key={k} className={sort === k ? 'on' : ''} onClick={() => setSort(k)}>
@@ -431,73 +476,46 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
                 ))}
               </span>
             </div>
-            <div className="dc-agenda-list">
+            <div className="dq-scroll">
               {list.map((s, i) => {
                 const m = myMark(s.id)
-                const fw = friendWish.get(s.id) ?? []
+                const n = votesFor(s.id).wish.length
                 return (
-                  <button key={s.id} ref={i === idx ? curRef : undefined} className={'dc-row' + (i === idx ? ' cur' : '') + (m ? ` m-${m}` : '')} onClick={() => go(i)} title={s.nameJp}>
-                    {s.image ? <img className="th" src={s.image} loading="lazy" alt="" /> : <span className="th ph" />}
+                  <button key={s.id} ref={i === idx ? curRef : undefined} className={'dq-row' + (i === idx ? ' cur' : '')} onClick={() => go(i)} title={s.nameJp}>
+                    <span className="i">{i + 1}</span>
                     <span className="t">{displayName(s)}</span>
-                    {rs && (rs.tally[String(s.id)]?.wish.length ?? 0) > 0 && <b className="rv">♡{rs.tally[String(s.id)].wish.length}</b>}
-                    <span className="dots">
-                      <i className={m ? `me ${m}` : 'me'} title={m ? t(VOTE_LABEL[m]) : ''} />
-                      {friends.map((u) => (
-                        <i key={u} className={fw.includes(u) ? 'wish' : ''} title={`${u}${fw.includes(u) ? ` · ${t('想看')}` : ''}`} />
-                      ))}
-                    </span>
+                    {n > 0 && <span className="c">{t('{n} 人想看', { n })}</span>}
+                    <i className={`dq-dot ${m ?? ''}`} title={t(m ? VOTE_LABEL[m] : '未选择')} />
                   </button>
                 )
               })}
             </div>
-            <div className="dc-agenda-foot">{t('按 ← → 键切换番剧。圆点依次表示我和好友的选择。')}</div>
           </aside>
 
-          <section className="dc-focus">
-            <div className="dc-top">
-              {cur.image ? <img className="dc-cover" src={cur.image} alt="" /> : <span className="dc-cover ph">{displayName(cur).slice(0, 1)}</span>}
-              <div className="dc-body">
-                <h3 className="dc-title">{displayName(cur)}</h3>
-                {subName(cur) && <div className="dc-sub">{subName(cur)}</div>}
-                <div className="dc-meta">
-                  <span>
-                    <span className="k">{t('首播')}</span>
-                    <span className="v">
-                      {cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}` : t('日期待定')}
-                      {cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}
-                      {cur.web ? ` · ${t('网络放送')}` : ''}
-                      {cur.early ? ` · ${t('{d} 先行放出', { d: md(cur.early) })}` : ''}
-                    </span>
-                  </span>
-                  <span>
-                    <span className="k">{t('来源')}</span>
-                    <span className="v">
-                      {cur.sourceType ?? '—'}
-                      {cur.epsTotal ? ` · ${t('全 {n} 话', { n: cur.epsTotal })}` : ''}
-                    </span>
-                  </span>
-                  <span>
-                    <span className="k">Bangumi</span>
-                    <span className="v pink">{cur.wish !== undefined ? t('{n} 人想看', { n: fmtN(cur.wish) }) : '…'}</span>
-                    {cur.ratingTotal ? <span className="v soft"> · {t('{n} 人评分', { n: cur.ratingTotal })}</span> : null}
-                  </span>
-                </div>
-                {staffLines(cur.id) ?? <div className="dc-kv soft">{t(noStaff.has(cur.id) ? '无法加载制作和声优信息' : '正在加载制作和声优信息…')}</div>}
-                {(cur.tags?.length || detail?.hotTags?.length) ? (
-                  <div className="dc-tags">
-                    {(cur.tags?.length ? cur.tags : (detail?.hotTags ?? []).slice(0, 6)).map((tag) => (
-                      <span key={tag}>{tag}</span>
-                    ))}
-                  </div>
-                ) : null}
+          <section className="dq-box dq-show">
+            <div className="top">
+              {cur.image ? <img className="dq-cover" src={cur.image} alt="" /> : <span className="dq-cover">{displayName(cur).slice(0, 1)}</span>}
+              <div className="tx">
+                <h3 className="dq-title">{displayName(cur)}</h3>
+                {subName(cur) && <div className="dq-jp">{subName(cur)}</div>}
+                <dl>
+                  {facts.map(([k, v]) =>
+                    v ? (
+                      <div key={k}>
+                        <dt>{k}</dt>
+                        <dd>{v}</dd>
+                      </div>
+                    ) : null,
+                  )}
+                </dl>
+                {!st && <div className="dq-sub">{t(noStaff.has(cur.id) ? '无法加载制作和声优信息' : '正在加载制作和声优信息…')}</div>}
               </div>
             </div>
-
-            <div className="dc-summary">
+            <div className="dq-summary">
               {info === 'loading' ? '…' : info === 'failed' ? (
                 <>
                   {t('无法加载简介')}{' '}
-                  <button className="iconbtn" onClick={() => setInfoTry((n) => n + 1)}>
+                  <button className="iconbtn dq-fill" onClick={() => setInfoTry((n) => n + 1)}>
                     {t('重试')}
                   </button>
                 </>
@@ -505,169 +523,88 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
                 info.summary || t('暂无简介')
               )}
             </div>
-
-            <div className="dc-links">
-              {cur.pvUrl && (
-                <a href={cur.pvUrl} target="_blank" rel="noopener noreferrer">
-                  ▶ PV
-                </a>
+            <div className="dq-links">
+              {links.map(([label, url]) =>
+                url ? (
+                  <a key={label} href={url} target="_blank" rel="noopener noreferrer">
+                    {label}
+                  </a>
+                ) : null,
               )}
-              {cur.officialSite && (
-                <a href={cur.officialSite} target="_blank" rel="noopener noreferrer">
-                  {t('官网')}
-                </a>
-              )}
-              <a href={`https://bgm.tv/subject/${cur.id}`} target="_blank" rel="noopener noreferrer">
-                Bangumi
-              </a>
-              <a href={`https://search.bilibili.com/bangumi?keyword=${encodeURIComponent(cur.nameCn)}`} target="_blank" rel="noopener noreferrer">
-                {t('哔哩哔哩番剧')}
-              </a>
-              <a href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(cur.nameCn)}`} target="_blank" rel="noopener noreferrer">
-                {t('哔哩哔哩搜索')}
-              </a>
-            </div>
-
-            <div className="dc-bar">
-              <span className="dc-me">
-                <span className="k">{t('我的选择')}</span>
-                {VOTES.map((m) => (
-                  <button key={m} className={'dc-mark ' + m + (myMark(cur.id) === m ? ' on' : '')} onClick={() => setMark(cur.id, m)}>
-                    {t(VOTE_LABEL[m])}
-                  </button>
-                ))}
-              </span>
-              <span className="dc-them">
-                <span className="k">{t('参与者')}</span>
-                {room ? (
-                  <>
-                    <span className="dc-room">
-                      <button className="dc-qr-mini" onClick={() => setQrOpen(true)} title={t('扫描二维码进入房间')}>
-                        <QrSvg text={joinUrl(room.code)} px={52} />
-                      </button>
-                      <b title={joinUrl(room.code)}>{room.code}</b>
-                      <button className="iconbtn" onClick={copyLink} title={joinUrl(room.code)}>
-                        {copied ? t('已复制') : t('复制链接')}
-                      </button>
-                      {link.status === 'off' ? (
-                        <span className="soft">{t('连接已断开，正在重新连接…')}</span>
-                      ) : link.stuck ? (
-                        <span className="soft">{t('部分操作尚未送达，正在重试…')}</span>
-                      ) : (
-                        <span className="soft" title={rs?.online.join(' · ')}>
-                          {rs ? t('{n} 人在线', { n: rs.online.length }) : '…'}
-                        </span>
-                      )}
-                      <button className="iconbtn" disabled={roomBusy} onClick={endRoom}>
-                        {t('关闭房间')}
-                      </button>
-                    </span>
-                    {VOTES.map((v) => {
-                      const names = rs?.tally[String(cur.id)]?.[v] ?? []
-                      return (
-                        <span key={v} className={`dc-pill ${v}`}>
-                          {t(VOTE_LABEL[v])} {names.join(' · ') || '—'}
-                        </span>
-                      )
-                    })}
-                  </>
-                ) : (
-                  <button className="iconbtn" disabled={roomBusy} onClick={openRoom} title={t('创建房间后，参与者可通过链接投票，我的选择对房间内所有人可见')}>
-                    {roomBusy ? '…' : t('创建房间')}
-                  </button>
-                )}
-                {roomErr && <span className="soft">{roomErr}</span>}
-                {friends.length > 0 ? (
-                  <>
-                    <span className="dc-pill wish">
-                      {t('Bangumi 想看')} {(friendWish.get(cur.id) ?? []).join(' · ') || '—'}
-                    </span>
-                    {friendsLoading && <span className="soft">…</span>}
-                    {friendsFailed.length > 0 && <span className="soft">{t('无法加载好友的收藏：{names}', { names: friendsFailed.join(' · ') })}</span>}
-                  </>
-                ) : (
-                  !room && <span className="soft">{t('在“设置 > 好友”中添加好友后，可显示好友想看的番剧')}</span>
-                )}
-              </span>
-              <span className="dc-nav">
-                <button className="iconbtn" disabled={idx === 0} onClick={() => go(idx - 1)}>
-                  ‹ {t('上一部')}
-                </button>
-                <button className="iconbtn accent" disabled={idx >= list.length - 1} onClick={() => go(idx + 1)}>
-                  {t('下一部')} ›
-                </button>
-              </span>
             </div>
           </section>
-        </div>
-      )}
-      {qrOpen && room && (
-        <div className="dc-overlay" onClick={() => setQrOpen(false)}>
-          <div className="dc-qr-big" onClick={(e) => e.stopPropagation()}>
-            <QrSvg text={joinUrl(room.code)} px={320} />
-            <div className="code">{room.code}</div>
-            <div className="url">{joinUrl(room.code)}</div>
-            <div className="soft">{t('扫描二维码或打开链接，输入昵称后即可投票')}</div>
-          </div>
-        </div>
-      )}
-      {boardOpen && board && (
-        <div className="dc-overlay" onClick={() => setBoardOpen(false)}>
-          <div className="dc-board" onClick={(e) => e.stopPropagation()}>
-            <div className="dc-board-head">
-              <h3>{boardTitle}</h3>
-              <span className="sub">
-                {board.people.length ? `${t('{n} 人参与：{names}', { n: board.people.length, names: board.people.join(' · ') })} · ` : ''}
-                {t('已投票 {n} 部', { n: list.length - board.unvoted })} / {list.length}
-              </span>
-              <span className="dc-board-actions">
-                <button className="iconbtn" onClick={copyBoard}>
-                  {textCopied ? t('已复制') : t('复制文本')}
-                </button>
-                <button className="iconbtn" disabled={exporting} onClick={exportBoard}>
-                  {exporting ? t('正在导出…') : t('导出图片')}
-                </button>
-                <button className="iconbtn" onClick={() => setBoardOpen(false)}>
-                  {t('关闭')}
-                </button>
-              </span>
-            </div>
-            {board.rows.length === 0 && <div className="st-empty">{t('暂无投票')}</div>}
-            {TIERS.map((tier) => {
-              const rows = board.rows.filter((r) => r.tier === tier)
-              if (!rows.length) return null
-              return (
-                <div key={tier}>
-                  <h4>
-                    {t(TIER_LABEL[tier])}
-                    <b>{rows.length}</b>
-                  </h4>
-                  {rows.map((r) => (
-                    <div key={r.show.id} className="dc-brow" onClick={() => { setBoardOpen(false); go(list.findIndex((s) => s.id === r.show.id)) }}>
-                      <span className="t">{displayName(r.show)}</span>
-                      {r.show.firstAirDate && <span className="d">{md(r.show.firstAirDate)}</span>}
-                      {voteGroups(r.votes).map((g) => (
-                        <span key={g.kind} className={`v ${g.kind}`}>
-                          {t(KIND_LABEL[g.kind])} {g.names.join(' · ')}
-                        </span>
-                      ))}
-                    </div>
-                  ))}
+
+          <VotePanel
+            voters={voters}
+            mine={myMark(cur.id)}
+            onVote={(v) => setMark(cur.id, v)}
+            note={t(room ? '对房间内所有人可见。“想看”将同步至 Bangumi 收藏。' : '“想看”将同步至 Bangumi 收藏，其余仅保存在本机。')}
+            friends={
+              friends.length > 0 && (
+                <div className="dq-friends">
+                  <span className="dq-label">{t('Bangumi 想看')}</span>
+                  {friendsLoading ? '…' : (friendWish.get(cur.id) ?? []).join(' · ') || '—'}
+                  {friendsFailed.length > 0 && <span className="dq-label">{t('无法加载好友的收藏：{names}', { names: friendsFailed.join(' · ') })}</span>}
                 </div>
               )
-            })}
-            {friendsFailed.length > 0 && <div className="foot">{t('无法加载好友的收藏：{names}', { names: friendsFailed.join(' · ') })}</div>}
-            <div className="foot">{board.unvoted ? t('未投票 {n} 部', { n: board.unvoted }) : ''}</div>
-          </div>
+            }
+          >
+            <button className="iconbtn dq-fill" disabled={idx === 0} onClick={() => go(idx - 1)}>
+              {t('上一部')}
+            </button>
+            <button className="iconbtn accent" disabled={idx >= list.length - 1} onClick={() => go(idx + 1)}>
+              {t('下一部')}
+            </button>
+          </VotePanel>
         </div>
       )}
-      <p className="pv-foot">
-        {t(
-          room
-            ? '房间开启期间，我的选择对房间内所有人可见。“想看”将同步至 Bangumi 收藏。好友数据每日更新。'
-            : '“想看”将同步至 Bangumi 收藏，“观望”和“跳过”仅保存在本机。好友数据每日更新。',
-        )}
-      </p>
+
+      {invite && room && <InviteDialog code={room.code} url={joinUrl(room.code)} online={rs?.online ?? []} copied={copied} fresh={invite === 'new'} onCopy={copyLink} onClose={() => setInvite(null)} />}
+
+      {boardOpen && board && (
+        <Dialog
+          wide
+          title={boardTitle}
+          sub={[board.people.length && t('{n} 人参与', { n: board.people.length }), t('已投票 {n} 部', { n: total - board.unvoted }), !saved && friendsFailed.length && t('无法加载好友的收藏：{names}', { names: friendsFailed.join(' · ') })]
+            .filter(Boolean)
+            .join(' · ')}
+          onClose={() => setBoardOpen(false)}
+          actions={
+            <>
+              {past.length > 0 && (
+                <Dropdown
+                  className="dq-pick"
+                  align="right"
+                  title={t('选择场次')}
+                  value={shownResult}
+                  onChange={setPicked}
+                  groups={[
+                    {
+                      options: [{ value: LIVE, label: t(room ? '当前房间' : '我的选择') }, ...past.map((r) => ({ value: r.code, label: fmtTime(r.at) }))],
+                    },
+                  ]}
+                />
+              )}
+              <button className="iconbtn" onClick={copyBoard}>
+                {textCopied ? t('已复制') : t('复制文本')}
+              </button>
+              <button className="iconbtn" disabled={exporting} onClick={exportBoard}>
+                {exporting ? t('正在导出…') : t('导出图片')}
+              </button>
+            </>
+          }
+        >
+          <ResultTable
+            board={board}
+            onPick={(id) => {
+              const i = list.findIndex((s) => s.id === id)
+              if (i < 0) return
+              setBoardOpen(false)
+              go(i)
+            }}
+          />
+        </Dialog>
+      )}
     </div>
   )
 }

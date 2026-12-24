@@ -441,6 +441,7 @@ export class Room {
     for (const [id, v] of Object.entries(body.votes ?? {})) if (order.includes(+id) && VOTE_VALUES.has(v)) room.votes[+id] = { [HOST]: { v, seq: 0 } }
     const shows = (Array.isArray(body.shows) ? body.shows : []).slice(0, MAX_SHOWS).map(cleanShow).filter(Boolean)
     await this.state.storage.put('shows', shows)
+    this.polled.set(HOST, Date.now()) // 主持人的连接稍后才建立,先算作在线
     await this.save(room)
     return roomJson({ code, hostKey, state: this.view(room) }, 201)
   }
