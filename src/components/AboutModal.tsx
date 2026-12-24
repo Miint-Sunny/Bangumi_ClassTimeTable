@@ -11,7 +11,7 @@ interface LogEntry {
 
 const CHANGELOG: LogEntry[] = [
   {
-    d: '2026-12-24',
+    d: '2026-12-25',
     x: {
       'zh-Hans': [
         'v1.9.0',
@@ -24,7 +24,7 @@ const CHANGELOG: LogEntry[] = [
         '· 搜索移到页头，主题和语言移到设置',
         '· 讨论会改为三栏，每位参与者一行；投票和翻页即时同步',
         '· 与 Bangumi 同步时逐项比较，保留较新的内容，无法判断时在设置中选择；取消追番后不会再被同步恢复',
-        '· 首次打开的下载量由约 1.3 MB 降至 0.2 MB 以内；Bangumi 服务不可用时仍可打开课表',
+        '· 首次打开时，程序和数据的下载量由约 1.3 MB 降至 0.2 MB 以内；Bangumi 服务不可用时仍可打开课表',
         '修复',
         '· 观看进度等改动未写入 Bangumi，或被旧内容覆盖；写入失败时没有提示',
         '· 同一部番剧在不同视图、详情和导出的日历中时间不一致；放送延期后仍按旧时间计算',
@@ -45,7 +45,7 @@ const CHANGELOG: LogEntry[] = [
         '· 搜尋移到頁首，主題和語言移到設定',
         '· 討論會改為三欄，每位參與者一列；投票和翻頁即時同步',
         '· 與 Bangumi 同步時逐項比較，保留較新的內容，無法判斷時在設定中選擇；取消追番後不會再被同步恢復',
-        '· 首次開啟的下載量由約 1.3 MB 降至 0.2 MB 以內；Bangumi 服務無法使用時仍可開啟課表',
+        '· 首次開啟時，程式和資料的下載量由約 1.3 MB 降至 0.2 MB 以內；Bangumi 服務無法使用時仍可開啟課表',
         '修正',
         '· 觀看進度等變更未寫入 Bangumi，或被舊內容覆蓋；寫入失敗時沒有提示',
         '· 同一部番劇在不同檢視、詳情和匯出的行事曆中時間不一致；放送延期後仍按舊時間計算',
@@ -66,7 +66,7 @@ const CHANGELOG: LogEntry[] = [
         '· 検索はヘッダーに、テーマと言語は設定に移動',
         '· 座談会は3列表示で参加者1人につき1行。投票とページ送りは即時に反映',
         '· Bangumi との同期は項目ごとに比較して新しい方を保持し、判断できない場合は設定で選択。追跡をやめた作品は同期で復活しない',
-        '· 初回の通信量は約 1.3 MB から 0.2 MB 未満に。Bangumi が利用できないときも時間割を表示',
+        '· 初回に読み込むプログラムとデータは約 1.3 MB から 0.2 MB 未満に。Bangumi が利用できないときも時間割を表示',
         '修正',
         '· 視聴進捗などの変更が Bangumi に反映されない、古い内容で上書きされる、失敗しても通知がない',
         '· 同じ作品の放送時刻が表示や詳細、書き出したカレンダーで食い違う。放送延期後も古い時刻で計算される',
@@ -87,7 +87,7 @@ const CHANGELOG: LogEntry[] = [
         '· Search moved to the header; theme and language moved to Settings',
         '· Discussions use three columns with one row per participant; votes and page turns sync instantly',
         '· Bangumi sync compares each field and keeps the newer value; if that cannot be told, you choose in Settings. Removed shows no longer come back after a sync',
-        '· First load dropped from about 1.3 MB to under 0.2 MB; the timetable still opens when Bangumi is down',
+        '· Code and data for the first load dropped from about 1.3 MB to under 0.2 MB; the timetable still opens when Bangumi is down',
         'Fixed',
         '· Progress and other changes not reaching Bangumi or being overwritten by older data, with no warning on failure',
         '· One show having different times across views, details and the exported calendar; postponed episodes still using the old time',
