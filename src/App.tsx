@@ -1091,7 +1091,7 @@ export default function App() {
         </div>
       )}
 
-      {!wide && openShow && (
+      {!wide && page === 'timetable' && openShow && (
         <DetailModal
           show={openShow}
           tracking={tracking}
