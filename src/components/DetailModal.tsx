@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import { useEffect, useMemo, useState } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
 import { fetchSubject, type SubjectInfo } from '../lib/api'
@@ -6,7 +7,7 @@ import { MIN_VOTES, fmtVotes } from '../lib/score'
 import { nextEpisode, totalEps } from '../lib/schedule'
 import { displayTz, pad, partsInZone, relTime, slotFor } from '../lib/time'
 import { continuity } from '../lib/progress'
-import { displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
+import { paren, displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
 
 /** YYYY-MM-DD → 本地化的"10月3日(周六)" */
 const fmtIsoDate = (iso: string): string => {
@@ -43,7 +44,7 @@ const STATUS_BTNS: { k: WatchStatus; label: string }[] = [
 /** bgm.tv 官方评分文案(1~10),取自其收藏窗口 */
 const RATE_CAPTIONS = ['', '不忍直视', '很差', '差', '较差', '不过不失', '还行', '推荐', '力荐', '神作', '超神作'] as const
 const rateCap = (v: number) => t(RATE_CAPTIONS[v])
-const rateTitle = (v: number) => `${rateCap(v)} ${v}${v === 1 || v === 10 ? t('(请谨慎评价)') : ''}`
+const rateTitle = (v: number) => `${rateCap(v)} ${v}${v === 1 || v === 10 ? t('（请谨慎评价）') : ''}`
 
 /** 详情内容体:宽屏时装进右侧 SidePanel,窄屏时装进弹窗外壳 */
 export function DetailBody(props: Props) {
@@ -117,7 +118,7 @@ export function DetailBody(props: Props) {
   return (
     <>
       <button className="close" onClick={onClose} aria-label={t('关闭')}>
-        ×
+        <Icon name="close" />
       </button>
 
       <div className="dm-head">
@@ -130,31 +131,21 @@ export function DetailBody(props: Props) {
             </h2>
             {subName(show) && <div className="jp">{subName(show)}</div>}
             <div className="facts">
-              {score ? (
-                <>
-                  <span className="score">★ {score.toFixed(1)}</span>
-                  {votes ? <span> · {t('{n} 人评分', { n: fmtVotes(votes) })}</span> : null}
-                  {votes !== undefined && votes < MIN_VOTES ? (
-                    <span className="few-note">{t('(人数少,仅供参考)')}</span>
-                  ) : null}
-                  {show.rank ? <span> · {t('排名 #{n}', { n: show.rank })}</span> : null}
-                  <br />
-                </>
-              ) : null}
-              {show.watchers ? <>{t('{n} 人在看', { n: show.watchers })} · </> : null}
-              {show.upcoming && show.wish ? <>{t('{n} 人想看', { n: show.wish })} · </> : null}
-              {show.sourceType ?? ''}
-              {continuity(show, seasonStart) === 'carry' ? (
-                <> · {t('上季续播')}</>
-              ) : continuity(show, seasonStart) === 'long' ? (
-                <> · {aired ? t('长期放送(已播 {n} 集)', { n: aired }) : t('长期放送')}</>
-              ) : null}
+              {score ? <span className="score">★ {score.toFixed(1)}</span> : null}
+              {score && votes ? <span>{t('{n} 人评分', { n: fmtVotes(votes) })}</span> : null}
+              {score && votes !== undefined && votes < MIN_VOTES ? <span className="few-note">{t('（评分人数较少，仅供参考）')}</span> : null}
+              {score && show.rank ? <span>{t('排名 #{n}', { n: show.rank })}</span> : null}
+              {show.watchers ? <span>{t('{n} 人在看', { n: show.watchers })}</span> : null}
+              {show.upcoming && show.wish ? <span>{t('{n} 人想看', { n: show.wish })}</span> : null}
+              {show.sourceType ? <span>{show.sourceType}</span> : null}
+              {continuity(show, seasonStart) === 'carry' ? <span>{t('上季续播')}</span> : null}
+              {continuity(show, seasonStart) === 'long' ? <span>{aired ? t('长期放送（已播出 {n} 话）', { n: aired }) : t('长期放送')}</span> : null}
             </div>
             {show.tags && show.tags.length > 0 && (
               <div className="dm-tags">
                 {show.tags.map((tag) =>
                   onTag ? (
-                    <button key={tag} className="tag clickable" title={t('筛选「{t}」', { t: tag })} onClick={() => onTag(tag)}>
+                    <button key={tag} className="tag clickable" title={t('筛选标签“{t}”', { t: tag })} onClick={() => onTag(tag)}>
                       {tag}
                     </button>
                   ) : (
@@ -185,28 +176,28 @@ export function DetailBody(props: Props) {
 
         {(status === 'watching' || watched > 0) && (
           <div className="dm-sec">
-            <div className="sec-t">{t('进度')}</div>
+            <div className="sec-t">{t('观看进度')}</div>
             <div className="ep-stepper">
               <button className="step" onClick={() => onSetWatched(show.id, Math.max(0, watched - 1))}>
-                −
+                <Icon name="minus" />
               </button>
               <span className="val">
                 {watched}
                 <small>
-                  {epsTotal ? ` / ${epsTotal}` : ''} {t('集')}
+                  {epsTotal ? ` / ${epsTotal}` : ''} {t('话')}
                 </small>
               </span>
               <button
                 className="step"
                 onClick={() => onSetWatched(show.id, epsTotal ? Math.min(epsTotal, watched + 1) : watched + 1)}
               >
-                +
+                <Icon name="plus" />
               </button>
               {behind > 0 && (
                 <>
-                  <span className="behind">{t('落后 {n} 集', { n: behind })}</span>
+                  <span className="behind">{t('未观看 {n} 话', { n: behind })}</span>
                   <button className="catchup" onClick={() => onSetWatched(show.id, aired ?? watched)}>
-                    {t('补到已播')}
+                    {t('全部标为已看')}
                   </button>
                 </>
               )}
@@ -260,33 +251,33 @@ export function DetailBody(props: Props) {
                 )}
                 {show.web ? ` · ${t('网络放送')}` : ''}
                 <br />
-                <span className="soft">{t('放送时刻待 bangumi-data 收录后自动补上')}</span>
+                <span className="soft">{t('放送时间公布后自动更新')}</span>
               </>
             ) : slot.known ? (
               <>
-                {everyWd(slot.day)} <b>{slot.label}</b>({t(settings.tzMode === 'jst' ? '日本时间' : '本地时间')})
+                {everyWd(slot.day)} <b>{slot.label}</b>{paren(t(settings.tzMode === 'jst' ? '日本时间' : '本地时间'))}
               </>
             ) : show.airWeekdayJst ? (
               <>
                 {everyWd(show.airWeekdayJst)}
-                {t('(日本时间,具体时刻未知)')}
+                {t('（日本时间，具体时间未定）')}
               </>
             ) : (
-              <>{t('放送时间未知')}</>
+              <>{t('放送时间未定')}</>
             )}
             {nx && (
               <>
                 <br />
-                {t('下一次更新')}{' '}
-                {nx.epEnd > nx.ep ? t('第 {a}-{b} 集', { a: nx.ep, b: nx.epEnd }) : t('第 {n} 集', { n: nx.ep })} ·{' '}
-                <b>{fmtNext(nx.t)}</b>({relTime(nx.t, now)})
+                {t('下次更新')}{' '}
+                {nx.epEnd > nx.ep ? t('第 {a}～{b} 话', { a: nx.ep, b: nx.epEnd }) : t('第 {n} 话', { n: nx.ep })} ·{' '}
+                <b>{fmtNext(nx.t)}</b>{paren(relTime(nx.t, now))}
               </>
             )}
             {aired !== undefined && (
               <>
                 <br />
-                {t('已播出')} <b>{aired}</b> {t('集')}
-                {epsTotal ? ` ${t('/ 全 {n} 集', { n: epsTotal })}` : ''}
+                {t('已播出')} <b>{aired}</b> {t('话')}
+                {epsTotal ? ` ${t('/ 全 {n} 话', { n: epsTotal })}` : ''}
               </>
             )}
           </div>
@@ -297,7 +288,7 @@ export function DetailBody(props: Props) {
                 <>
                   {' '}
                   <a href={show.airFix.source} target="_blank" rel="noreferrer">
-                    {t('[依据]')}
+                    {t('查看来源')}
                   </a>
                 </>
               )}
@@ -311,7 +302,7 @@ export function DetailBody(props: Props) {
             <div className="friend-line">
               {[...friends.entries()].map(([user, st]) => (
                 <span key={user}>
-                  <b>{user}</b> {t('看到第 {n} 集', { n: st.ep })}
+                  <b>{user}</b> {t('已看至第 {n} 话', { n: st.ep })}
                 </span>
               ))}
             </div>
@@ -329,7 +320,7 @@ export function DetailBody(props: Props) {
               )}
               {pvBv && (
                 <button className="iconbtn pv-toggle" onClick={() => setPvOpen((v) => !v)}>
-                  {t(pvOpen ? '收起预览' : '内嵌预览')}
+                  {t(pvOpen ? '收起播放器' : '页内播放')}
                 </button>
               )}
               {show.officialSite && (
@@ -338,11 +329,11 @@ export function DetailBody(props: Props) {
                 </a>
               )}
               {/* B 站按中文名搜:番剧区是正版引进,全站搜索能找到 PV/解说/剪辑等 */}
-              <a href={`https://search.bilibili.com/bangumi?keyword=${encodeURIComponent(show.nameCn)}`} target="_blank" rel="noreferrer" title={t('在 B 站番剧区搜索(正版引进)')}>
-                {t('B站番剧')}
+              <a href={`https://search.bilibili.com/bangumi?keyword=${encodeURIComponent(show.nameCn)}`} target="_blank" rel="noreferrer" title={t('在哔哩哔哩番剧中搜索')}>
+                {t('哔哩哔哩番剧')}
               </a>
-              <a href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(show.nameCn)}`} target="_blank" rel="noreferrer" title={t('在 B 站全站搜索')}>
-                {t('B站搜索')}
+              <a href={`https://search.bilibili.com/all?keyword=${encodeURIComponent(show.nameCn)}`} target="_blank" rel="noreferrer" title={t('在哔哩哔哩全站搜索')}>
+                {t('哔哩哔哩搜索')}
               </a>
               {show.sites.map((s, i) => (
                 <a key={`${i}-${s.url}`} href={s.url} target="_blank" rel="noreferrer">
@@ -355,7 +346,7 @@ export function DetailBody(props: Props) {
                 <iframe
                   src={`https://player.bilibili.com/player.html?bvid=${pvBv}&autoplay=0&danmaku=0`}
                   allowFullScreen
-                  title={t('PV 预览')}
+                  title={t('PV')}
                 />
               </div>
             )}
@@ -371,8 +362,8 @@ export function DetailBody(props: Props) {
 
         <div className="dm-sec">
           <div className="sec-t">
-            {t('放送校正')}
-            {hasLocalOverride ? t('(本机覆盖中)') : show.airFix ? t('(来自季度增强数据)') : ''}
+            {t('放送信息校正')}
+            {hasLocalOverride ? t('（使用本机数据）') : show.airFix ? t('（使用站点数据）') : ''}
           </div>
           {editingFix ? (
             <FixEditor
@@ -389,7 +380,7 @@ export function DetailBody(props: Props) {
             />
           ) : (
             <button className="iconbtn" onClick={() => setEditingFix(true)}>
-              {t('✎ 校正放送信息(先行/提前放送等)')}
+              {t('校正放送信息')}
             </button>
           )}
         </div>
@@ -472,7 +463,7 @@ function MemoForm({
     <div className="memo-form">
       <input
         value={tagsText}
-        placeholder={t('标签(空格或逗号隔开,至多 10 个)')}
+        placeholder={t('标签，用空格或逗号分隔，最多 10 个')}
         onChange={(e) => setTagsText(e.target.value)}
       />
       {sugg(t('常用'), hotTags)}
@@ -480,7 +471,7 @@ function MemoForm({
       <textarea
         value={comment}
         rows={2}
-        placeholder={t('吐槽(随收藏同步到 bgm)')}
+        placeholder={t('吐槽，保存后同步至 Bangumi')}
         onChange={(e) => setComment(e.target.value)}
       />
       <div className="memo-actions">
@@ -569,34 +560,34 @@ function FixEditor({
   return (
     <div className="fix-form">
       <div className="fix-row">
-        <span>{t('前')}</span>
+        <span>{t('先行放出的话数')}</span>
         <input className="num" type="number" min="1" value={advanceEps} onChange={(e) => setAdvanceEps(e.target.value)} />
-        <span>{t('集已整批放出,时刻(本地时间,留空=开播时刻)')}</span>
+        <span>{t('放出时间（本地时间，默认为开播时间）')}</span>
         <input type="datetime-local" value={advanceAt} onChange={(e) => setAdvanceAt(e.target.value)} />
       </div>
       <div className="fix-row">
-        <span>{t('常规周更从第')}</span>
+        <span>{t('每周更新的起始话数')}</span>
         <input className="num" type="number" min="1" value={anchorEp} onChange={(e) => setAnchorEp(e.target.value)} />
-        <span>{t('集起,该集播出于')}</span>
+        <span>{t('该话播出时间（本地时间）')}</span>
         <input type="datetime-local" value={anchorAt} onChange={(e) => setAnchorAt(e.target.value)} />
       </div>
       <div className="fix-row">
-        <span>{t('总集数')}</span>
+        <span>{t('总话数')}</span>
         <input className="num" type="number" min="1" value={eps} onChange={(e) => setEps(e.target.value)} />
         <span>{t('备注')}</span>
         <input
           className="wide"
           value={note}
-          placeholder={t('如:1~6 集 7/4 全网先行')}
+          placeholder={t('第 1～6 话于 7月4日先行放出')}
           onChange={(e) => setNote(e.target.value)}
         />
       </div>
       <div className="fix-row">
-        <span>{t('依据链接')}</span>
+        <span>{t('来源链接')}</span>
         <input
           className="wide"
           value={source}
-          placeholder={t('官网公告 / yuc 页面 URL')}
+          placeholder={t('官网公告或 yuc.wiki 页面的链接')}
           onChange={(e) => setSource(e.target.value)}
         />
       </div>
@@ -615,7 +606,7 @@ function FixEditor({
         <>
           <div className="fix-hint">
             {t(
-              '校正只保存在本机浏览器。想让它成为站点默认:把下面 JSON 交给 refresh-data skill 合并进 enhance.json 后重新部署。',
+              '校正仅保存在本机浏览器中。如需更新站点数据，请将以下 JSON 合并到 enhance.json 后重新部署。',
             )}
           </div>
           <code className="fix-json">{JSON.stringify({ [show.id]: { air: preview } }, null, 1)}</code>

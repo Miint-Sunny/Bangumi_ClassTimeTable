@@ -1,8 +1,8 @@
-import { useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
 import type { SubjectInfo } from '../lib/api'
 import { airedEps, behindCount, continuity } from '../lib/progress'
-import { epLabel, hasEnded, nextEpisode, occurrencesBetween } from '../lib/schedule'
+import { hasEnded, nextEpisode, occurrencesBetween } from '../lib/schedule'
 import { MIN_VOTES, fmtVotes, weightedScore } from '../lib/score'
 import { DAY_MS, dayOrder, lateNightRef, pad, partsInZone, relTime, slotFor, startOfDayInstant } from '../lib/time'
 import { displayName, monthTitle, t, wdFull, wdShort } from '../lib/i18n'
@@ -11,8 +11,12 @@ import { Cover, epMark, epShort } from './ShowCard'
 
 const MIN_WIDTH = 240 // 拖到这以下松手 = 收起
 const MAX_WIDTH = 900
+const GAP = 16 // 和课表之间的距离
+const SLIDE = 240 // 与 .panel-slot 的过渡时长一致
+const AUTO = 'clamp(264px, 20.83vw, 320px)' // 没拖动过时,宽度随窗口走
 
 interface Props {
+  open?: boolean
   openShow: Show | null
   shows: Show[]
   tracking: Tracking
@@ -24,10 +28,7 @@ interface Props {
   hasLocalOverride: boolean
   tz: string
   width: number
-  view: 'day' | 'week' | 'month'
-  dayCursor: number
   onResizeEnd: (w: number | null) => void // null = 收起
-  onJumpDay: (offset: number) => void
   onTag: (tag: string) => void
   onOpen: (id: number) => void
   onSetStatus: (id: number, s: WatchStatus | null) => void
@@ -41,7 +42,16 @@ interface Props {
 
 /** 宽屏右侧常驻面板:选中番剧时是详情,空闲时是追番速览;左缘手柄可拖宽,拖到最小即收起 */
 export default function SidePanel(props: Props) {
-  const { openShow, width, onResizeEnd } = props
+  const { width, onResizeEnd, open = true } = props
+  const last = useRef(props.openShow)
+  if (open) last.current = props.openShow
+  const openShow = open ? props.openShow : last.current // 收起途中仍是原来的内容,不闪回列表
+  const [kept, setKept] = useState(open)
+  useEffect(() => {
+    if (open) return setKept(true)
+    const id = setTimeout(() => setKept(false), SLIDE)
+    return () => clearTimeout(id)
+  }, [open])
   const ref = useRef<HTMLElement>(null)
   const [dragW, setDragW] = useState<number | null>(null)
 
@@ -62,13 +72,13 @@ export default function SidePanel(props: Props) {
 
   const willCollapse = dragW !== null && dragW < MIN_WIDTH
 
-  return (
+  const grip = <div className="panel-grip" onPointerDown={onGripDown} title={t('拖动可调整宽度，拖至最窄时收起')} />
+  const body = (
     <aside
       ref={ref}
       className={`side-panel${openShow ? ' has-detail' : ''}${willCollapse ? ' will-collapse' : ''}`}
-      style={{ width: dragW ?? width }}
+      style={{ width: dragW ?? (width || AUTO) }} // width 为 0 = 没拖动过
     >
-      <div className="panel-grip" onPointerDown={onGripDown} title={t('拖动调宽,拖到最窄即收起')} />
       {openShow ? (
         <DetailBody
           key={openShow.id}
@@ -92,6 +102,12 @@ export default function SidePanel(props: Props) {
         <DashBody {...props} />
       )}
     </aside>
+  )
+  return (
+    <div className={`panel-slot${dragW !== null ? ' dragging' : ''}`} style={{ width: open ? `calc(${dragW ?? width ? `${dragW ?? width}px` : AUTO} + ${GAP}px)` : 0 }} {...({ inert: open ? undefined : '' } as object)}>
+      {open && grip}
+      {(open || kept) && body}
+    </div>
   )
 }
 
@@ -151,19 +167,6 @@ function DashBody(props: Props) {
     .filter((x): x is { s: Show; nx: NonNullable<ReturnType<typeof nextEpisode>> } => x.nx !== null)
     .sort((a, b) => a.nx.t - b.nx.t)
 
-  // 补番清单/更新日程:默认各限高约半栏内部滚动,可展开到完整长度
-  const [grown, setGrown] = useState<{ backlog?: boolean; sched?: boolean }>({})
-  const growBtn = (k: 'backlog' | 'sched') => (
-    <button
-      className="sec-x"
-      title={t(grown[k] ? '收起' : '展开')}
-      aria-expanded={!!grown[k]}
-      onClick={() => setGrown((g) => ({ ...g, [k]: !g[k] }))}
-    >
-      ▾
-    </button>
-  )
-
   // 好友动态:公开收藏里最近有进度变化的本季番
   const friendFeed = (() => {
     const items: { user: string; show: Show; ep: number; at: number }[] = []
@@ -178,9 +181,14 @@ function DashBody(props: Props) {
     return items.sort((a, b) => b.at - a.at).slice(0, 8)
   })()
 
-  const fmtT = (t: number) => {
-    const p = partsInZone(t, tz)
-    return `${p.mo}/${p.d} ${pad(p.hh)}:${pad(p.mm)}`
+  // "周四 22:56":比"1 天后"明确
+  const fmtWd = (at: number) => {
+    const cut = settings.lateNightCutoff * 3600_000
+    const p = partsInZone(at, tz)
+    const day = partsInZone(at - cut, tz)
+    const hh = p.hh < settings.lateNightCutoff ? p.hh + 24 : p.hh
+    const far = at - now > 7 * DAY_MS
+    return `${far ? `${day.mo}/${day.d}` : wdFull(day.wd)} ${pad(hh)}:${pad(p.mm)}`
   }
 
   const openLink = (id: number) => (e: MouseEvent) => {
@@ -193,49 +201,49 @@ function DashBody(props: Props) {
       {tracked.length === 0 ? (
         <>
           <div className="dash-hint">
-            {t('点击课表里的番剧卡片,详情会在这里展开。')}
+            {t('点击课表中的番剧可查看详情。')}
             <br />
-            {t('标记「在看 / 想看」后,这里会变成你的补番清单和更新日程。')}
+            {t('将番剧标为“在看”或“想看”后，此处显示未观看的话数和更新日程。')}
           </div>
           {preview ? (
             <MostWanted {...props} />
           ) : (
             <>
-              {!archive && props.view !== 'day' && <TodayList {...props} />}
+              {!archive && <TodayList {...props} />}
               <TopRated {...props} openLink={openLink} />
             </>
           )}
         </>
       ) : (
         <>
-          <div className={`dm-sec cap sec-backlog${grown.backlog ? ' grow' : ''}`}>
+          <div className={`dm-sec cap sec-backlog`}>
             <div className="sec-t">
-              {t('补番清单')}
-              {behindList.length > 0 ? t('(欠 {n} 集)', { n: behindList.reduce((a, x) => a + x.behind, 0) }) : ''}
-              {behindList.length > 0 && growBtn('backlog')}
+              {behindList.length > 0 ? t('未观看 {n} 话', { n: behindList.reduce((a, x) => a + x.behind, 0) }) : t('未观看')}
             </div>
             {behindList.length === 0 ? (
-              <div className="dash-hint">{t('没有落后的番,轻松。')}</div>
+              <div className="dash-hint">{t('暂无未观看的番剧')}</div>
             ) : (
               <div className="sec-body">
                 {behindList.map(({ s, behind }) => {
                   const watched = tracking.watched[s.id] ?? 0
                   const aired = airedEps(s, now)
                   return (
-                    <div key={s.id} className="dash-row">
-                      <a href="#" className="nm" onClick={openLink(s.id)} title={displayName(s)}>
-                        {displayName(s)}
+                    <div key={s.id} className="dash-row todo-row">
+                      <a href="#" className="nm two" onClick={openLink(s.id)} title={displayName(s)}>
+                        <Cover show={s} />
+                        <span>
+                          <b>{displayName(s)}</b>
+                          <i>{behind > 1 ? t('第 {a}～{b} 话', { a: watched + 1, b: aired ?? watched + 1 }) : t('第 {n} 话', { n: watched + 1 })}</i>
+                        </span>
                       </a>
-                      <span className="prog">
-                        {watched}/{aired}
-                      </span>
-                      <span className="behind">-{behind}</span>
-                      <button className="mini" title={t('看了一集')} onClick={() => onSetWatched(s.id, watched + 1)}>
+                      <button className="mini" title={t('将第 {n} 话标为已看', { n: watched + 1 })} aria-label={t('将第 {n} 话标为已看', { n: watched + 1 })} onClick={() => onSetWatched(s.id, watched + 1)}>
                         +1
                       </button>
-                      <button className="mini" title={t('补到已播')} onClick={() => onSetWatched(s.id, aired ?? watched)}>
-                        {t('补齐')}
-                      </button>
+                      {behind > 1 && aired ? (
+                        <button className="all" title={t('将第 {a}～{b} 话标为已看', { a: watched + 1, b: aired })} onClick={() => onSetWatched(s.id, aired)}>
+                          {t('补齐')}
+                        </button>
+                      ) : null}
                     </div>
                   )
                 })}
@@ -244,23 +252,27 @@ function DashBody(props: Props) {
           </div>
 
           {!archive && upcoming.length > 0 && (
-            <div className={`dm-sec cap sec-sched${grown.sched ? ' grow' : ''}`}>
+            <div className={`dm-sec cap sec-sched`}>
               <div className="sec-t">
-                {t('我的更新日程')}
-                {growBtn('sched')}
+                {t('更新日程')}
               </div>
               <div className="sec-body">
-                {upcoming.map(({ s, nx }) => (
-                  <div key={s.id} className="dash-row">
-                    <span className="when" title={fmtT(nx.t)}>
-                      {relTime(nx.t, now)}
-                    </span>
-                    <a href="#" className="nm" onClick={openLink(s.id)} title={displayName(s)}>
-                      {displayName(s)}
-                    </a>
-                    <span className="ep">{epLabel(nx)}</span>
-                  </div>
-                ))}
+                {upcoming.map(({ s, nx }, i) => {
+                  const [day, hm] = fmtWd(nx.t).split(' ')
+                  const same = i > 0 && fmtWd(upcoming[i - 1].nx.t).split(' ')[0] === day
+                  return (
+                    <div key={s.id} className={`dash-row sched-row${same ? ' same' : ''}`}>
+                      <span className="wd">{same ? '' : day}</span>
+                      <span className="when" title={relTime(nx.t, now)}>
+                        {hm}
+                      </span>
+                      <a href="#" className="nm" onClick={openLink(s.id)} title={displayName(s)}>
+                        {displayName(s)}
+                      </a>
+                      {epShort(s, nx) ? <span className="nx">{epShort(s, nx)}</span> : null}
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}
@@ -269,7 +281,7 @@ function DashBody(props: Props) {
 
       {!archive && conflicts.length > 0 && (
         <div className="dm-sec sec-conflicts">
-          <div className="sec-t">{t('⚡ 撞档提醒')}</div>
+          <div className="sec-t">{t('时间冲突')}</div>
           {conflicts.map((c) => (
             <div key={`${c.day}:${c.minutes}`} className="conflict-group">
               <div className="cg-when">
@@ -284,7 +296,7 @@ function DashBody(props: Props) {
                       {displayName(s)}
                     </a>
                     {s.score ? <span className="score">★{s.score.toFixed(1)}</span> : null}
-                    {fr > 0 ? <span className="user">友{fr}</span> : null}
+                    {fr > 0 ? <span className="user">{t('好友 {n}', { n: fr })}</span> : null}
                     {behind > 0 ? <span className="behind">-{behind}</span> : null}
                   </div>
                 )
@@ -296,7 +308,7 @@ function DashBody(props: Props) {
 
       {mutual.length > 0 && (
         <div className="dm-sec sec-span">
-          <div className="sec-t">{t('共同在追')}</div>
+          <div className="sec-t">{t('共同追番')}</div>
           {mutual.map(([user, list]) => (
             <div key={user} className="mutual-row">
               <span className="user">{user}</span>
@@ -325,19 +337,17 @@ function DashBody(props: Props) {
               <a href="#" className="nm" onClick={openLink(f.show.id)} title={displayName(f.show)}>
                 {displayName(f.show)}
               </a>
-              <span className="ep">{t('看到{n}', { n: f.ep })}</span>
+              <span className="ep">{t('已看至第 {n} 话', { n: f.ep })}</span>
               <span className="ago">{relTime(f.at, now)}</span>
             </div>
           ))}
         </div>
       )}
-
-      {!archive && !preview && <MiniCal {...props} />}
     </div>
   )
 }
 
-/** 今天更新:还没有追番记录时最有用的一块;日视图左边已经是今天,不重复 */
+/** 今天更新:还没有追番记录时最有用的一块 */
 function TodayList({ shows, settings, now, tz, onOpen }: Props) {
   const dayStart = startOfDayInstant(lateNightRef(now, settings), tz) + settings.lateNightCutoff * 3600_000
   const list = shows
@@ -348,7 +358,7 @@ function TodayList({ shows, settings, now, tz, onOpen }: Props) {
   return (
     <div className="dm-sec">
       <div className="sec-t">
-        {t('今天更新')} · {t('{n} 部', { n: list.length })}
+        {t('今日更新')} · {t('{n} 部', { n: list.length })}
       </div>
       {list.map(({ s, o }) => {
         const p = partsInZone(o.t, tz)
@@ -361,7 +371,7 @@ function TodayList({ shows, settings, now, tz, onOpen }: Props) {
             </span>
             <Cover show={s} />
             <span className="nm">{displayName(s)}</span>
-            <span className={mark ? `mark ${mark}` : 'ep'}>{mark ? t(mark === 'final' ? '最终话' : '首播') : epShort(s, o)}</span>
+            <span className={mark ? `mark ${mark}` : 'ep'}>{mark ? t(mark === 'final' ? '完结' : '首播') : epShort(s, o)}</span>
           </button>
         )
       })}
@@ -378,7 +388,7 @@ function MostWanted({ shows, onOpen }: Props) {
   if (top.length === 0) return null
   return (
     <div className="dm-sec">
-      <div className="sec-t">{t('最受期待')}</div>
+      <div className="sec-t">{t('想看人数排行')}</div>
       {top.map((s) => (
         <button key={s.id} className="today-row" onClick={() => onOpen(s.id)}>
           <Cover show={s} />
@@ -402,27 +412,32 @@ function TopRated(props: Props & { openLink: (id: number) => (e: MouseEvent) => 
   if (top.length === 0) return null
   return (
     <div className="dm-sec">
-      <div className="sec-t" title={t('按评分人数加权排序,少量人打出的高分不虚高')}>
-        {t(props.archive ? '该季高分' : '本季新番高分')}
+      <div className="sec-t" title={t('按评分人数加权排序')}>
+        {t(props.archive ? '该季评分排行' : '本季新番评分排行')}
       </div>
       {top.map(({ s, w }) => (
         <div key={s.id} className="dash-row">
-          <span className="score" title={t('加权 {n}', { n: w.toFixed(2) })}>
+          <span className="score" title={t('加权评分 {n}', { n: w.toFixed(2) })}>
             ★{s.score!.toFixed(1)}
           </span>
           <a href="#" className="nm" onClick={props.openLink(s.id)}>
             {displayName(s)}
           </a>
-          {s.ratingTotal ? <span className="votes">{t('{n}人', { n: fmtVotes(s.ratingTotal) })}</span> : null}
+          {s.ratingTotal ? <span className="votes">{t('{n} 人', { n: fmtVotes(s.ratingTotal) })}</span> : null}
         </div>
       ))}
     </div>
   )
 }
 
-/** 迷你月历:追番的更新日打点,点日期跳到日视图 */
-function MiniCal({ shows, tracking, settings, now, tz, view, dayCursor, onJumpDay }: Props) {
-  // "今天"与跳转偏移都按深夜表记的参照时刻,和日视图保持同一套日界
+type MiniCalProps = Pick<Props, 'shows' | 'tracking' | 'settings' | 'now' | 'tz'> & {
+  selected?: number // 日课表选中的日期,相对今天的天数;周课表不传
+  onJumpDay: (offset: number) => void
+}
+
+/** 迷你月历:追番的更新日打点,点日期进当天的日课表 */
+export function MiniCal({ shows, tracking, settings, now, tz, selected, onJumpDay }: MiniCalProps) {
+  // "今天"与跳转偏移都按深夜表记的参照时刻,和日课表保持同一套日界
   const ref = lateNightRef(now, settings)
   const todayStart = startOfDayInstant(ref, tz)
   const p = partsInZone(ref, tz)
@@ -456,7 +471,7 @@ function MiniCal({ shows, tracking, settings, now, tz, view, dayCursor, onJumpDa
   return (
     <div className="dm-sec sec-minical">
       <div className="sec-t">
-        {monthTitle(p.y, p.mo)} {t('· 点日期看当天')}
+        {monthTitle(p.y, p.mo)} {t('· 点击日期查看当天')}
       </div>
       <div className="minical">
         {headWds.map((wd) => (
@@ -467,12 +482,11 @@ function MiniCal({ shows, tracking, settings, now, tz, view, dayCursor, onJumpDa
         {cells.map((d, i) => {
           if (d === null) return <span key={`e${i}`} className="mc-cell empty" />
           const offset = firstOffset + (d - 1)
-          const selected = view === 'day' && offset === dayCursor
           return (
             <button
               key={d}
-              className={`mc-cell${offset === 0 ? ' today' : ''}${selected ? ' sel' : ''}`}
-              title={dots.has(d) ? t('{mo} 月 {d} 日有追番更新', { mo: p.mo, d }) : undefined}
+              className={`mc-cell${offset === 0 ? ' today' : ''}${offset === selected ? ' sel' : ''}`}
+              title={dots.has(d) ? t('{mo}月{d}日有追番更新', { mo: p.mo, d }) : undefined}
               onClick={() => onJumpDay(offset)}
             >
               {d}
@@ -482,8 +496,8 @@ function MiniCal({ shows, tracking, settings, now, tz, view, dayCursor, onJumpDa
         })}
       </div>
       <div className="mc-legend">
-        <i className="dot" /> {t('追番更新日 · 描边 = 今天')}
-        {view === 'day' ? t(' · 填充 = 当前所在日') : ''}
+        <i className="dot" /> {t('追番更新日 · 描边：今天')}
+        {selected !== undefined ? t(' · 填充：选中日期') : ''}
       </div>
     </div>
   )

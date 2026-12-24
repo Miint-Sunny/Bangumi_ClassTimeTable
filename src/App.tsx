@@ -20,6 +20,7 @@ import { withViewTransition } from './lib/anim'
 import { LANGS, setLang, t, type Lang } from './lib/i18n'
 import Dropdown from './components/Dropdown'
 import ErrorBoundary from './components/ErrorBoundary'
+import Icon from './components/Icon'
 import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
@@ -35,7 +36,8 @@ import WeekView from './components/WeekView'
 import DayView from './components/DayView'
 import MonthView, { type MonthCursor } from './components/MonthView'
 import DetailModal from './components/DetailModal'
-import SidePanel from './components/SidePanel'
+import SidePanel, { MiniCal } from './components/SidePanel'
+import KeepPlace from './components/KeepPlace'
 import SettingsPanel, { BGM_DOMAINS } from './components/SettingsPanel'
 
 /**
@@ -725,15 +727,17 @@ export default function App() {
   const wide = useMedia(WIDE)
   const phone = useMedia(PHONE)
   const openShow = openId !== null && effShows ? (effShows.find((s) => s.id === openId) ?? null) : null
-  const effView: View = view === 'day' && (archive || upcomingSel) ? 'week' : view // 日视图是"今天前后",只对当季有意义
+  const effView: View = view === 'day' && (archive || upcomingSel) ? 'week' : view // 归档季和前瞻没有日课表
+  const tableView = effView === 'month' ? 'month' : 'week' // 日、周是同一张课表的两种排法,互换时保留滚动区
 
   // 点卡片打开详情;侧栏收起时自动展开
   const openDetail = useCallback(
     (id: number) => {
-      setOpenId(id)
-      setSettings((s) => (s.panelOpen ? s : { ...s, panelOpen: true }))
+      const open = () => setOpenId(id)
+      if (wide && settings.panelOpen) withViewTransition(open, 'panel')
+      else open() // 窄屏是弹窗,自带入场;侧栏收着时列宽要变,淡化会叠出两张表
     },
-    [],
+    [wide, settings.panelOpen],
   )
   const jumpToDay = useCallback((offset: number) => {
     withViewTransition(() => {
@@ -821,7 +825,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [effView, archive, upcomingSel, effMonthCursor, changeView, pageDay, pageWeek, pageMonthTo])
 
-  const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
+  // 侧栏收起时点开番剧,临时展开;关闭详情后收回
+  const panelOn = wide && (settings.panelOpen || openShow !== null)
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
   const subPage = (el: ReactNode) => (
@@ -1096,10 +1101,14 @@ export default function App() {
         {wide && (
           <button
             className="iconbtn"
-            title={settings.panelOpen ? t('收起侧栏') : t('展开侧栏')}
-            onClick={() => patchSettings({ panelOpen: !settings.panelOpen })}
+            title={panelOn ? t('收起侧栏') : t('展开侧栏')}
+            aria-expanded={panelOn}
+            onClick={() => {
+              setOpenId(null)
+              patchSettings({ panelOpen: !panelOn })
+            }}
           >
-            {settings.panelOpen ? '⇥' : '⇤'}
+            <Icon name="panel" />
           </button>
         )}
       </div>
@@ -1166,7 +1175,7 @@ export default function App() {
         </div>
       ) : (
         <div className="content-row">
-          <div className="view-area">
+          <KeepPlace key={`${seasonSel} ${tableView}`} on={[visibleShows, panelOn]} anchor={openId}>
             {effView === 'week' && (
               <WeekView
                 key={seasonSel}
@@ -1199,9 +1208,10 @@ export default function App() {
                 {...viewProps}
               />
             )}
-          </div>
-          {wide && settings.panelOpen && (
+          </KeepPlace>
+          {wide && (
             <SidePanel
+              open={panelOn}
               openShow={openShow}
               shows={effShows}
               tracking={tracking}
@@ -1212,15 +1222,12 @@ export default function App() {
               friendsMap={friendsMap}
               hasLocalOverride={openShow ? openShow.id in overrides : false}
               tz={displayTz(settings)}
-              width={panelW}
-              view={effView}
-              dayCursor={dayCursor}
+              width={settings.panelWidth}
               onResizeEnd={(w) =>
                 w === null
-                  ? patchSettings({ panelOpen: false })
-                  : patchSettings(effView === 'day' ? { panelWidthDay: w } : { panelWidth: w })
+                  ? (setOpenId(null), patchSettings({ panelOpen: false }))
+                  : patchSettings({ panelWidth: w })
               }
-              onJumpDay={jumpToDay}
               onTag={searchTag}
               onOpen={openDetail}
               onSetStatus={setStatus}
@@ -1229,7 +1236,7 @@ export default function App() {
               onSetMemo={setMemo}
               onSetOverride={setOverride}
               onSubjectInfo={applySubjectInfo}
-              onClose={() => setOpenId(null)}
+              onClose={() => (settings.panelOpen ? withViewTransition(() => setOpenId(null), 'panel') : setOpenId(null))}
             />
           )}
         </div>

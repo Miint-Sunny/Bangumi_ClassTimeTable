@@ -4,6 +4,7 @@
  * 支持分组、键盘(↑↓ Home End Enter Esc)、点击外部关闭、打开时选中项滚入视野。
  */
 
+import Icon from './Icon'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 export interface DdOption {
@@ -111,7 +112,7 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
       <button type="button" className="dd-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="dd-label">{(inline && current?.title) || current?.label || value}</span>
         <span className="dd-caret" aria-hidden>
-          ▾
+          <Icon name="down" size={14} />
         </span>
       </button>
       {open && (
