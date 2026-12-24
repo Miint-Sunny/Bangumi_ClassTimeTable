@@ -5,7 +5,7 @@ import { at, load } from './helper.mjs'
 
 const store = new Map()
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }
-const { daysToFirst, pickDiscussion, seasonLineup } = await load('/src/lib/discuss.ts')
+const { daysToNext, pickDiscussion, seasonLineup } = await load('/src/lib/discuss.ts')
 const { saveHostRoom } = await load('/src/lib/roomStore.ts')
 
 const item = (bgmId, begin) => ({ bgmId, title: `jp${bgmId}`, begin: at(begin), end: 0, periodDays: 7, sites: [] })
@@ -38,8 +38,22 @@ test('还有开着的房间时停在那一季,关了才换', () => {
 
 test('两季都不够单开一页时没有讨论会', () => assert.equal(pickDiscussion(source([item(1, '2027-01-04T13:00:00Z')]), at('2026-12-24T00:00:00Z')), null))
 
-test('倒计时按名单里最早开播的一部,不按季度首日', () => {
-  const { shows } = seasonLineup(source([item(1, '2026-12-27T09:00:00Z'), ...season(10, '2027-01')]), '202701')
-  assert.equal(daysToFirst(shows, at('2026-12-24T03:00:00Z')), 3)
-  assert.equal(daysToFirst(shows, at('2026-12-26T16:00:00Z')), null, '日本已是 27 日')
+test('先行放出的番剧按正式放送日期排,先行日期另记', () => {
+  const src = source([item(1, '2027-01-04T14:30:00Z'), item(2, '2027-01-06T15:00:00Z'), ...season(10, '2027-01')])
+  src.enh.entries = {
+    1: { air: { epDates: { 1: '2026-12-11T08:00:00Z' } } },
+    2: { air: { epDates: { 1: '2027-01-08T15:00:00Z' } } }, // 第一话推迟:以实际日期为准
+  }
+  const { shows } = seasonLineup(src, '202701')
+  const dates = (id) => [shows.find((s) => s.id === id)].map((s) => [s.firstAirDate, s.early])[0]
+  assert.deepEqual([dates(1), dates(2)], [['2027-01-04', '2026-12-11'], ['2027-01-08', undefined]])
+})
+
+test('倒计时指向名单里下一部开播的番剧,与名单日期一致,不计先行放出', () => {
+  const src = source([item(1, '2026-12-27T09:00:00Z'), item(2, '2027-01-06T13:00:00Z'), ...season(10, '2027-01')])
+  src.enh.entries = { 2: { air: { epDates: { 1: '2026-12-30T13:00:00Z' } } } }
+  const { shows } = seasonLineup(src, '202701')
+  const jst = { tzMode: 'jst', lateNightCutoff: 2, weekStart: 1 }
+  assert.equal(daysToNext(shows, jst, at('2026-12-24T03:00:00Z')), 3, '12/27')
+  assert.equal(daysToNext(shows, jst, at('2026-12-28T03:00:00Z')), 7, '第一部已开播,下一部是 1/4;12/30 的先行放出不计')
 })

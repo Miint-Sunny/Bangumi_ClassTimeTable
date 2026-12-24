@@ -14,16 +14,15 @@ import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, hostSeat, RoomError, VOTE_LABEL, VOTES, type RoomState, type Vote } from '../lib/room'
 import { joinUrl, loadHostRoom, saveHostRoom, type HostRoom } from '../lib/roomStore'
 import { useRoom, type RoomConn } from '../lib/useRoom'
-import type { Upcoming } from '../lib/merge'
 import { QrSvg } from '../lib/qr'
 import { boardText, buildBoard, downloadBlob, KIND_LABEL, renderBoardPng, TIER_LABEL, TIERS, voteGroups, type VoteNames } from '../lib/consensus'
 import { fmtSeason, seasonStartOf } from '../lib/seasons'
-import { daysToPremiere } from '../lib/airings'
+import { daysToNext, type Lineup } from '../lib/discuss'
 import { displayName, subName, t, wdFull } from '../lib/i18n'
 import { useKeys } from '../lib/keys'
 
 interface Props {
-  discussion: Upcoming | null | undefined // undefined = 数据还没到;null = 两季都没有可讨论的
+  discussion: Lineup | null | undefined // undefined = 数据还没到;null = 两季都没有可讨论的
   tracking: Tracking
   settings: Settings
   friends: string[]
@@ -77,7 +76,7 @@ export default function DiscussPage({ discussion, ...rest }: Props) {
   )
 }
 
-function Discussion({ season, shows: lineup, tracking, settings, friends, hostNick, now, packed, onSetStatus, onSubjectInfo, onClose }: Omit<Props, 'discussion'> & Upcoming) {
+function Discussion({ season, shows: lineup, tracking, settings, friends, hostNick, now, packed, onSetStatus, onSubjectInfo, onClose }: Omit<Props, 'discussion'> & Lineup) {
   const [sort, setSort] = useState<SortKey>('date')
   const [marks, setMarks] = useState<Record<number, Vote>>(() => readJson(marksKey(season), {}))
   const [curId, setCurId] = useState<number | null>(() => readJson<number | null>(posKey(season), null))
@@ -325,8 +324,8 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list, marks, tracking.status])
 
-  // 开季前倒计时到下一部首播;个别提前上架的不算数,不因此停掉倒计时
-  const daysTo = now < seasonStartOf(season) ? daysToPremiere(lineup, settings, now) : null
+  // 开季后几乎每天都有番剧开播,不再显示倒计时
+  const daysTo = now < seasonStartOf(season) ? daysToNext(lineup, settings, now) : null
 
   const staffLines = (id: number) => {
     const st = staff.get(id)
@@ -404,7 +403,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
         <h2>{t('{s} 新番讨论会', { s: fmtSeason(season) })}</h2>
         <span className="sub">
           {t('共 {n} 部', { n: list.length })} · {t('已选择 {n} 部', { n: counts.seen })} · {t('想看 {a} · 观望 {b} · 跳过 {c}', { a: counts.wish, b: counts.maybe, c: counts.skip })}
-          {daysTo ? ` · ${t('距首部开播 {n} 天', { n: daysTo })}` : ''}
+          {daysTo ? ` · ${t('距下一部开播 {n} 天', { n: daysTo })}` : ''}
           {room ? ` · ${t('房间 {code}', { code: room.code })}` : ''}
         </span>
         <button className="iconbtn st-refresh" onClick={() => setBoardOpen(true)}>
@@ -467,6 +466,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
                       {cur.firstAirDate ? `${md(cur.firstAirDate)} ${wdFull(isoWeekday(cur.firstAirDate))}` : t('日期待定')}
                       {cur.airHint?.includes('深夜') ? ` ${t('深夜')}` : ''}
                       {cur.web ? ` · ${t('网络放送')}` : ''}
+                      {cur.early ? ` · ${t('{d} 先行放出', { d: md(cur.early) })}` : ''}
                     </span>
                   </span>
                   <span>

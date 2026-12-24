@@ -72,7 +72,7 @@ const isoWeekdayOf = (iso: string): number => {
 }
 
 /** 首播的日历日(JST):深夜档归前一天,与"1/6 深夜 24:30"的说法一致 */
-const airDateJst = (begin: number): string => {
+export const airDateJst = (begin: number): string => {
   const p = partsInZone(begin - 5 * 3600_000, JST)
   return `${p.y}-${pad(p.mo)}-${pad(p.d)}`
 }
