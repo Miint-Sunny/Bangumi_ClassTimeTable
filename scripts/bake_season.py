@@ -24,6 +24,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from make_enhance import _iso_date
+
 UA = "Miint-Sunny/Bangumi_ClassTimeTable (+https://github.com/Miint-Sunny/Bangumi_ClassTimeTable)"
 ROOT = Path(__file__).resolve().parent.parent
 CACHE_SUBJ = Path(__file__).resolve().parent / "cache" / "subjects"
@@ -67,25 +69,22 @@ def period_days(broadcast: str | None) -> int:
     return int(m.group(1)) if m else 7
 
 
-def yuc_begin(start_date: str | None, time_str: str | None, ss: datetime) -> datetime | None:
-    """yuc 的 '7/6' + '25:00'(JST) → UTC datetime;年份按落在季度窗口推断。"""
-    m = re.match(r"^(\d{1,2})/(\d{1,2})$", start_date or "")
-    if not m:
+def yuc_date(start_date: str | None, season: str) -> datetime | None:
+    """yuc 的 '7/6' → JST 当日 0 点;年份规则与 make_enhance 相同。"""
+    if not re.match(r"^\d{1,2}/\d{1,2}$", start_date or ""):
         return None
-    mo, d = int(m.group(1)), int(m.group(2))
-    year = ss.year - 1 if (ss.month == 1 and mo >= 11) else ss.year
-    hh, mm = 12, 0  # 无时段时挂正午,标记 timeUnknown 由调用方处理
-    known = False
-    tm = re.match(r"^(\d{1,2}):(\d{2})$", (time_str or "").strip())
-    if tm:
-        hh, mm = int(tm.group(1)), int(tm.group(2))
-        known = True
     try:
-        base = datetime(year, mo, d, tzinfo=JST)
+        return datetime.fromisoformat(_iso_date(start_date, season)).replace(tzinfo=JST)
     except ValueError:
         return None
-    dt = base + timedelta(hours=hh, minutes=mm)
-    return dt if known else None  # 时间未知就不给 begin,让前端归"未定"行
+
+
+def yuc_begin(day: datetime | None, time_str: str | None) -> datetime | None:
+    """首播日 + '25:00'(JST) → datetime。时间未知就不给 begin,让前端归"未定"行。"""
+    tm = re.match(r"^(\d{1,2}):(\d{2})$", (time_str or "").strip())
+    if day is None or not tm:
+        return None
+    return day + timedelta(hours=int(tm.group(1)), minutes=int(tm.group(2)))
 
 
 SLEEP = float(__import__("os").environ.get("BAKE_SLEEP", "0.35"))
@@ -210,7 +209,8 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
             if entry is None:
                 if not is_seasonal:
                     continue  # yuc 的跨季续播行,归属其原季数据包
-                begin = yuc_begin(s.get("start_date"), s.get("time"), ss)
+                day = yuc_date(s.get("start_date"), yyyymm)
+                begin = yuc_begin(day, s.get("time"))
                 entry = shows[sid] = {
                     "id": sid,
                     "nameCn": s.get("title"),
@@ -222,6 +222,10 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
                     "sites": [],
                     "airWeekdayJst": s.get("day_of_week"),
                 }
+                if begin is None and day is not None:
+                    # 只知道日期(网络一次性放送等):记下首播日,星期用于周表的"时刻未定"行
+                    entry["firstAirDate"] = day.date().isoformat()
+                    entry["airWeekdayJst"] = entry["airWeekdayJst"] or day.isoweekday()
             if s.get("tags"):
                 entry["tags"] = s["tags"]
             if s.get("pv_url"):
