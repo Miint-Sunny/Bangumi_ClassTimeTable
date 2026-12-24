@@ -106,7 +106,7 @@ button.dq-row:hover { background: var(--hover); }
 @media (max-width: 860px) {
   .dq { height: auto; }
   .dq-main { display: flex; flex-direction: column; }
-  .dq-show { order: 1; overflow: visible; }
+  .dq-show { order: 1; overflow: visible; scroll-margin-top: 8px; }
   .dq-votes { order: 2; }
   .dq-agenda { order: 3; max-height: 420px; }
   .dq-summary { max-height: 220px; }

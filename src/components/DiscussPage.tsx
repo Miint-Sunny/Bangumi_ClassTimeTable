@@ -42,6 +42,7 @@ type SortKey = 'date' | 'wish'
 /** 资料的三种状态分开:读取中、读到了、读不到 */
 type Loaded<T> = T | 'loading' | 'failed'
 
+const ONE_COLUMN = '(max-width: 860px)' // 与 discuss.css 的单栏断点一致
 const marksKey = (season: string) => `btt:discuss:${season}`
 const posKey = (season: string) => `btt:discuss:pos:${season}`
 const readJson = <T,>(k: string, fallback: T): T => {
@@ -96,6 +97,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   const [noStaff, setNoStaff] = useState<Set<number>>(new Set()) // 接口没给出来的
   const [friendLibs, setFriendLibs] = useState<Record<string, Loaded<Set<number>>>>({}) // 好友 → 想看的条目
   const curRef = useRef<HTMLButtonElement>(null)
+  const showRef = useRef<HTMLElement>(null)
   // ── 房间(手机投票):主持人本机存房间码 + hostKey ──
   const [room, setRoom] = useState<HostRoom | null>(() => loadHostRoom(season))
   const [opened, setOpened] = useState<RoomState | undefined>(undefined)
@@ -190,9 +192,24 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     return true
   })
 
+  // 名单滚到当前一部。不用 scrollIntoView:它会连外层一起滚动,单栏布局中名单在页面下方,打开时会停在页面中部
   useEffect(() => {
-    curRef.current?.scrollIntoView({ block: 'nearest' })
+    const row = curRef.current?.getBoundingClientRect()
+    const box = curRef.current?.parentElement
+    if (!row || !box) return
+    const { top, bottom } = box.getBoundingClientRect()
+    if (row.top < top) box.scrollTop -= top - row.top
+    else if (row.bottom > bottom) box.scrollTop += row.bottom - bottom
   }, [idx])
+
+  // 换了一部:资料从头显示,单栏布局中页面也回到这一部的开头。首次打开时不滚动
+  const shownId = useRef(cur?.id)
+  useEffect(() => {
+    if (shownId.current === cur?.id) return
+    shownId.current = cur?.id
+    showRef.current?.scrollTo(0, 0)
+    if (window.matchMedia(ONE_COLUMN).matches) showRef.current?.scrollIntoView({ block: 'start' })
+  }, [cur?.id])
 
   // ── 当前一部的详情(简介/热门标签)+ 制作声优;顺带预取后两部 ──
   useEffect(() => {
@@ -492,7 +509,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
             </div>
           </aside>
 
-          <section className="dq-box dq-show">
+          <section ref={showRef} className="dq-box dq-show">
             <div className="top">
               {cur.image ? <img className="dq-cover" src={cur.image} alt="" /> : <span className="dq-cover">{displayName(cur).slice(0, 1)}</span>}
               <div className="tx">
@@ -511,7 +528,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
                 {!st && <div className="dq-sub">{t(noStaff.has(cur.id) ? '无法加载制作和声优信息' : '正在加载制作和声优信息…')}</div>}
               </div>
             </div>
-            <div className="dq-summary">
+            <div key={cur.id} className="dq-summary">
               {info === 'loading' ? '…' : info === 'failed' ? (
                 <>
                   {t('无法加载简介')}{' '}
