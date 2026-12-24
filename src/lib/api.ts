@@ -202,17 +202,41 @@ const okJson = async (resp: Response) => {
 const subjectKey = (id: number) => `subject3:${id}`
 export const cachedSubject = (id: number) => readCache<SubjectInfo>(subjectKey(id), 7 * 86400_000)
 
-/** 条目详情:v0 不可用时改走 p1(同源转发)。缓存键带版本号:3 = 总集数改用条目话数,旧缓存作废。 */
-export async function fetchSubject(id: number): Promise<SubjectInfo> {
-  const hit = cachedSubject(id)
-  if (hit !== null) return hit
-  const info = await withP1Fallback(
-    async () => trimSubjectV0(await okJson(await v0(null, `/v0/subjects/${id}`))),
-    async () => trimSubjectP1(await okJson(await p1(null, `/subjects/${id}`))),
-  )
-  writeCache(subjectKey(id), info)
-  return info
+interface SubjectFull {
+  info: SubjectInfo
+  infobox: { key: string; value: unknown }[]
 }
+const loading = new Map<number, Promise<SubjectFull>>()
+
+/**
+ * 向接口取一次条目,详情和制作信息(infobox)都在里面:v0 不可用时改走 p1(同源转发)。
+ * 讨论会同时要这两样,正在取的就共用同一个请求;详情顺手写进缓存。
+ */
+export function loadSubject(id: number): Promise<SubjectFull> {
+  const running = loading.get(id)
+  if (running) return running
+  const p = withP1Fallback<SubjectFull>(
+    async () => {
+      const raw = await okJson(await v0(null, `/v0/subjects/${id}`))
+      return { info: trimSubjectV0(raw), infobox: raw.infobox ?? [] }
+    },
+    async () => {
+      const raw = await okJson(await p1(null, `/subjects/${id}`))
+      // p1 的 infobox 是 { key, values: [{ v }] },换成 v0 的 { key, value }
+      return { info: trimSubjectP1(raw), infobox: (raw.infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) }
+    },
+  )
+    .then((full) => {
+      writeCache(subjectKey(id), full.info)
+      return full
+    })
+    .finally(() => loading.delete(id))
+  loading.set(id, p)
+  return p
+}
+
+/** 条目详情。缓存键带版本号:3 = 总集数改用条目话数,旧缓存作废。 */
+export const fetchSubject = async (id: number): Promise<SubjectInfo> => cachedSubject(id) ?? (await loadSubject(id)).info
 
 // ── 好友公开收藏:在看(缓存 1 小时) ──────────────────────────────────
 

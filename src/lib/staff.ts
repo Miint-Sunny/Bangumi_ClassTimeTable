@@ -1,10 +1,10 @@
 /**
  * 制作公司 / 导演 / 声优榜:按需拉每部条目的 infobox(动画制作、导演)与角色表(主角/配角的声优),
- * 官方 API,每部两次请求,结果裁剪后缓存 30 天(再算零请求)。讨论会页也用它。
+ * 官方 API,每部两次请求(条目那次与详情共用),结果裁剪后缓存 30 天(再算零请求)。讨论会页也用它。
  */
 
-import { bgmFetch, readCache, writeCache } from './api'
-import { p1, v0, withP1Fallback } from './p1'
+import { bgmFetch, loadSubject, readCache, writeCache } from './api'
+import { p1 } from './p1'
 import type { LibItem } from './bgm'
 
 export interface StaffInfo {
@@ -27,20 +27,6 @@ function pickInfo(infobox: any[], key: string): string[] {
 }
 
 type Chara = { main: boolean; actors: { id?: number; name: string }[] }
-
-/** 制作信息:条目的 infobox */
-const fetchInfobox = (id: number) =>
-  withP1Fallback(
-    async () => {
-      const r = await v0(null, `/v0/subjects/${id}`)
-      return r.ok ? ((await r.json()).infobox ?? []) : []
-    },
-    async () => {
-      const r = await p1(null, `/subjects/${id}`)
-      // p1 的 infobox 是 { key, values: [{ v }] },pickInfo 认 value 数组里的 v
-      return r.ok ? ((await r.json()).infobox ?? []).map((x: any) => ({ key: x.key, value: x.values })) : []
-    },
-  )
 
 /**
  * 角色与声优。v0 的这个接口会单独卡死(2026-12 某些条目要等 60 秒才报 504),
@@ -75,7 +61,7 @@ export async function fetchStaff(id: number, onStaff?: (info: StaffInfo) => void
   const hit = readCache<StaffInfo>(key, 30 * 86400_000)
   if (hit) return hit
   const later = fetchCharas(id)
-  const infobox = await fetchInfobox(id)
+  const { infobox } = await loadSubject(id) // 读不到就抛错,不当成“没有制作信息”
   const base: StaffInfo = {
     studio: pickInfo(infobox, '动画制作'),
     director: pickInfo(infobox, '导演'),
