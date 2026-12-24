@@ -34,6 +34,7 @@ import { buildIcs, downloadIcs } from './lib/ics'
 import { loadPersisted, savePersisted, type RegionClass } from './lib/store'
 import WeekView from './components/WeekView'
 import WeekNav from './components/WeekNav'
+import MonthNav from './components/MonthNav'
 import MonthView, { type MonthCursor } from './components/MonthView'
 import DetailModal from './components/DetailModal'
 import SidePanel, { MiniCal } from './components/SidePanel'
@@ -968,7 +969,9 @@ export default function App() {
         </span>
 
         <span className="period-nav">
-          {loadError || !effShows || effView === 'month' || archive || upcomingSel ? null : (
+          {loadError || !effShows ? null : effView === 'month' ? (
+            <MonthNav cursor={effMonthCursor} resetTo={defaultMonth} archive={archive} onCursor={pageMonthTo} />
+          ) : archive || upcomingSel ? null : (
             <WeekNav
               settings={settings}
               now={now}
@@ -991,6 +994,8 @@ export default function App() {
             />
           )}
         </span>
+        {upcomingSel && daysToSeason > 0 ? <span className="to-go">{t('距开播 {n} 天', { n: daysToSeason })}</span> : null}
+        <span className="spacer" style={{ flex: 1 }} />
         {phone ? (
           <Dropdown
             className={`chip chip-dd${filter === 'all' ? '' : ' on'}`}
@@ -1223,8 +1228,6 @@ export default function App() {
                 key={seasonSel}
                 shows={visibleShows}
                 cursor={effMonthCursor}
-                resetTo={defaultMonth}
-                onCursor={pageMonthTo}
                 onJumpDay={archive || upcomingSel ? undefined : jumpToDay}
                 phone={phone}
                 {...viewProps}
