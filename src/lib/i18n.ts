@@ -594,11 +594,6 @@ const DICT: Record<string, [string, string, string]> = {
   片名: ['片名', 'タイトル', 'Title'],
   // ── 合并时补入:同步、备份、提示、统计、讨论会与房间 ──
   '暂无可导出的放送。日历仅包含在看和想看番剧的后续更新。': ['暫無可匯出的放送。行事曆僅包含在看和想看番劇的後續更新。', '書き出せる放送がありません。カレンダーに入るのは「見ている」「見たい」作品の今後の放送のみです。', 'Nothing to export yet. The calendar only includes future episodes of shows you watch or wish to watch.'],
-  '浏览器存储空间不足，最近的改动未保存。请在设置中导出追番数据，再清理浏览器存储空间。': ['瀏覽器儲存空間不足，最近的變更未儲存。請在設定中匯出追番資料，再清理瀏覽器儲存空間。', 'ブラウザの保存容量が不足しているため、直近の変更は保存されていません。設定で視聴データを書き出してから、保存容量を空けてください。', 'Browser storage is full and recent changes were not saved. Export your data in Settings, then free up storage.'],
-  '{n} 条更改未能上传到 Bangumi，原因见设置。': ['{n} 筆變更未能上傳到 Bangumi，原因見設定。', '{n}件の変更を Bangumi に反映できませんでした。理由は設定で確認できます。', '{n} changes could not be uploaded to Bangumi. See Settings for details.'],
-  '{n} 项追番记录在本机与 Bangumi 上不一致，无法判断哪一方较新。请在设置中选择。': ['{n} 項追番記錄在本機與 Bangumi 上不一致，無法判斷哪一方較新。請在設定中選擇。', '{n}件の記録がこの端末と Bangumi で食い違っていて、どちらが新しいか判断できません。設定で選んでください。', '{n} entries differ between this device and Bangumi and it is unclear which is newer. Choose in Settings.'],
-  '无法加载放送校正数据，部分番剧的时间可能不准确。请稍后刷新页面。': ['無法載入放送校正資料，部分番劇的時間可能不準確。請稍後重新整理頁面。', '放送補正データを読み込めないため、一部の放送時刻が正確でない可能性があります。しばらくしてから再読み込みしてください。', 'Schedule corrections could not be loaded, so some air times may be wrong. Reload the page later.'],
-  '未找到符合条件的番剧，{n} 部番剧因筛选条件未显示。': ['未找到符合條件的番劇，{n} 部番劇因篩選條件未顯示。', '条件に一致する作品がありません。{n}作品が絞り込みで非表示です。', 'No matching shows. {n} shows are hidden by filters.'],
   '网络连接失败': ['網路連線失敗', 'ネットワークに接続できません', 'network error'],
   'Bangumi 的章节列表只有 {n} 话': ['Bangumi 的章節列表只有 {n} 話', 'Bangumi の話数一覧には{n}話しかありません', 'Bangumi lists only {n} episodes'],
   '无法连接 Bangumi': ['無法連接 Bangumi', 'Bangumi に接続できません', 'Cannot reach Bangumi'],
@@ -686,6 +681,15 @@ const DICT: Record<string, [string, string, string]> = {
   标签至少需要两个字: ['標籤至少需要兩個字', 'タグは 2 文字以上にしてください', 'Tags need at least two characters'],
   'Bangumi 未接受此更改': ['Bangumi 未接受此變更', 'Bangumi はこの変更を受け付けませんでした', 'Bangumi did not accept this change'],
   详细信息: ['詳細資訊', '詳細', 'Details'],
+  // ── 课表上方的提示 ──
+  '浏览器存储空间不足，最近的改动未保存': ['瀏覽器儲存空間不足，最近的變更未儲存', 'ブラウザの保存容量が不足し、直近の変更は未保存です', 'Browser storage is full. Recent changes were not saved.'],
+  '{n} 条更改未上传，{m} 项记录需要选择': ['{n} 筆變更未上傳，{m} 項記錄需要選擇', '未反映の変更 {n} 件、選択が必要な記録 {m} 件', 'Not uploaded: {n}. To resolve: {m}.'],
+  '{n} 条更改未上传': ['{n} 筆變更未上傳', '{n} 件の変更が未反映です', 'Changes not uploaded: {n}'],
+  '{n} 项记录需要选择': ['{n} 項記錄需要選擇', '{n} 件の記録は選択が必要です', 'Records to resolve: {n}'],
+  查看: ['查看', '確認', 'View'],
+  '放送校正数据未加载，部分时间可能不准确': ['放送校正資料未載入，部分時間可能不準確', '放送補正データが未読み込みのため、時刻が不正確な場合があります', 'Schedule fixes not loaded. Some times may be wrong.'],
+  重新加载: ['重新載入', '再読み込み', 'Reload'],
+  '{n} 部番剧因筛选条件未显示': ['{n} 部番劇因篩選條件未顯示', '{n} 作品が絞り込みで非表示です', 'Shows hidden by filters: {n}'],
   '。yuc.wiki 的季度新番表经 AI 和人工复核后导入。': ['。yuc.wiki 的季度新番表經 AI 和人工複核後匯入。', '。yuc.wiki のシーズン新作表は、AI と人の確認を経て取り込んでいます。', '. The yuc.wiki season list is imported after review by AI and a person.'],
 }
 

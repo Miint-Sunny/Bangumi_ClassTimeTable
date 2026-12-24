@@ -539,6 +539,14 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 
 /* ── 工具条 ── */
 .toolbar { display: flex; align-items: center; flex: none; flex-wrap: nowrap; height: 32px; margin: 0 0 12px; gap: 8px; }
+
+/* 课表上方的提示:底色和圆角与工具栏控件一致;放得下时排在同一行 */
+.notices { display: flex; flex: none; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.notice { display: flex; align-items: center; gap: 12px; min-height: 32px; box-sizing: border-box; padding: 2px 2px 2px 12px; border-radius: 8px; background: var(--fill); font-size: 13px; line-height: 18px; }
+.notice.err::before { content: ''; flex: none; width: 6px; height: 6px; margin-right: -4px; border-radius: 50%; background: var(--red); }
+.notice button { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--fill-2); color: var(--text); font-size: 13px; }
+.notice button:hover:not(:disabled) { background: var(--hover); }
+.notice button:disabled { cursor: default; color: var(--text-soft); }
 .seg { display: inline-flex; background: var(--fill); border: 0; border-radius: 8px; padding: 2px; margin: 0; overflow: visible; }
 .seg button {
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease,
@@ -1188,6 +1196,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 }
 .set-sub { font-size: 12px; line-height: 19px; margin: 0 0 8px 96px; color: var(--text-soft); }
 .set-sub.err { color: var(--red); }
+.set-h:focus { outline: none; } /* 从提示跳过来时把焦点放在标题上,供读屏软件定位 */
 .set-sub details { color: var(--text-soft); overflow-wrap: anywhere; }
 .set-sub summary { cursor: pointer; }
 .bgm-acc { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1228,6 +1237,8 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   .page-nav button { height: 36px; min-height: 0; padding: 0 12px !important; }
   .toolbar { position: relative; flex-wrap: wrap; height: auto; margin: 8px 0; gap: 4px; }
   .site-header .iconbtn { min-height: 32px; }
+  .notices { flex-direction: column; margin-bottom: 8px; }
+  .notice button { margin-left: auto; }
   .site-header .season-sel { min-height: 32px; font-size: 13px; margin-left: 2px; }
   .search { order: 9; }
 
@@ -2344,7 +2355,7 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 :root:is([data-theme='dark'], [data-theme='contrast']) .iconbtn:disabled { opacity: 1; background: none; border: 1px dashed var(--line); color: var(--text-soft); }
 
 /* 高对比度:靠底色区分的控件补一圈描边 */
-:root[data-theme='contrast'] :is(.page-nav button.on, .seg, .seg button.on, .dash-row .mini, .dash-row .all, .status-row, .status-row button[class^='on-'],
+:root[data-theme='contrast'] :is(.notice, .notice button, .page-nav button.on, .seg, .seg button.on, .dash-row .mini, .dash-row .all, .status-row, .status-row button[class^='on-'],
   .ep-stepper .step, .ep-stepper .catchup, .dm-tags .tag, .memo-sugg .tag, .links-row a, .links-row .pv-toggle, .fp-chips .chip,
   .modal .iconbtn:not(:disabled), .side-panel.has-detail .iconbtn:not(:disabled), button.m-title:is(:hover, [aria-expanded='true'])) {
   box-shadow: inset 0 0 0 1px var(--line);

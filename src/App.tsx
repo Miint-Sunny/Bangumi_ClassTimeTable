@@ -23,6 +23,7 @@ import { weightedScore } from './lib/score'
 import { airDay, currentSeason, seasonStartInstant } from './lib/time'
 import { fetchSeasonList, fetchSeasonPack, fmtSeason, fmtSeasonShort, seasonMonthOf, seasonStartOf } from './lib/seasons'
 import { buildIcs, downloadIcs } from './lib/ics'
+import { downloadBackup } from './lib/backup'
 import { DEFAULT_FILTERS, LocalStore, type FilterPrefs, type RegionClass } from './lib/store'
 import WeekView from './components/WeekView'
 import WeekNav from './components/WeekNav'
@@ -128,6 +129,8 @@ export default function App() {
   // 加载失败按来源记:一个历史季打不开,不影响当季和别的季
   const [errors, setErrors] = useState<Record<string, unknown>>({}) // 'live' 或归档季 YYYYMM
   const [noEnhance, setNoEnhance] = useState(false) // 放送校正数据没读到
+  const [dataTry, setDataTry] = useState(0) // 加一 = 重新读取课表数据
+  const [reloading, setReloading] = useState(false)
   const packed = useRef(new Set<number>()) // 每日数据包里收过的条目:它没写的封面、集数,bgm 上当天也没有
   const [seasonSel, setSeasonSel] = useState<string>('live') // 'live' 或归档季 YYYYMM
   const [seasonList, setSeasonList] = useState<string[]>([])
@@ -145,7 +148,7 @@ export default function App() {
   const [weekCursor, setWeekCursor] = useState(0) // 相对本周
   const [selDay, setSelDay] = useState<number | null>(null) // 日课表看这周第几天,null = 今天
   const [monthCursor, setMonthCursor] = useState<MonthCursor | null>(null) // null = 默认月
-  const [showSettings, setShowSettings] = useState(false)
+  const [showSettings, setShowSettings] = useState<boolean | 'account'>(false)
   const [showAbout, setShowAbout] = useState(false)
   // 顶层页面:课表 / 统计(#stats),浏览器后退可回课表
   const [page, setPage] = useState<Page>(() => pageOfHash())
@@ -263,6 +266,7 @@ export default function App() {
         ])
         if (!alive) return
         setNoEnhance(missing || bd.byId.size === 0) // 排期数据整个没有,时刻全靠星期,同样要说明
+        setReloading(false)
         packed.current = new Set(Object.keys(bd.subjects).map(Number))
         const put = (cal: CalItem[]) =>
           setShows((prev) => {
@@ -282,14 +286,17 @@ export default function App() {
           if (!bd.calendar?.length) throw e
         }
       } catch (e) {
-        if (alive) setErrors((x) => ({ ...x, live: e }))
+        if (alive) {
+          setErrors((x) => ({ ...x, live: e }))
+          setReloading(false)
+        }
       }
     })()
     fetchSeasonList().then((list) => alive && setSeasonList(list))
     return () => {
       alive = false
     }
-  }, [])
+  }, [dataTry])
 
   // ── 归档季数据包(静态文件,按需加载) ────────────────────────────
   const wantPack = useRef(new Set<string>()) // 正在取的
@@ -681,6 +688,12 @@ export default function App() {
     return subPage(<JoinPage onClose={() => gotoPage('timetable')} />)
   }
 
+  // 课表上方的提示
+  const failedCount = account && !account.invalid ? sync.failed.length : 0
+  const conflictCount = account ? sync.conflicts.length : 0
+  const enhanceMissing = page === 'timetable' && noEnhance && !archive
+  const allHidden = page === 'timetable' && !!effShows?.length && visibleShows.length === 0
+
   const navItems: NavKey[] = ['timetable', ...(upcoming ? (['preview'] as const) : []), ...(discussion || page === 'discuss' ? (['discuss'] as const) : []), 'stats']
   const navCurrent: NavKey = page === 'timetable' ? (upcomingSel ? 'preview' : 'timetable') : page
   const goNav = (k: NavKey) => {
@@ -951,30 +964,48 @@ export default function App() {
 
       )}
 
-      {!local.saved && <Notice err>{t('浏览器存储空间不足，最近的改动未保存。请在设置中导出追番数据，再清理浏览器存储空间。')}</Notice>}
-      {account && !account.invalid && sync.failed.length > 0 && (
-        <Notice err>{t('{n} 条更改未能上传到 Bangumi，原因见设置。', { n: sync.failed.length })}</Notice>
-      )}
-      {account && sync.conflicts.length > 0 && (
-        <Notice>{t('{n} 项追番记录在本机与 Bangumi 上不一致，无法判断哪一方较新。请在设置中选择。', { n: sync.conflicts.length })}</Notice>
-      )}
-      {page === 'timetable' && noEnhance && !archive && (
-        <Notice err>{t('无法加载放送校正数据，部分番剧的时间可能不准确。请稍后刷新页面。')}</Notice>
-      )}
-      {page === 'timetable' && effShows && effShows.length > 0 && visibleShows.length === 0 && (
-        <Notice>
-          {t('未找到符合条件的番剧，{n} 部番剧因筛选条件未显示。', { n: effShows.length })}{' '}
-          <button
-            className="iconbtn"
-            onClick={() => {
-              patchFilters(DEFAULT_FILTERS)
-              setFilter('all')
-              setQuery('')
-            }}
-          >
-            {t('清除筛选')}
-          </button>
-        </Notice>
+      {(!local.saved || failedCount > 0 || conflictCount > 0 || enhanceMissing || allHidden) && (
+        <div className="notices">
+          {!local.saved && (
+            <Notice err action={t('导出追番数据')} onAction={() => downloadBackup(local.get())}>
+              {t('浏览器存储空间不足，最近的改动未保存')}
+            </Notice>
+          )}
+          {(failedCount > 0 || conflictCount > 0) && (
+            <Notice err={failedCount > 0} action={t('查看')} onAction={() => setShowSettings('account')}>
+              {failedCount > 0 && conflictCount > 0
+                ? t('{n} 条更改未上传，{m} 项记录需要选择', { n: failedCount, m: conflictCount })
+                : failedCount > 0
+                  ? t('{n} 条更改未上传', { n: failedCount })
+                  : t('{n} 项记录需要选择', { n: conflictCount })}
+            </Notice>
+          )}
+          {enhanceMissing && (
+            <Notice
+              err
+              action={t(reloading ? '正在加载…' : '重新加载')}
+              disabled={reloading}
+              onAction={() => {
+                setReloading(true)
+                setDataTry((n) => n + 1)
+              }}
+            >
+              {t('放送校正数据未加载，部分时间可能不准确')}
+            </Notice>
+          )}
+          {allHidden && (
+            <Notice
+              action={t('清除筛选')}
+              onAction={() => {
+                patchFilters(DEFAULT_FILTERS)
+                setFilter('all')
+                setQuery('')
+              }}
+            >
+              {t('{n} 部番剧因筛选条件未显示', { n: effShows!.length })}
+            </Notice>
+          )}
+        </div>
       )}
 
       {page === 'stats' ? (
@@ -1125,6 +1156,7 @@ export default function App() {
           settings={settings}
           friendErrors={friendErrors}
           account={account}
+          focusAccount={showSettings === 'account'}
           sync={sync}
           nameOf={nameOf}
           backup={local.get()}

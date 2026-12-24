@@ -1,9 +1,9 @@
 import Icon from './Icon'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
 import { clearApiCache } from '../lib/api'
-import { makeBackup, readBackup, restoreBackup } from '../lib/backup'
+import { downloadBackup, readBackup, restoreBackup } from '../lib/backup'
 import { friendErrorText, type FriendError } from '../lib/friends'
 import { LANGS, t, wdFull } from '../lib/i18n'
 import { useEscape } from '../lib/keys'
@@ -20,6 +20,7 @@ interface Props {
   settings: Settings
   friendErrors: Record<string, FriendError['kind']>
   account: BgmAccount | null
+  focusAccount?: boolean // 从同步提示的“查看”进来:定位到账号一栏
   sync: SyncState
   nameOf: (id: number) => string
   backup: Persisted // 当前内存里的数据:浏览器存不下时,导出的也是最新的
@@ -39,6 +40,7 @@ export default function SettingsPanel({
   settings,
   friendErrors,
   account,
+  focusAccount,
   sync,
   nameOf,
   backup,
@@ -54,6 +56,12 @@ export default function SettingsPanel({
   onClose,
 }: Props) {
   useEscape(onClose)
+  const accountRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!focusAccount) return
+    accountRef.current?.scrollIntoView({ block: 'start' })
+    accountRef.current?.focus({ preventScroll: true })
+  }, [focusAccount])
   const [name, setName] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [token, setToken] = useState('')
@@ -89,17 +97,6 @@ export default function SettingsPanel({
     }
   }
 
-  // 追番数据备份:换浏览器/清缓存前先导出
-  const exportBackup = () => {
-    const blob = new Blob([makeBackup(backup)], { type: 'application/json' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    const d = new Date()
-    a.download = `bangumi-timetable-backup-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`
-    a.click()
-    URL.revokeObjectURL(a.href)
-  }
-
   const importBackup = async (file: File) => {
     try {
       const b = readBackup(await file.text())
@@ -128,7 +125,9 @@ export default function SettingsPanel({
           {t('设置')}
         </h2>
 
-        <h3 className="set-h">{t('账号')}</h3>
+        <h3 className="set-h" ref={accountRef} tabIndex={-1}>
+          {t('账号')}
+        </h3>
         <div className="set-row">
           <span className="lbl">Bangumi</span>
           {account && !account.invalid ? (
@@ -309,7 +308,8 @@ export default function SettingsPanel({
 
         <div className="set-row">
           <span className="lbl">{t('备份')}</span>
-          <button className="iconbtn" onClick={exportBackup}>
+          {/* 换浏览器、清除缓存前先导出 */}
+          <button className="iconbtn" onClick={() => downloadBackup(backup)}>
             {t('导出追番数据')}
           </button>
           <button className="iconbtn" onClick={() => fileRef.current?.click()}>

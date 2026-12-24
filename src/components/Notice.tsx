@@ -1,10 +1,21 @@
 import type { ReactNode } from 'react'
 
-/** 课表上方的一行提示:出了问题、用户需要知道或处理时才出现 */
-export default function Notice({ err, children }: { err?: boolean; children: ReactNode }) {
+interface Props {
+  err?: boolean
+  action: string
+  onAction: () => void
+  disabled?: boolean
+  children: ReactNode
+}
+
+/** 课表上方的一条提示:出了问题、用户需要知道或处理时才出现,右侧是处理它的按钮 */
+export default function Notice({ err, action, onAction, disabled, children }: Props) {
   return (
-    <div role={err ? 'alert' : 'status'} style={{ padding: '0 0 8px', fontSize: 12, lineHeight: 1.7, color: err ? 'var(--red)' : 'var(--text-soft)' }}>
-      {children}
+    <div className={`notice${err ? ' err' : ''}`} role={err ? 'alert' : 'status'}>
+      <span>{children}</span>
+      <button onClick={onAction} disabled={disabled}>
+        {action}
+      </button>
     </div>
   )
 }
