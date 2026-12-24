@@ -464,7 +464,7 @@ def main():
 
     result = scrape(html, yyyymm, source_url=args.source_url)
     if not result["shows"]:
-        sys.exit(f"[yuc] 一部番都没解析出来(页面可能没存完整),{out_path} 未改动")
+        sys.exit(f"[yuc] 解析结果为空,{out_path} 未改动。请确认页面已完整保存。")
     out_path.write_text(
         json.dumps(result, ensure_ascii=False, indent=2),
         encoding="utf-8",

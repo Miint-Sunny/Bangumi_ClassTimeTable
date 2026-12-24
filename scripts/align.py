@@ -71,7 +71,7 @@ def main() -> None:
     if not season:
         parser.error("yuc JSON 缺少 season 字段")
     if not yuc.get("shows"):
-        parser.error(f"{args.yuc_json} 里一部番都没有,什么都没写")
+        parser.error(f"{args.yuc_json} 中没有番剧条目,未写入任何文件")
 
     items_all = load_dataset(args.dataset)
     items = filter_by_season(items_all, season)
@@ -92,7 +92,7 @@ def main() -> None:
     total = len(yuc["shows"])
     matched = total - stats["unmatched"]
     if not matched:
-        sys.exit("[align] 一部都没匹配上(多半是数据集不对),什么都没写")
+        sys.exit("[align] 匹配结果为 0,未写入任何文件。请确认数据集文件。")
 
     yuc["aligned_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     yuc["bangumi_match_stats"] = {

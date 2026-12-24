@@ -43,7 +43,7 @@ jobs:
           if [ -z "$BGM_WIKI_TOKEN" ]; then
             # 本仓库缺密钥说明配置丢了,要让任务失败好发现;fork 没配是正常的
             if [ "$GITHUB_REPOSITORY" = "Miint-Sunny/Bangumi_ClassTimeTable" ]; then
-              echo "::error::缺 BGM_WIKI_TOKEN secret"
+              echo "::error::缺少 BGM_WIKI_TOKEN secret,未执行同步"
               exit 1
             fi
             echo "::warning::缺 BGM_WIKI_TOKEN secret,跳过同步"

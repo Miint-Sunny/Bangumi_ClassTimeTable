@@ -31,7 +31,7 @@ jobs:
           if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
             echo "token=true" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_REPOSITORY" = "Miint-Sunny/Bangumi_ClassTimeTable" ]; then
-            echo "::error::缺 CLOUDFLARE_API_TOKEN secret,主站没有部署"
+            echo "::error::缺少 CLOUDFLARE_API_TOKEN secret,主站未部署"
             exit 1
           else
             echo "::warning::缺 CLOUDFLARE_API_TOKEN secret,跳过 Cloudflare 部署(GitHub Pages 照常)"
