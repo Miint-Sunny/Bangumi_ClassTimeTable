@@ -14,11 +14,10 @@ import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, hostSeat, RoomError, VOTE_LABEL, VOTES, type RoomState, type Vote } from '../lib/room'
 import { joinUrl, loadHostRoom, saveHostRoom, type HostRoom } from '../lib/roomStore'
 import { useRoom, type RoomConn } from '../lib/useRoom'
-import { daysToFirst } from '../lib/discuss'
 import type { Upcoming } from '../lib/merge'
 import { QrSvg } from '../lib/qr'
 import { boardText, buildBoard, downloadBlob, KIND_LABEL, renderBoardPng, TIER_LABEL, TIERS, voteGroups, type VoteNames } from '../lib/consensus'
-import { fmtSeason } from '../lib/seasons'
+import { fmtSeason, seasonStartOf } from '../lib/seasons'
 import { daysToPremiere } from '../lib/airings'
 import { displayName, subName, t, wdFull } from '../lib/i18n'
 import { useKeys } from '../lib/keys'
@@ -326,8 +325,8 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list, marks, tracking.status])
 
-  // 有一部开播了就不再倒计时;天数按设置的时区算
-  const daysTo = daysToFirst(lineup, now) && daysToPremiere(lineup, settings, now)
+  // 开季前倒计时到下一部首播;个别提前上架的不算数,不因此停掉倒计时
+  const daysTo = now < seasonStartOf(season) ? daysToPremiere(lineup, settings, now) : null
 
   const staffLines = (id: number) => {
     const st = staff.get(id)
