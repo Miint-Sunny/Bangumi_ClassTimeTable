@@ -250,7 +250,7 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
         if not info:
             miss += 1
             if miss > max_miss:
-                sys.exit(f"[{yyyymm}] 放弃: 拉不到的条目超过 {max_miss}/{len(shows)},{out_path.name} 未改动")
+                sys.exit(f"[{yyyymm}] 条目信息读取失败超过上限({max_miss}/{len(shows)}),已放弃本次烘焙,{out_path.name} 未改动")
             prev = old.get(sid, {})
             entry.update({k: prev[k] for k in SUBJECT_FIELDS if k in prev})
             continue
