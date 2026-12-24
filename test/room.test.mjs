@@ -34,7 +34,10 @@ function site() {
       ...r,
       raw: open(r.code),
       state: () => call(at),
-      join: (who) => call(`${at}/join`, who),
+      join: (who) => call(`${at}/join`, { v: 2, ...who }),
+      oldJoin: (nick) => call(`${at}/join`, { nick }),
+      oldVote: (nick, id, v) => call(`${at}/vote`, { nick, id, v }),
+      oldCurrent: (id) => call(`${at}/current`, { id }, { 'X-Host-Key': r.hostKey }),
       vote: (me, id, v, seq) => call(`${at}/vote`, { mid: me.mid, token: me.token, id, v, seq }),
       current: (id, seq, order) => call(`${at}/current`, { id, seq, order }, { 'X-Host-Key': r.hostKey }),
       close: () => call(`${at}/close`, {}, { 'X-Host-Key': r.hostKey }),
@@ -132,6 +135,37 @@ test('没有来源的脚本开不了房;同一网络每小时限 20 间', async 
   for (let i = 0; i < 21; i++) codes.push((await s.call('/api/room', body, { 'CF-Connecting-IP': '203.0.113.9' })).status)
   assert.deepEqual([codes.filter((c) => c === 201).length, codes[20]], [20, 429])
   assert.equal((await s.call('/api/room', body, { 'CF-Connecting-IP': '203.0.113.10' })).status, 201)
+})
+
+test('改版前打开的页面继续可用:报昵称进房、投票、翻页,重进还是自己', async () => {
+  const r = await site().create({ nick: undefined })
+  const s = await r.oldJoin('小明')
+  assert.deepEqual([s.status, s.members, s.order, s.current], [200, ['主持人', '小明'], [1, 2, 3], null], '回包就是状态')
+  await r.oldVote('小明', 1, 'wish')
+  assert.deepEqual((await r.oldVote('小明', 1, 'skip')).tally['1'].skip, ['小明'], '能改票')
+  assert.equal((await r.oldJoin('小明')).members.length, 2)
+  assert.deepEqual((await r.oldVote('主持人', 1, 'wish')).tally['1'].wish, ['主持人'])
+  assert.deepEqual([(await r.oldCurrent(2)).current, (await r.oldCurrent(3)).current], [2, 3])
+  assert.equal((await r.oldVote('没报到的', 2, 'wish')).members.length, 3)
+})
+
+test('旧页面不能冒用新页面的昵称', async () => {
+  const r = await site().create()
+  const a = await r.join({ nick: '小红' })
+  await r.vote(a, 1, 'wish', 1)
+  assert.deepEqual([(await r.oldJoin('小红')).status, (await r.oldVote('小红', 1, 'skip')).status, (await r.oldVote('主持人', 1, 'skip')).status], [409, 409, 409])
+  assert.deepEqual((await r.state()).tally['1'], { wish: ['小红'], maybe: [], skip: [] })
+})
+
+test('改版前开的房间接着用:人、票、主持权都在', async () => {
+  const r = await site().create()
+  const old = { code: r.code, season: '202701', hostKey: r.hostKey, current: 2, order: [1, 2], votes: { 1: { 主持人: 'wish', 小明: 'maybe' } }, members: { 小明: 1, 小红: 2 }, createdAt: 1, updatedAt: 1 }
+  r.raw.kv.set('room', old)
+  const s = await r.state()
+  assert.deepEqual([s.current, s.members, s.tally], [2, ['主持人', '小明', '小红'], { 1: { wish: ['主持人'], maybe: ['小明'], skip: [] } }])
+  assert.deepEqual((await r.oldVote('小明', 1, 'skip')).tally['1'].skip, ['小明'])
+  assert.equal((await r.current(1, 5)).current, 1)
+  assert.ok(!JSON.stringify(await r.state()).includes(r.hostKey))
 })
 
 test('同源转发:只有分集进度放行 PATCH', async (t) => {

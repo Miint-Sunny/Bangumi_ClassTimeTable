@@ -64,7 +64,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
     setErr(null)
     setMine(null)
     try {
-      const { state, ...seat } = await joinRoom(code, who)
+      const { seat, state } = await joinRoom(code, who)
       saveSeat(code, seat)
       saveNick(seat.nick)
       setNick(seat.nick)
@@ -155,7 +155,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
     <div className="join-page">
       <div className="jp-head">
         <span className="jp-code">{t('房间 {code}', { code })}</span>
-        {rs && room.status !== 'off' && <span className="soft">{t('{n} 人在线', { n: rs.online.length })}</span>}
+        {rs && <span className="soft">{room.status === 'off' ? t('未连接') : t('{n} 人在线', { n: rs.online.length })}</span>}
       </div>
 
       {!conn ? (

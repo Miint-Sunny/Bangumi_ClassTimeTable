@@ -583,6 +583,7 @@ const DICT: Record<string, [string, string, string]> = {
   '导出中…': ['匯出中…', '書き出し中…', 'Exporting…'],
   还没有人表态: ['還沒有人表態', 'まだ誰も投票していません', 'No votes yet'],
   // 讨论会和投票房间
+  未连接: ['未連線', '未接続', 'Disconnected'],
   'Bangumi 想看': ['Bangumi 想看', 'bgm 見たい', 'bgm wish'],
   '{n} 人参与：{names}': ['{n} 人參與：{names}', '{n} 人参加:{names}', '{n} people: {names}'],
   '{s} 新番投票结果': ['{s} 新番投票結果', '{s} 新作の投票結果', '{s} voting results'],

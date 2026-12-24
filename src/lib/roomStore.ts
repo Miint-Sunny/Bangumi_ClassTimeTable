@@ -35,7 +35,7 @@ const write = (key: string, v: unknown) => {
 const hostKeyOf = (season: string) => `btt:room:host:${season}`
 export const loadHostRoom = (season: string): HostRoom | null => {
   const r = read<HostRoom>(hostKeyOf(season))
-  return r?.code && r.hostKey && r.nick ? r : null
+  return r?.code && r.hostKey ? { ...r, nick: r.nick ?? '' } : null // 改版前的记录没有 nick
 }
 export const saveHostRoom = (season: string, room: HostRoom | null) => write(hostKeyOf(season), room)
 

@@ -80,7 +80,10 @@ export const createRoom = (season: string, shows: Show[], nick: string, votes: R
   post<{ code: string; hostKey: string; state: RoomState }>('', { season, nick, votes, order: shows.map((s) => s.id), shows: shows.map(toRoomShow) })
 export const roomState = (code: string, mid = '') => call<RoomState>(`/${code}`, { headers: mid ? { 'X-Room-Mid': mid } : {} })
 export const roomShows = async (code: string) => (await call<{ shows: RoomShow[] }>(`/${code}/shows`)).shows
-export const joinRoom = (code: string, who: { nick: string; takeover?: boolean } | Seat) => post<Seat & { state: RoomState }>(`/${code}/join`, who)
+export async function joinRoom(code: string, who: { nick: string; takeover?: boolean } | Seat): Promise<{ seat: Seat; state: RoomState }> {
+  const { mid, token, nick, ...state } = await post<Seat & RoomState>(`/${code}/join`, { v: 2, ...who }) // v:区别于改版前的页面
+  return { seat: { mid, token, nick }, state }
+}
 /** v 为 null 表示撤回 */
 export const voteRoom = (code: string, me: Pick<Seat, 'mid' | 'token'>, id: number, v: Vote | null, seq: number) =>
   post<RoomState>(`/${code}/vote`, { mid: me.mid, token: me.token, id, v, seq })
@@ -186,6 +189,7 @@ export class RoomLink {
   private ws: WebSocket | null = null
   private tries = 0
   private stopped = false
+  private waiting = false // 发了 ping 还没等到回音
   private timers: { retry?: number; poll?: number; ping?: number; pong?: number } = {}
 
   constructor(
@@ -196,6 +200,7 @@ export class RoomLink {
 
   start() {
     window.addEventListener('online', this.kick)
+    window.addEventListener('offline', this.cut)
     window.addEventListener('pageshow', this.kick)
     document.addEventListener('visibilitychange', this.kick)
     this.connect()
@@ -204,6 +209,7 @@ export class RoomLink {
   stop() {
     this.stopped = true
     window.removeEventListener('online', this.kick)
+    window.removeEventListener('offline', this.cut)
     window.removeEventListener('pageshow', this.kick)
     document.removeEventListener('visibilitychange', this.kick)
     for (const id of Object.values(this.timers)) clearTimeout(id)
@@ -215,6 +221,17 @@ export class RoomLink {
     if (this.stopped || (this.state && s.rev < this.state.rev)) return
     this.state = s
     this.on.change()
+  }
+
+  /** 系统报告断网:不等探测超时,马上说明 */
+  private cut = () => {
+    this.lost()
+    this.setStatus('off')
+  }
+
+  /** 有请求发不出去:顺便看看连接还在不在 */
+  probe() {
+    if (!this.stopped) this.ping()
   }
 
   /** 回到前台或网络恢复:手机锁屏后连接常常已经断了却没有通知,先探一下 */
@@ -247,6 +264,7 @@ export class RoomLink {
     ws.onmessage = (e) => {
       if (this.ws !== ws) return
       clearTimeout(this.timers.pong)
+      this.waiting = false
       if (e.data === 'pong') return
       if (!live) {
         live = true
@@ -271,9 +289,9 @@ export class RoomLink {
   }
 
   private ping() {
-    if (this.ws?.readyState !== 1) return
+    if (this.ws?.readyState !== 1 || this.waiting) return
+    this.waiting = true
     this.ws.send('ping')
-    clearTimeout(this.timers.pong)
     this.timers.pong = window.setTimeout(() => this.lost(), PONG_MS)
     this.schedulePing()
   }
@@ -316,6 +334,7 @@ export class RoomLink {
   private drop() {
     clearTimeout(this.timers.ping)
     clearTimeout(this.timers.pong)
+    this.waiting = false
     const ws = this.ws
     this.ws = null
     if (ws && ws.readyState < 2) ws.close()

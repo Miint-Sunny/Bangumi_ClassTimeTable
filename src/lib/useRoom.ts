@@ -33,7 +33,14 @@ export function useRoom(conn: RoomConn | null, onEnd: (why: 'closed' | 'moved') 
     if (!conn) return
     const { code, seat, hostKey } = conn
     const out = new Outbox<Op>(
-      async (_, op, seq) => link.push('order' in op ? await setCurrent(code, hostKey!, op.id, op.order, seq) : await voteRoom(code, seat, op.id, op.v, seq)),
+      async (_, op, seq) => {
+        try {
+          link.push('order' in op ? await setCurrent(code, hostKey!, op.id, op.order, seq) : await voteRoom(code, seat, op.id, op.v, seq))
+        } catch (e) {
+          link.probe()
+          throw e
+        }
+      },
       redraw,
       (_, e) => {
         if (e.status === 404 || e.status === 403) end.current(e.status === 404 ? 'closed' : 'moved')
