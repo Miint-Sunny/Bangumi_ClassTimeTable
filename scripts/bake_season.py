@@ -4,11 +4,12 @@
   python scripts/bake_season.py 202410 202501 202504 202507 202510 202601 202604 202607
 
 数据源:
-  - bangumi-data 数据集(scripts/cache/bangumi-data.json,align.py 已下载)
+  - bangumi-data 数据集(scripts/cache/bangumi-data.json,缺少时自动下载)
   - 可选 data/YYYYQx.aligned.json(yuc 增强:标签/PV/精确时段,并补 bd 缺失的番)
   - Bangumi 官方 /v0/subjects/{id}(封面/评分/集数;磁盘缓存,0.35s 限速,重跑零请求)
 
 跑完自动重建 public/data/seasons.json 清单。
+拉不到的条目沿用旧归档里的值;拉不到的超过一成就非零退出,不写任何文件。
 """
 
 from __future__ import annotations
@@ -16,11 +17,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from make_enhance import _iso_date
 
 UA = "Miint-Sunny/Bangumi_ClassTimeTable (+https://github.com/Miint-Sunny/Bangumi_ClassTimeTable)"
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,29 +69,32 @@ def period_days(broadcast: str | None) -> int:
     return int(m.group(1)) if m else 7
 
 
-def yuc_begin(start_date: str | None, time_str: str | None, ss: datetime) -> datetime | None:
-    """yuc 的 '7/6' + '25:00'(JST) → UTC datetime;年份按落在季度窗口推断。"""
-    m = re.match(r"^(\d{1,2})/(\d{1,2})$", start_date or "")
-    if not m:
+def yuc_date(start_date: str | None, season: str) -> datetime | None:
+    """yuc 的 '7/6' → JST 当日 0 点;年份规则与 make_enhance 相同。"""
+    if not re.match(r"^\d{1,2}/\d{1,2}$", start_date or ""):
         return None
-    mo, d = int(m.group(1)), int(m.group(2))
-    year = ss.year - 1 if (ss.month == 1 and mo >= 11) else ss.year
-    hh, mm = 12, 0  # 无时段时挂正午,标记 timeUnknown 由调用方处理
-    known = False
-    tm = re.match(r"^(\d{1,2}):(\d{2})$", (time_str or "").strip())
-    if tm:
-        hh, mm = int(tm.group(1)), int(tm.group(2))
-        known = True
     try:
-        base = datetime(year, mo, d, tzinfo=JST)
+        return datetime.fromisoformat(_iso_date(start_date, season)).replace(tzinfo=JST)
     except ValueError:
         return None
-    dt = base + timedelta(hours=hh, minutes=mm)
-    return dt if known else None  # 时间未知就不给 begin,让前端归"未定"行
+
+
+def yuc_begin(day: datetime | None, time_str: str | None) -> datetime | None:
+    """首播日 + '25:00'(JST) → datetime。时间未知就不给 begin,让前端归"未定"行。"""
+    tm = re.match(r"^(\d{1,2}):(\d{2})$", (time_str or "").strip())
+    if day is None or not tm:
+        return None
+    return day + timedelta(hours=int(tm.group(1)), minutes=int(tm.group(2)))
 
 
 SLEEP = float(__import__("os").environ.get("BAKE_SLEEP", "0.35"))
 REFRESH_SUBJECTS = False  # --refresh-subjects:无视磁盘缓存重拉(季末重烘取终局评分/集数)
+
+# 一季里拉不到的条目超过这个比例就放弃本次烘焙。现有归档包缺封面的最多 5%
+# (202007:40 部缺 2 部),接口整体故障时则几乎全缺,取 10% 能把两种情况分开。
+MAX_MISS_RATIO = 0.10
+# 这些字段取自官方接口,拉不到时从旧归档里同一条目取回
+SUBJECT_FIELDS = ("image", "score", "rank", "ratingTotal", "epsTotal", "nameCn")
 
 
 def fetch_subject(sid: int) -> dict:
@@ -144,10 +151,21 @@ def find_aligned(yyyymm: str) -> Path | None:
     return p if p.is_file() else None
 
 
-def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> None:
+def region_of(lang: str | None, marked: str | None) -> str | None:
+    """与 src/lib/merge.ts 的 regionOf 相同:None = 日本;bangumi-data 的 lang 优先于 enhance.json 的判定。"""
+    if lang and lang != "ja":
+        return "cn" if lang.startswith("zh") else "xx"
+    if not marked or marked == "ja":
+        return None
+    return "unknown" if marked == "ja?" else marked
+
+
+def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict],
+         regions: dict[str, str] | None = None) -> None:
     ss = season_start(yyyymm)
     lo, hi = ss - timedelta(days=14), ss + timedelta(days=92)
     shows: dict[int, dict] = {}
+    langs: dict[int, str | None] = {}
 
     # ── bangumi-data:季度窗口内开播的 tv/web ──
     for it in bd_items:
@@ -177,6 +195,7 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
         if not bgm_id:
             continue
         end = parse_bd_time(it.get("end"))
+        langs[bgm_id] = it.get("lang")
         shows[bgm_id] = {
             "id": bgm_id,
             "nameCn": (it.get("titleTranslate") or {}).get("zh-Hans", [None])[0] or it.get("title"),
@@ -202,7 +221,8 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
             if entry is None:
                 if not is_seasonal:
                     continue  # yuc 的跨季续播行,归属其原季数据包
-                begin = yuc_begin(s.get("start_date"), s.get("time"), ss)
+                day = yuc_date(s.get("start_date"), yyyymm)
+                begin = yuc_begin(day, s.get("time"))
                 entry = shows[sid] = {
                     "id": sid,
                     "nameCn": s.get("title"),
@@ -214,6 +234,10 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
                     "sites": [],
                     "airWeekdayJst": s.get("day_of_week"),
                 }
+                if begin is None and day is not None:
+                    # 只知道日期(网络一次性放送等):记下首播日,星期用于周表的"时刻未定"行
+                    entry["firstAirDate"] = day.date().isoformat()
+                    entry["airWeekdayJst"] = entry["airWeekdayJst"] or day.isoweekday()
             if s.get("tags"):
                 entry["tags"] = s["tags"]
             if s.get("pv_url"):
@@ -224,18 +248,35 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
                 entry["streaming"] = True
         print(f"[{yyyymm}] merged yuc {aligned.name}")
 
+    if not shows:
+        sys.exit(f"[{yyyymm}] 数据集和对齐表中没有本季条目,未写入任何文件。请确认季度是否正确。")
+
     # ── 当季 enhance.json 里人工判读的 air 校正(仅当季匹配时) ──
     for sid_str, air in enhance_air.items():
         sid = int(sid_str)
         if sid in shows:
             shows[sid]["air"] = air
 
+    for sid, entry in shows.items():
+        region = region_of(langs.get(sid), (regions or {}).get(str(sid)))
+        if region:
+            entry["region"] = region
+
     # ── 官方 subject API:封面/评分/集数 ──
+    out_path = OUT_DIR / f"season-{yyyymm}.json"
+    old: dict[int, dict] = {}
+    if out_path.is_file():
+        old = {s["id"]: s for s in json.loads(out_path.read_text(encoding="utf-8"))["shows"]}
     miss = 0
+    max_miss = int(len(shows) * MAX_MISS_RATIO)
     for sid, entry in shows.items():
         info = fetch_subject(sid)
         if not info:
             miss += 1
+            if miss > max_miss:
+                sys.exit(f"[{yyyymm}] 条目信息读取失败超过上限({max_miss}/{len(shows)}),已放弃本次烘焙,{out_path.name} 未改动")
+            prev = old.get(sid, {})
+            entry.update({k: prev[k] for k in SUBJECT_FIELDS if k in prev})
             continue
         entry["image"] = info.get("image")
         entry["score"] = info.get("score")
@@ -251,7 +292,6 @@ def bake(yyyymm: str, bd_items: list[dict], enhance_air: dict[str, dict]) -> Non
         "shows": sorted(shows.values(), key=lambda x: (x.get("begin") or "9999", x["id"])),
     }
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = OUT_DIR / f"season-{yyyymm}.json"
     out_path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"[{yyyymm}] wrote {out_path.name}: {len(shows)} shows ({miss} subject misses)")
 
@@ -262,29 +302,37 @@ def main() -> None:
     parser.add_argument("--refresh-subjects", action="store_true",
                         help="无视 subject 缓存重拉封面/评分/集数(季末重烘用)")
     args = parser.parse_args()
+    # 先整体校验:别的月份会被当成季度写进菜单,一个参数不对就整批不做
+    bad = [s for s in args.seasons if not re.fullmatch(r"\d{4}(01|04|07|10)", s)]
+    if bad:
+        parser.error(f"季度参数无效: {', '.join(bad)}。请使用 YYYYMM 格式,月份为 01、04、07 或 10。本次未写入任何文件。")
     global REFRESH_SUBJECTS
     REFRESH_SUBJECTS = args.refresh_subjects
 
     if not BD_CACHE.is_file():
-        parser.error(f"缺 bangumi-data 缓存: {BD_CACHE}(先跑一次 align.py)")
+        from bgm_dataset import fetch_dataset
+
+        try:
+            fetch_dataset(BD_CACHE)
+        except RuntimeError as e:
+            sys.exit(f"无法下载 bangumi-data 数据集。请检查网络连接后重试。{e}")
     raw = json.loads(BD_CACHE.read_text(encoding="utf-8"))
     global bd_items_meta
     bd_items_meta = raw.get("siteMeta") or {}
     bd_items = raw.get("items") or raw
 
     enhance_air: dict[str, dict] = {}
+    regions: dict[str, str] = {}
     enh_path = OUT_DIR / "enhance.json"
     if enh_path.is_file():
         enh = json.loads(enh_path.read_text(encoding="utf-8"))
         for k, v in (enh.get("entries") or {}).items():
             if v.get("air"):
                 enhance_air[k] = v["air"]
+        regions = enh.get("regions") or {}
 
     for yyyymm in args.seasons:
-        if not re.fullmatch(r"\d{6}", yyyymm):
-            print(f"skip 非法季度 {yyyymm}")
-            continue
-        bake(yyyymm, bd_items, enhance_air)
+        bake(yyyymm, bd_items, enhance_air, regions)
 
     manifest = sorted(
         (p.stem.removeprefix("season-") for p in OUT_DIR.glob("season-*.json")),

@@ -2,7 +2,7 @@ name: deploy-cloudflare
 
 # 推 main 时把「静态站 + OAuth 代理」整体部署到 Cloudflare Workers。
 # 需要仓库 secret CLOUDFLARE_API_TOKEN(权限模板"编辑 Cloudflare Workers");
-# 未设置时打印警告并跳过,不算失败。首次部署建议在本地跑 npm run deploy。
+# 未设置时:本仓库任务失败(主站停更要能发现),fork 打印警告并跳过。首次部署建议在本地跑 npm run deploy。
 on:
   push:
     branches: [main]
@@ -15,9 +15,6 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -26,13 +23,30 @@ jobs:
           # runner 镜像里缓存的旧补丁(2026-10 安全更新发布后 CI 仍跑 22.23.3),安全更新就落不到 CI
           node-version-file: .nvmrc
           cache: npm
-      - name: 构建并部署到 Cloudflare Workers
+      - name: 检查部署密钥
+        id: secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "token=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REPOSITORY" = "Miint-Sunny/Bangumi_ClassTimeTable" ]; then
+            echo "::error::缺少 CLOUDFLARE_API_TOKEN secret,主站未部署"
+            exit 1
+          else
             echo "::warning::缺 CLOUDFLARE_API_TOKEN secret,跳过 Cloudflare 部署(GitHub Pages 照常)"
-            exit 0
           fi
+      - name: 安装依赖、测试、构建
+        if: steps.secrets.outputs.token == 'true'
+        run: |
           npm ci
           npm test
           npm run build
-          npx wrangler deploy
+      # 部署密钥只给这一步:依赖的安装脚本、测试和构建都读不到。
+      # wrangler 版本锁在 package-lock.json 里,--no 保证不会临时下载别的版本
+      - name: 部署到 Cloudflare Workers
+        if: steps.secrets.outputs.token == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no -- wrangler deploy

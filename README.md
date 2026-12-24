@@ -12,7 +12,7 @@ bgm 账号双向同步。
 
 - **周视图**:真·课表。18 点以后一小时一行,卡片自己标时刻;白天档和时刻未定的
   收成封面墙,在追的始终是大卡片;打开停在"现在"。停更和已完结的收在表下
-- **日视图**:单日时间轴,「刚刚播出 / 接下来 24 小时」带倒计时;侧栏速览自动双栏
+- **日视图**:单日时间轴,标出当前时刻,卡片显示距播出的时间,可前后翻天;右侧追番速览在面板够宽时排成两列
 - **月视图**:封面月历,在追的写出集数和片名,已播自动变灰;下季也能用它看开播日
 - 首播 / 最终话在封面上有角标;手机上七天课表一屏放下
 - 时区一键切换(日本 ⇄ 本地,跨日自动落对格子);深夜表记边界可自定义
@@ -26,7 +26,7 @@ bgm 账号双向同步。
   首次连接双向合并(状态本机优先、进度取较大值),离线改动进队列断网不丢
 - **bgm 式收藏面板**:十星评分(官方文案:不忍直视 ~ 超神作)、标签
   (常用/我的标签一键选)、吐槽、仅自己可见
-- **进度即作业**:每格显示「看到 X / 已播 Y / 全 Z 集」,落后标红,
+- **进度即作业**:在看的番在格子上显示「看到/已播」集数,落后标红,详情页另显示全部集数;
   顶栏汇总"欠了 N 集没看";补番清单一键 +1 / 补齐
 - **好友进度**:填 bgm 用户名看好友(公开收藏)的进度;共同在追、好友动态
 - 撞档提醒(⚡ 同时段两部在追)、个性化 ICS 日历导出、我的课表过滤、
@@ -43,7 +43,7 @@ bgm 账号双向同步。
   小众好番也不被误伤;评分人数直接展示,不足 10 人的分数降调标注
 - **放送校正(AirFix)**:先行整批放出、1~3 先行后周更等不规则放送精确建模,
   集数进度、三视图、ICS 全部感知;详情页内置校正编辑器,自己查证即改即生效,
-  可一键复制 JSON 贡献回站点
+  生成的 JSON 可整段选中复制,贡献回站点
 - **每集精确时刻**:经 [番組維基 bgm.wiki](https://bgm.wiki) 开发者 API 每日
   CI 同步(自动清洗海外延迟档、校验通过直接上线),年番休播漂移、一举多话、
   先行世界首映都对得上;课表格位按近五周实播定位,不被季初首映带偏
@@ -64,7 +64,7 @@ bgm 账号双向同步。
 
 用得不顺、数据不对、想要新功能 →
 [**提一个 Issue**](https://github.com/Miint-Sunny/Bangumi_ClassTimeTable/issues/new)。
-站内「设置 → 反馈问题」也能直达。放送时间错误可先用详情页的校正编辑器自查自纠,
+站内「关于」窗口的「反馈问题」也能直达。放送时间错误可先用详情页的校正编辑器自查自纠,
 把生成的 JSON 贴进 Issue 就是一份完整的修正报告。
 
 ## 数据来源与流量原则
@@ -78,17 +78,18 @@ bgm 账号双向同步。
 | Bangumi API `/v0/users/*/collections` | 好友公开进度 | 缓存 1h |
 | Bangumi API 收藏读写(仅登录后) | 自己的追番双向同步 | Bearer 认证;写回逐条慢速,拉取缓存 1h |
 | [番組維基 bgm.wiki](https://bgm.wiki)(每集精确时刻) | `enhance.json` 的 `air.epDates` | 经其**开发者 API**(token 认证)每日 CI 同步,数据由其编辑者社区维护,特此致谢 |
-| yuc.wiki(可选增强:标签/PV/改编来源) | `public/data/enhance.json` | **不自动抓取**,由 `/refresh-data` skill 人工触发,页面由人手动保存 |
+| yuc.wiki(可选增强:标签/PV/改编来源) | `public/data/enhance.json` | 允许自动读取,须有 AI 复核:只取季度页一张网页,不取图片;只在开播前 45 天到开播后 21 天之间,每天至多一次,页面未更新不下载 |
 
 所有远端响应均本地缓存,正常使用一天只产生个位数 API 请求。
-**不写、不跑任何针对 yuc.wiki 或 bgm.tv 网页的定时/批量爬虫。**
+**yuc.wiki 只按上表的范围读取,不放宽;bgm 数据只走官方接口,不抓取 bgm.tv 网页。**
 
 ## 自部署
 
 **Cloudflare Workers(推荐,含 OAuth 一键登录)**:静态站点与 OAuth 令牌代理
-同域名,`npm run deploy` 一条命令发布 + 自动绑定域名(www 自动 301 回裸域);
+同域名,`npm run deploy` 一条命令发布 + 自动绑定域名(www 自动 301 回裸域),
+发布前会跑测试,并在本地落后远端 `main` 时停止;日常发版以推送 `main` 为准。
 设好 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` 两个 secret 后,
-推 main 与每日数据更新都会自动部署。完整步骤见 [worker/README.md](worker/README.md)。
+推 main 与每日数据更新都会自动部署。完整步骤和发版出错后的退回方法见 [worker/README.md](worker/README.md)。
 
 **GitHub Pages(纯静态镜像)**:Settings → Pages 选 "GitHub Actions" 即可,
 `deploy.yml` 每次 push main 自动构建发布,每日数据更新也会派发镜像重建,
@@ -104,20 +105,28 @@ Node 版本以根目录 `.nvmrc` 为准(CI 也读这个文件),安全更新时�
 npm install
 npm run dev     # http://localhost:5173
 npm test        # 排期引擎与换季逻辑
+python3 scripts/test_data_scripts.py   # 数据脚本出错时不覆盖已有数据
 npm run build   # 产物在 dist/,纯静态
 ```
 
 换季:当季与下季前瞻都自动跟随,刚结束的一季由 `season-archive.yml` 归档。
 yuc 的 PV 和更细的标签是可选增强,在 Claude Code 里运行 `/refresh-data` 按提示导入。
-手动归档:
+手动归档(只需 Python 标准库;缺少 bangumi-data 数据集时自动下载到 `scripts/cache/`):
 
 ```bash
 python3 scripts/bake_season.py 202607   # 可一次传多个 YYYYMM
 ```
 
+解析另存的 yuc 页面(`scripts/yuc_scrape.py`)另需 Python 依赖,建议安装在虚拟环境中:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r scripts/requirements.txt
+```
+
 ## 路线图
 
-- [ ] 换季对比(上季 vs 本季追番回顾)
+- [x] 换季对比(统计页)
 - [ ] 「搁置」状态(目前课表按未追显示)
 
 ## 协议

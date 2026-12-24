@@ -1,5 +1,5 @@
 # Cloudflare Workers 一体化部署:静态站点(dist/)+ bgm.tv OAuth 令牌代理(worker/worker.js)
-# 同一个域名下,静态资源直出,/oauth/* 落到 Worker —— 同源,无需 CORS。
+# 同一个域名下,所有请求先进 worker.js:它处理 /oauth/* 和 /api/*,其余原样交给静态资源。同源,无需 CORS。
 # 部署步骤见 worker/README.md;本地:npm run deploy
 name = "bangumi-timetable"
 main = "worker/worker.js"

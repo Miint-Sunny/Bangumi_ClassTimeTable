@@ -2,9 +2,9 @@
 yuc.wiki 新番表解析器
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 作用：读本地保存的 yuc.wiki 季度页 HTML，输出结构化 JSON。
-运行：python scrape_yuc.py path/to/2026Q2.html            → data/2026Q2.json
-      python scrape_yuc.py path/to/file.html --season 202604
-      python scrape_yuc.py path/to/file.html --out out.json
+运行：python scripts/yuc_scrape.py path/to/2026Q2.html    → 项目根目录的 data/2026Q2.json
+      python scripts/yuc_scrape.py path/to/file.html --season 202604
+      python scripts/yuc_scrape.py path/to/file.html --out out.json
 
 不自动联网 —— 请自行把 yuc 页面另存为 HTML 后喂进来。
 """
@@ -435,7 +435,7 @@ def scrape(html: str, yyyymm: str, source_url: str | None = None) -> dict:
 def _default_out_path(yyyymm: str) -> Path:
     yr, mo = yyyymm[:4], int(yyyymm[4:])
     quarter = (mo - 1) // 3 + 1
-    return Path(__file__).resolve().parent / "data" / f"{yr}Q{quarter}.json"
+    return Path(__file__).resolve().parent.parent / "data" / f"{yr}Q{quarter}.json"
 
 
 def main():
@@ -463,6 +463,8 @@ def main():
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     result = scrape(html, yyyymm, source_url=args.source_url)
+    if not result["shows"]:
+        sys.exit(f"[yuc] 解析结果为空,{out_path} 未改动。请确认页面已完整保存。")
     out_path.write_text(
         json.dumps(result, ensure_ascii=False, indent=2),
         encoding="utf-8",

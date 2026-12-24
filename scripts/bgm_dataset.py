@@ -5,7 +5,7 @@ bangumi-data (https://github.com/bangumi-data/bangumi-data) 是一个按季度�
 元数据集，每条记录带多语言 titleTranslate 和 sites[].bangumi.id(即 Bangumi subject id)。
 我们用它做本地标题对齐，避免逐条调 Bangumi API —— 也能离线工作。
 
-数据走 jsDelivr CDN 拉取（不直接爬 Bangumi 网站），首次运行缓存到 bangumi/data.json，
+数据走 jsDelivr CDN 拉取（不直接爬 Bangumi 网站），首次运行缓存到 scripts/cache/bangumi-data.json，
 之后用本地文件；--refresh 强制重下。
 """
 
@@ -239,6 +239,17 @@ def _yuc_start_date(show: dict, season_year: int) -> datetime | None:
     return datetime(season_year, int(m.group(1)), int(m.group(2)))
 
 
+def _days_apart(begin: datetime, target: datetime) -> int:
+    """按月日比较两个日期相差的天数,跨年取近的一侧(1 月季的 12 月先行属上一年)。"""
+    diffs = []
+    for year in (target.year - 1, target.year, target.year + 1):
+        try:
+            diffs.append(abs((begin - target.replace(year=year)).days))
+        except ValueError:  # 2 月 29 日
+            continue
+    return min(diffs)
+
+
 def _pick_by_date(candidates: list[dict], target: datetime | None,
                   tolerance_days: int = 10) -> dict | None:
     """从候选里选 begin 距 target 最近的那条(需在容忍窗口内)。"""
@@ -252,7 +263,7 @@ def _pick_by_date(candidates: list[dict], target: datetime | None,
         b = _begin_date(c)
         if b is None:
             continue
-        diff = abs((b - target).days)
+        diff = _days_apart(b, target)
         if diff <= tolerance_days and (best_diff is None or diff < best_diff):
             best, best_diff = c, diff
     return best

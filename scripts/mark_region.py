@@ -40,11 +40,13 @@ META_REGION = {
     "韩国": "kr",
 }
 # 用户标签兜底(meta 无产地时),要求票数 >= 3 防孤票误标
+TAG_CN = {"国产", "国产动画", "中国", "华语", "大陆"}
 TAG_OTHER = {
-    "国产", "国产动画", "中国", "华语", "大陆",
     "欧美", "美漫", "美国", "英国", "法国", "俄罗斯", "加拿大",
     "韩国", "韩漫",
 }
+# enhance.json 条目带这些字段说明 yuc 收录过;只有 air(每日时刻同步写的,也含非日番)不算
+YUC_FIELDS = {"yuc", "tags", "pv", "sourceType"}
 
 
 def api_get(path: str) -> dict:
@@ -64,9 +66,11 @@ def classify(subject: dict) -> str:
     for tag, code in META_REGION.items():
         if tag in meta:
             return code
-    for t in subject.get("tags") or []:
-        if t.get("name") in TAG_OTHER and (t.get("count") or 0) >= 3:
-            return "xx"
+    voted = {t.get("name") for t in subject.get("tags") or [] if (t.get("count") or 0) >= 3}
+    if voted & TAG_CN:
+        return "cn"
+    if voted & TAG_OTHER:
+        return "xx"
     name = subject.get("name") or ""
     if KANA.search(name):
         return "ja"  # 原名带假名 = 日文,实锤
@@ -99,11 +103,13 @@ def main() -> None:
         return
     cal_items = [(it["id"], it.get("name_cn") or it.get("name") or "") for day in cal for it in (day.get("items") or [])]
 
-    # 待查:放送表上 bangumi-data 与 yuc/wiki 都不认识,且没查过或上次是暂定 ja?
+    # 待查:放送表上 bangumi-data 与 yuc 都不认识,且没查过或上次是暂定 ja?
     todo = [
         (i, n)
         for i, n in cal_items
-        if i not in bd_ids and str(i) not in entries and regions.get(str(i), "ja?") == "ja?"
+        if i not in bd_ids
+        and not (YUC_FIELDS & set(entries.get(str(i)) or {}))
+        and regions.get(str(i), "ja?") == "ja?"
     ]
     print(f"[region] calendar {len(cal_items)} 条,待判定 {len(todo)} 条")
 

@@ -58,8 +58,9 @@ def main() -> None:
     if args.out.is_file():
         try:
             old = json.loads(args.out.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            old = {}
+        except json.JSONDecodeError as e:
+            # 不能当空文件处理:里面的人工 air 校正和产地判定会整份丢掉
+            parser.error(f"{args.out} 不是有效的 JSON({e})。请修复后重新运行,本次未写入任何文件。")
     old_entries: dict[str, dict] = dict(old.get("entries") or {})
     old_air: dict[str, dict] = {k: v["air"] for k, v in old_entries.items() if v.get("air")}
 

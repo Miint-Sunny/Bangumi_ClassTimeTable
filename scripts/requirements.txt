@@ -1,0 +1,2 @@
+# 仅 scripts/yuc_scrape.py 需要;其余脚本只用标准库
+beautifulsoup4>=4.12,<5

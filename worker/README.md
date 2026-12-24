@@ -19,7 +19,7 @@ secret 不能进纯静态前端。代理只做"补上 secret 转发",不存储�
 
 ```bash
 npx wrangler login    # 首次:跳浏览器授权
-npm run deploy        # 构建 + 发布 + 自动绑定 bgmtimetable.com
+npm run deploy        # 测试 + 构建 + 发布 + 自动绑定 bgmtimetable.com
 ```
 
 打开 https://bgmtimetable.com 确认课表正常(新绑域名的证书生效可能要等一两分钟)。
@@ -41,7 +41,8 @@ npx wrangler secret put BGM_CLIENT_SECRET  # 粘贴 App Secret
 
 ### 4. 启用前端按钮
 
-新建 `public/oauth.json`,只需替换 clientId(三项都是公开信息,放心入库):
+仓库里的 `public/oauth.json` 是正式站点的配置,自部署时改成自己的值
+(三项都是公开信息,放心入库):
 
 ```json
 {
@@ -69,12 +70,43 @@ gh secret set CLOUDFLARE_API_TOKEN   # 粘贴 token
 互不影响)。若报账号相关错误,再补一个 `CLOUDFLARE_ACCOUNT_ID` secret
 (仪表盘右侧栏可查)。
 
+## 发版出错后的退回方法
+
+线上内容以 `main` 为准:推送 `main` 和每天的数据任务都会按 `main` 重新部署。
+只在 Cloudflare 面板或用 `wrangler rollback` 回滚,最多维持到下一次每日任务。
+
+1. 撤销出错的提交并推送,由 CI 重新部署主站和镜像:
+
+   ```bash
+   git pull --rebase
+   git revert <提交号>
+   git push
+   ```
+
+2. 需要立即恢复时,先停用定时任务,再回滚 Worker:
+
+   ```bash
+   gh workflow disable refresh-data.yml
+   npx wrangler deployments list
+   npx wrangler rollback <版本号> --message "回滚原因"
+   ```
+
+   `main` 修复并部署完成后,执行 `gh workflow enable refresh-data.yml` 恢复定时任务。
+   换季当天(每季首月 2 日)还需停用 `season-archive.yml`。
+
+回滚的限制(见 [Cloudflare 文档](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)):
+
+- 只回退代码和静态资源,Durable Object 中的房间数据不回退。
+- 两个版本之间有 Durable Object 迁移(`wrangler.toml` 的 `[[migrations]]`)时无法回滚。
+- GitHub Pages 镜像不支持版本回滚,只能用第 1 步。
+
+页面有离线缓存,退回后访客第二次打开时才会用到旧版本。
+
 ## 说明
 
-- 需要 `www.bgmtimetable.com` 也能访问的话:仪表盘该域名 → Rules →
-  Redirect Rules 加一条 www → 根域名的 301(或在 wrangler.toml 的 routes
-  里再加一行 www 的 custom_domain,但那样 OAuth 按钮在 www 上会隐藏,
-  推荐用重定向)。
+- `www.bgmtimetable.com` 已在 `wrangler.toml` 的 routes 里绑定,由 worker.js
+  301 回裸域(OAuth 只认裸域),不需要另加重定向规则。这依赖
+  `run_worker_first = true`。
 - 授权页在 **bgm.tv** 域名下,访客需要在该域名登录过(bangumi.tv / chii.in
   的登录态不互通)。
 - OAuth 令牌 7 天有效,前端到期前 24h 自动经代理静默续期。
