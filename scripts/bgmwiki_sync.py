@@ -8,6 +8,7 @@
   - 每集取全平台"最早"事件时刻(= 最早可观看,天然涵盖先行配信/一举多话)
   - 与线性模型(bangumi-data begin + 周期)偏差 > 30 分钟才写入 epDates,JSON 保持精简
   - air 里人工维护的 advanceEps/anchor/note/source 一律保留;epDates 为机器所有,每次重建
+  - 已经放送的时刻取历史和本次的最早值;尚未发生、且落在本次窗口内的旧预告以本次为准(延期、取消)
   - token 只从环境变量读,绝不落盘/打印
   - 窗口上限 7 天,逐窗 0.5s 间隔;每日增量 3 个窗口,配额压力≈0
 
@@ -200,7 +201,19 @@ def main() -> None:
     stats = {"shows": 0, "eps": 0, "no_model": 0, "purged": 0, "max_dev_h": 0.0}
     touched: set[str] = set()
 
-    for bid, raw_eps in sorted(actual.items()):
+    # 本次窗口里还没发生的时段:这一段的旧预告以本次结果为准,改期、取消的不再保留。
+    # 一个场次都没读到时不能当作全部取消,保持原样。
+    now_ms, end_ms = int(now.timestamp() * 1000), int(end.timestamp() * 1000)
+
+    def superseded(ts: int) -> bool:
+        return bool(events) and now_ms < ts <= end_ms
+
+    # 整部番在本次窗口里没有场次的,旧预告也要能撤掉
+    stale = {int(k) for k, e in entries.items()
+             if any(superseded(iso_ms(v)) for v in ((e.get("air") or {}).get("epDates") or {}).values())}
+
+    for bid in sorted(set(actual) | stale):
+        raw_eps = actual.get(bid, {})
         key = str(bid)
         model = linear.get(bid)
         period_ms = model[1] if model else 7 * 86400_000
@@ -211,7 +224,7 @@ def main() -> None:
         old = air.get("epDates") or {}
         # 每集取历史与本窗的最早时刻(窗外先行记录不因窗内重播被顶掉),整链再洗一遍
         # —— 已写盘的旧脏数据也会在这里被清掉
-        cand = {int(k): iso_ms(v) for k, v in old.items()}
+        cand = {int(k): iso_ms(v) for k, v in old.items() if not superseded(iso_ms(v))}
         for ep, ts in eps.items():
             cand[ep] = min(ts, cand.get(ep, ts))
         cand = clean_ep_map(cand, period_ms, model)
