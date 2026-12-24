@@ -56,10 +56,21 @@ async function fetchCharas(id: number): Promise<Chara[] | null> {
   }
 }
 
+const cacheKey = (id: number) => `staff2:${id}` // staff2:加了系列构成/人物设定,旧缓存作废
+const CACHE_TTL = 30 * 86400_000
+
+/** 已缓存的部分不再请求,瞬间完成 */
+const cachedStaff = (id: number) => readCache<StaffInfo>(cacheKey(id), CACHE_TTL)
+
+/** 读这些条目大约要几分钟;0 = 不到 1 分钟。每部按 0.7 秒估算(两次请求加 120 ms 间隔),接口慢时会更久 */
+export function staffMinutes(ids: number[]): number {
+  const seconds = ids.filter((id) => !cachedStaff(id)).length * 0.7
+  return seconds < 60 ? 0 : Math.ceil(seconds / 60)
+}
+
 /** onStaff:制作信息先到就先给(声优常慢好几秒),此时 actors 为空 */
 export async function fetchStaff(id: number, onStaff?: (info: StaffInfo) => void): Promise<StaffInfo> {
-  const key = `staff2:${id}` // staff2:加了系列构成/人物设定,旧缓存作废
-  const hit = readCache<StaffInfo>(key, 30 * 86400_000)
+  const hit = cachedStaff(id)
   if (hit) return hit
   const later = fetchCharas(id) // 自己吞掉错误,返回 null
   const { infobox } = await loadSubject(id) // 读不到就抛错,不当成“没有制作信息”
@@ -76,7 +87,7 @@ export async function fetchStaff(id: number, onStaff?: (info: StaffInfo) => void
   for (const c of charas ?? []) if (c.main) for (const a of c.actors) if (a?.id && !actors.has(a.id)) actors.set(a.id, a.name)
   const info: StaffInfo = { ...base, actors: [...actors].slice(0, 24).map(([aid, name]) => ({ id: aid, name })) }
   if (!charas) return { ...info, noActors: true } // 声优没拿到就不落 30 天缓存,下次再试
-  writeCache(key, info)
+  writeCache(cacheKey(id), info)
   return info
 }
 

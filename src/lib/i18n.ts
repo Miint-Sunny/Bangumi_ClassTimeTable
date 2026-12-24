@@ -92,11 +92,8 @@ const DICT: Record<string, [string, string, string]> = {
   按首播年份统计看过和在看番剧的题材占比: ['依首播年份統計看過和在看番劇的題材佔比', '放送年ごとのジャンル比率(視聴/視聴中)', 'genre share of watched shows by airing year'],
   其他: ['其他', 'その他', 'Other'],
   '制作公司、导演和声优排行': ['製作公司、導演和聲優排行', '制作会社 / 監督 / 声優ランキング', 'Studios / directors / voice actors'],
-  '将从 Bangumi 加载 {n} 部番剧的制作和角色信息，结果缓存 30 天': [
-    '將從 Bangumi 載入 {n} 部番劇的製作和角色資訊，結果快取 30 天',
-    '{n} 作品の制作・キャスト情報を Bangumi から取得します(30日間キャッシュ)',
-    'Loads staff and cast for {n} shows from Bangumi; cached for 30 days',
-  ],
+  '将从 Bangumi 加载 {n} 部番剧的制作和角色信息，预计需要约 {m} 分钟，结果缓存 30 天': ['將從 Bangumi 載入 {n} 部番劇的製作和角色資訊，預計需要約 {m} 分鐘，結果快取 30 天', 'Bangumi から {n} 作品の制作・キャラクター情報を読み込みます。所要時間は約 {m} 分です。結果は 30 日間キャッシュされます', 'Loads staff and cast for {n} shows from Bangumi. This takes about {m} min. Results are cached for 30 days.'],
+  '将从 Bangumi 加载 {n} 部番剧的制作和角色信息，预计不到 1 分钟，结果缓存 30 天': ['將從 Bangumi 載入 {n} 部番劇的製作和角色資訊，預計不到 1 分鐘，結果快取 30 天', 'Bangumi から {n} 作品の制作・キャラクター情報を読み込みます。所要時間は 1 分未満です。結果は 30 日間キャッシュされます', 'Loads staff and cast for {n} shows from Bangumi. This takes under a minute. Results are cached for 30 days.'],
   开始统计: ['開始統計', '集計開始', 'Compute'],
   '已加载 {a}/{b}': ['已載入 {a}/{b}', '取得済 {a} / {b}', 'Fetched {a} / {b}'],
   制作公司: ['製作公司', '制作会社', 'Studio'],

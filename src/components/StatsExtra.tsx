@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CapsuleEvent, LibItem } from '../lib/bgm'
 import { computeRhythm } from '../lib/rhythm'
 import { TYPE_ORDER, TYPE_VAR, type Catchup, type Deviation, type Drops, type Obscure, type Taste } from '../lib/stats'
-import { aggregateStaff, fetchStaff, type StaffInfo, type StaffRanks } from '../lib/staff'
+import { aggregateStaff, fetchStaff, staffMinutes, type StaffInfo, type StaffRanks } from '../lib/staff'
 import { FriendError, fetchFriendLibrary, friendErrorText, overlap, type FriendLib, type Overlap } from '../lib/friends'
 import { t, wdFull, wdShort } from '../lib/i18n'
 
@@ -417,6 +417,7 @@ export function StaffSection({ items }: { items: LibItem[] }) {
     setProgress(null)
   }
   if (!targets.length) return <div className="st-empty">{t('暂无数据')}</div>
+  const minutes = !progress && todo.length ? staffMinutes(todo.map((it) => it.id)) : 0
   const col = (title: string, rows: StaffRanks['studios'], link?: (id?: number) => string | undefined) => (
     <div className="st-rank">
       <div className="st-sub">{title}</div>
@@ -444,7 +445,11 @@ export function StaffSection({ items }: { items: LibItem[] }) {
     <>
       {!progress && !failed.size && todo.length > 0 && (
         <div className="st-notice-row set-note">
-          <span>{t('将从 Bangumi 加载 {n} 部番剧的制作和角色信息，结果缓存 30 天', { n: todo.length })}</span>
+          <span>
+            {minutes
+              ? t('将从 Bangumi 加载 {n} 部番剧的制作和角色信息，预计需要约 {m} 分钟，结果缓存 30 天', { n: todo.length, m: minutes })
+              : t('将从 Bangumi 加载 {n} 部番剧的制作和角色信息，预计不到 1 分钟，结果缓存 30 天', { n: todo.length })}
+          </span>
           <button className="iconbtn accent" onClick={() => run(todo)}>
             {t('开始统计')}
           </button>
