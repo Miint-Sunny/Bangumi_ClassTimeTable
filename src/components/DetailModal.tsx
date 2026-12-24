@@ -3,10 +3,11 @@ import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchSt
 import { fetchSubject, type SubjectInfo } from '../lib/api'
 import { airedEps, behindCount } from '../lib/progress'
 import { MIN_VOTES, fmtVotes } from '../lib/score'
-import { nextEpisode, totalEps } from '../lib/schedule'
+import { epCountable, nextEpisode, totalEps } from '../lib/schedule'
 import { displayTz, pad, partsInZone, relTime, slotFor } from '../lib/time'
 import { continuity } from '../lib/progress'
 import { displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
+import { useEscape } from '../lib/keys'
 
 /** YYYY-MM-DD → 本地化的"10月3日(周六)" */
 const fmtIsoDate = (iso: string): string => {
@@ -26,7 +27,8 @@ interface Props {
   onSetStatus: (id: number, s: WatchStatus | null) => void
   onSetWatched: (id: number, n: number) => void
   onSetRate: (id: number, rate: number) => void
-  onSetMemo: (id: number, memo: CollectMemo) => void
+  onSetMemo: (id: number, patch: CollectMemo) => void // 只含改过的字段,空值 = 清空
+  stored: boolean // 最近一次改动有没有真的存进浏览器
   onSetOverride: (id: number, fix: AirFix | null) => void
   onSubjectInfo: (info: SubjectInfo) => void
   onTag?: (tag: string) => void // 点题材标签 → 按标签筛选
@@ -48,7 +50,7 @@ const rateTitle = (v: number) => `${rateCap(v)} ${v}${v === 1 || v === 10 ? t('(
 /** 详情内容体:宽屏时装进右侧 SidePanel,窄屏时装进弹窗外壳 */
 export function DetailBody(props: Props) {
   const {
-    show,
+    show: listed,
     tracking,
     settings,
     now,
@@ -59,6 +61,7 @@ export function DetailBody(props: Props) {
     onSetWatched,
     onSetRate,
     onSetMemo,
+    stored,
     onSetOverride,
     onSubjectInfo,
     onTag,
@@ -69,11 +72,11 @@ export function DetailBody(props: Props) {
   const [pvOpen, setPvOpen] = useState(false)
   const [hoverRate, setHoverRate] = useState(0)
   // B 站 PV 可选内嵌预览;主入口仍是新标签页跳转
-  const pvBv = show.pvUrl ? (/BV[0-9A-Za-z]{10}/.exec(show.pvUrl)?.[0] ?? null) : null
+  const pvBv = listed.pvUrl ? (/BV[0-9A-Za-z]{10}/.exec(listed.pvUrl)?.[0] ?? null) : null
 
   useEffect(() => {
     let alive = true
-    fetchSubject(show.id)
+    fetchSubject(listed.id)
       .then((i) => {
         if (!alive) return
         setInfo(i)
@@ -84,21 +87,19 @@ export function DetailBody(props: Props) {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show.id])
+  }, [listed.id])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose, false) // 宽屏时它是侧栏,方向键仍归课表
 
+  // 课表里还没有总集数的,先用刚取到的:已播、落后、下一集都按它算
+  const show = useMemo(() => (listed.epsTotal || !info?.eps ? listed : { ...listed, epsTotal: info.eps }), [listed, info?.eps])
   const status: WatchStatus | 'none' = tracking.status[show.id] ?? 'none'
   const collected = show.id in tracking.status // 有收藏才能评分(与 bgm 一致)
   const watched = tracking.watched[show.id] ?? 0
   const myRate = tracking.rates[show.id] ?? 0
   const aired = airedEps(show, now)
   const behind = behindCount(show, tracking, now)
-  const epsTotal = totalEps({ ...show, epsTotal: show.epsTotal ?? info?.eps })
+  const epsTotal = totalEps(show)
   const image = show.image ?? info?.image
   const score = show.score ?? info?.score
   const votes = show.ratingTotal ?? info?.ratingTotal
@@ -198,7 +199,8 @@ export function DetailBody(props: Props) {
               </span>
               <button
                 className="step"
-                onClick={() => onSetWatched(show.id, epsTotal ? Math.min(epsTotal, watched + 1) : watched + 1)}
+                disabled={!!epsTotal && watched >= epsTotal}
+                onClick={() => onSetWatched(show.id, watched + 1)}
               >
                 +
               </button>
@@ -240,6 +242,7 @@ export function DetailBody(props: Props) {
               memo={tracking.memos[show.id]}
               hotTags={info?.hotTags ?? show.tags ?? []}
               myTags={myFrequentTags(tracking)}
+              stored={stored}
               onSave={(m) => onSetMemo(show.id, m)}
             />
           </div>
@@ -278,7 +281,7 @@ export function DetailBody(props: Props) {
               <>
                 <br />
                 {t('下一次更新')}{' '}
-                {nx.epEnd > nx.ep ? t('第 {a}-{b} 集', { a: nx.ep, b: nx.epEnd }) : t('第 {n} 集', { n: nx.ep })} ·{' '}
+                {epCountable(show, nx.t) ? `${nx.epEnd > nx.ep ? t('第 {a}-{b} 集', { a: nx.ep, b: nx.epEnd }) : t('第 {n} 集', { n: nx.ep })} · ` : ''}
                 <b>{fmtNext(nx.t)}</b>({relTime(nx.t, now)})
               </>
             )}
@@ -377,6 +380,7 @@ export function DetailBody(props: Props) {
           {editingFix ? (
             <FixEditor
               show={show}
+              hasLocal={hasLocalOverride}
               onSave={(fix) => {
                 onSetOverride(show.id, fix)
                 setEditingFix(false)
@@ -409,46 +413,58 @@ function myFrequentTags(tracking: Tracking): string[] {
     .map(([t]) => t)
 }
 
+const MAX_TAGS = 10
+const splitTags = (s: string) => [...new Set(s.split(/[\s,，、]+/).filter(Boolean))]
+
 /** 收藏面板的标签/吐槽/可见性(对齐 bgm 的加入收藏窗口),显式保存 */
 function MemoForm({
   memo,
   hotTags,
   myTags,
+  stored,
   onSave,
 }: {
   memo?: CollectMemo
   hotTags: string[]
   myTags: string[]
+  stored: boolean
   onSave: (m: CollectMemo) => void
 }) {
+  const [base, setBase] = useState(memo) // 这份表单是照着哪份记录填的
   const [tagsText, setTagsText] = useState((memo?.tags ?? []).join(' '))
   const [comment, setComment] = useState(memo?.comment ?? '')
   const [priv, setPriv] = useState(memo?.private ?? false)
   const [savedAt, setSavedAt] = useState(0)
 
-  const parsedTags = useMemo(
-    () => [...new Set(tagsText.split(/[\s,,、]+/).filter(Boolean))].slice(0, 10),
-    [tagsText],
-  )
-  const dirty =
-    parsedTags.join(' ') !== (memo?.tags ?? []).join(' ') ||
-    comment.trim() !== (memo?.comment ?? '') ||
-    priv !== (memo?.private ?? false)
+  const parsedTags = useMemo(() => splitTags(tagsText), [tagsText])
+  const tooMany = parsedTags.length > MAX_TAGS
+  const dirtyTags = parsedTags.join(' ') !== (base?.tags ?? []).join(' ')
+  const dirtyComment = comment.trim() !== (base?.comment ?? '')
+  const dirtyPriv = priv !== (base?.private ?? false)
+  const dirty = dirtyTags || dirtyComment || dirtyPriv
+  // 表单开着时记录变了(同步拉到新内容):没动过的字段跟着更新,正在改的留着
+  if (memo !== base) {
+    setBase(memo)
+    if (!dirtyTags) setTagsText((memo?.tags ?? []).join(' '))
+    if (!dirtyComment) setComment(memo?.comment ?? '')
+    if (!dirtyPriv) setPriv(memo?.private ?? false)
+  }
 
   const toggleTag = (t: string) => {
     // 函数式更新:同一帧连点多个标签也不丢
     setTagsText((prev) => {
-      const cur = [...new Set(prev.split(/[\s,,、]+/).filter(Boolean))]
-      return (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).slice(0, 10).join(' ')
+      const cur = splitTags(prev)
+      return (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]).join(' ')
     })
   }
 
   const save = () => {
-    const m: CollectMemo = {}
-    if (parsedTags.length > 0) m.tags = parsedTags
-    if (comment.trim()) m.comment = comment.trim()
-    if (priv) m.private = true
-    onSave(m)
+    // 只交改过的字段:没碰过的可能已经在 bgm 上变了,不能拿旧值盖回去
+    onSave({
+      ...(dirtyTags ? { tags: parsedTags } : {}),
+      ...(dirtyComment ? { comment: comment.trim() } : {}),
+      ...(dirtyPriv ? { private: priv } : {}),
+    })
     setSavedAt(Date.now())
   }
 
@@ -484,13 +500,14 @@ function MemoForm({
         onChange={(e) => setComment(e.target.value)}
       />
       <div className="memo-actions">
-        <button className="iconbtn accent" disabled={!dirty} onClick={save}>
+        <button className="iconbtn accent" disabled={!dirty || tooMany} onClick={save}>
           {t('保存')}
         </button>
         <label className="priv">
           <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> {t('仅自己可见')}
         </label>
-        {savedAt > 0 && !dirty && <span className="saved">{t('已保存')}</span>}
+        {tooMany && <span style={{ color: 'var(--red)', fontSize: 11 }}>{t('标签不超过 {n} 个', { n: MAX_TAGS })}</span>}
+        {savedAt > 0 && !dirty && stored && <span className="saved">{t('已保存')}</span>}
       </div>
     </div>
   )
@@ -525,11 +542,13 @@ const inputToIso = (v: string): string | undefined => {
 
 function FixEditor({
   show,
+  hasLocal,
   onSave,
   onClear,
   onCancel,
 }: {
   show: Show
+  hasLocal: boolean
   onSave: (fix: AirFix) => void
   onClear: () => void
   onCancel: () => void
@@ -604,9 +623,11 @@ function FixEditor({
         <button className="iconbtn" disabled={preview === null} onClick={() => preview && onSave(preview)}>
           {t('保存到本机')}
         </button>
-        <button className="iconbtn" onClick={onClear}>
-          {t('清除校正')}
-        </button>
+        {hasLocal && (
+          <button className="iconbtn" onClick={onClear}>
+            {t('清除校正')}
+          </button>
+        )}
         <button className="iconbtn" onClick={onCancel}>
           {t('取消')}
         </button>

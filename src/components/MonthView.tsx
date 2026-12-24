@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
-import { DAY_MS, dayOrder, displayTz, lateNightRef, partsInZone, slotFor, startOfDayInstant } from '../lib/time'
-import { epCountable, epLabel, occurrencesBetween, type Occurrence } from '../lib/schedule'
+import { addDays, airDay, dayNumber, dayOrder } from '../lib/time'
+import { airings, firstAirDay } from '../lib/airings'
+import { epCountable, epLabel, hasTime, type Occurrence } from '../lib/schedule'
 import { isTracked } from '../lib/progress'
 import { displayName, monthTitle, t, wdFull } from '../lib/i18n'
 import { MiniCard, epMark, epShort } from './ShowCard'
@@ -20,6 +21,7 @@ interface Props {
   archive?: boolean // 历史季度:不做已播灰显
   cursor: MonthCursor // 由 App 持有,键盘快捷键可翻页
   resetTo: MonthCursor // "回到本月/季首月"的目标
+  resetLabel: string
   onCursor: (c: MonthCursor) => void
   onJumpDay?: (offset: number) => void // 点日期跳日视图;归档季没有日视图
   phone: boolean
@@ -47,10 +49,8 @@ interface Cell {
 const TILES = { desktop: 12, phone: 4 }
 
 /** 月视图:封面月历。在追的写出集数和片名,其余是封面墙,整个月一屏看完 */
-export default function MonthView({ shows, tracking, settings, now, archive, cursor, resetTo, onCursor, onJumpDay, phone, onOpen }: Props) {
-  const tz = displayTz(settings)
-  const cutoff = settings.lateNightCutoff * 3600_000 // 凌晨播的归前一天,与日视图同一套日界
-  const nowP = partsInZone(now - cutoff, tz)
+export default function MonthView({ shows, tracking, settings, now, archive, cursor, resetTo, resetLabel, onCursor, onJumpDay, phone, onOpen }: Props) {
+  const today = airDay(now, settings) // 凌晨播的归前一天,与周、日视图同一套日界
   const [grown, setGrown] = useState<Set<string>>(new Set())
   const tiles = phone ? TILES.phone : TILES.desktop
 
@@ -60,72 +60,32 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
   }
 
   const { cells, headWds } = useMemo(() => {
-    const { y, mo } = cursor
-    const daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate()
     const headWds = dayOrder(settings.weekStart)
+    const first = addDays({ ...cursor, d: 1 }, 0)
+    const lead = (first.wd - headWds[0] + 7) % 7
+    const days = new Date(Date.UTC(cursor.y, cursor.mo, 0)).getUTCDate()
 
-    // 该月 1 号是周几(取当天正午的 instant 在展示时区下的周几,避开时区日界)
-    const firstWd = partsInZone(Date.UTC(y, mo - 1, 1, 12), tz).wd
-    const lead = (firstWd - headWds[0] + 7) % 7
-    const cells: Cell[] = []
-
-    const push = (cy: number, cmo: number, cd: number, out: boolean) => {
-      cells.push({
-        y: cy,
-        mo: cmo,
-        d: cd,
-        out,
-        entries: [],
-        isToday: cy === nowP.y && cmo === nowP.mo && cd === nowP.d,
-      })
-    }
-
-    // 前导:上个月
-    const prevIdx = cursor.y * 12 + (cursor.mo - 1) - 1
-    const py = Math.floor(prevIdx / 12)
-    const pmo = (prevIdx % 12) + 1
-    const prevDays = new Date(Date.UTC(py, pmo, 0)).getUTCDate()
-    for (let i = lead - 1; i >= 0; i--) push(py, pmo, prevDays - i, true)
-    // 本月
-    for (let d = 1; d <= daysInMonth; d++) push(y, mo, d, false)
-    // 补尾到整周
-    const nextIdx = cursor.y * 12 + (cursor.mo - 1) + 1
-    const ny = Math.floor(nextIdx / 12)
-    const nmo = (nextIdx % 12) + 1
-    let nd = 1
-    while (cells.length % 7 !== 0) push(ny, nmo, nd++, true)
-
-    // 整月放送一次性取出,按展示时区的日期分桶(±36h 余量吞掉时区日界)
-    const first = cells[0]
-    const last = cells[cells.length - 1]
-    const lo = Date.UTC(first.y, first.mo - 1, first.d, 12) - 36 * 3600_000
-    const hi = Date.UTC(last.y, last.mo - 1, last.d, 12) + 36 * 3600_000
     const buckets = new Map<string, Entry[]>()
     const put = (key: string, e: Entry) => buckets.set(key, [...(buckets.get(key) ?? []), e])
+    for (const a of airings(shows, first, days, settings, now)) put(keyOf(a.day), { show: a.show, occ: a.occ, minutes: a.day.minutes, aired: !archive && a.aired })
+    // 只知道首播日、没有时刻的(yuc 有而 bangumi-data 没收录),放在首播那天
     for (const s of shows) {
-      const minutes = slotFor(s, settings, archive ? undefined : now).minutes
-      for (const occ of occurrencesBetween(s, lo, hi)) {
-        const p = partsInZone(occ.t - cutoff, tz)
-        put(`${p.y}-${p.mo}-${p.d}`, { show: s, occ, minutes, aired: !archive && occ.t <= now })
-      }
-      // 下季里只知道首播日、没有时刻的(yuc 有而 bangumi-data 还没收录)
-      if (s.upcoming && !s.begin && s.firstAirDate) {
-        const [y, mo, d] = s.firstAirDate.split('-').map(Number)
-        put(`${y}-${mo}-${d}`, { show: s, occ: { ep: 1, epEnd: 1, t: Date.UTC(y, mo - 1, d, 3) }, minutes, aired: false })
-      }
+      const d = hasTime(s) ? null : firstAirDay(s, settings)
+      if (d) put(keyOf(d), { show: s, occ: { ep: 1, epEnd: 1, t: Date.UTC(d.y, d.mo - 1, d.d, 3) }, minutes: -1, aired: !archive && !s.upcoming && dayNumber(d) < dayNumber(today) })
     }
-    for (const c of cells) {
-      if (!c.out) c.entries = (buckets.get(keyOf(c)) ?? []).sort((a, b) => a.minutes - b.minutes || a.show.id - b.show.id)
+
+    const cells: Cell[] = []
+    for (let i = -lead; i < days || cells.length % 7 !== 0; i++) {
+      const { y, mo, d } = addDays(first, i)
+      const out = mo !== cursor.mo
+      const entries = out ? [] : (buckets.get(keyOf({ y, mo, d })) ?? []).sort((a, b) => a.minutes - b.minutes || a.show.id - b.show.id)
+      cells.push({ y, mo, d, out, entries, isToday: y === today.y && mo === today.mo && d === today.d })
     }
     return { cells, headWds }
-  }, [cursor, shows, settings, tz, now, nowP.y, nowP.mo, nowP.d, archive, cutoff])
+  }, [cursor, shows, settings, now, today.y, today.mo, today.d, archive])
 
   // 日期 → 相对今天的偏移(与日视图同一套深夜日界)
-  const todayStart = startOfDayInstant(lateNightRef(now, settings), tz)
-  const offsetOf = (c: Cell) => {
-    const p = partsInZone(todayStart + 12 * 3600_000, tz)
-    return Math.round((Date.UTC(c.y, c.mo - 1, c.d) - Date.UTC(p.y, p.mo - 1, p.d)) / DAY_MS)
-  }
+  const offsetOf = (c: Cell) => dayNumber(c) - dayNumber(today)
 
   const grow = (k: string) => setGrown((g) => new Set(g).add(k))
 
@@ -191,7 +151,7 @@ export default function MonthView({ shows, tracking, settings, now, archive, cur
         <span className="reset-slot">
           {(cursor.y !== resetTo.y || cursor.mo !== resetTo.mo) && (
             <button className="iconbtn" onClick={() => onCursor(resetTo)}>
-              {t(archive ? '回到季首月' : '回到本月')}
+              {resetLabel}
             </button>
           )}
         </span>

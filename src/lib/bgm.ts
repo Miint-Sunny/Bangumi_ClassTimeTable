@@ -1,27 +1,26 @@
 /**
- * Bangumi 账号(个人令牌)登录与追番双向同步。
+ * Bangumi 收藏的读取与合并规则。流程(登录、续期、何时同步)在 sync.ts,写回在 outbox.ts。
  *
- * 令牌在 https://next.bgm.tv/demo/access-token 生成,存于独立的 localStorage 键:
- * 备份导出只读 btt:v1,令牌天然不会进备份文件。
- * 将来接 OAuth 一键登录(需注册应用 + Worker 保管 secret)只是替换"取得令牌"这一步,
- * 本文件其余逻辑照用。
+ * 令牌来自个人令牌(https://next.bgm.tv/demo/access-token)或一键登录(oauth.ts),
+ * 存于独立的 localStorage 键,不进备份文件。
  *
  * 同步语义:
- *  - 应用内改动 → 立即入队,防抖后逐条写回(bgm API 无删除收藏,本地取消追番不回写)
- *  - bgm 侧改动 → 定期拉取合并,以 bgm 为准(队列里还没推出去的条目除外)
+ *  - 应用内改动 → 立即入队,防抖后逐条写回,见 outbox.ts(bgm API 无删除收藏,本地取消追番不回写)
+ *  - bgm 侧改动 → 定期拉取合并,以 bgm 为准(还没送到的改动先叠上去)
  *  - 首次连接 → 双向合并:状态本机优先、进度取较大值,差异推回 bgm
  *  - bgm 的"搁置"课表不建模:按未追显示,本地进度保留
  */
 import type { BgmAccount, CollectMemo, Tracking, WatchStatus } from '../types'
-import { clearCacheKey, readCache, writeCache } from './api'
-import { BgmAuthError, isoDate, JSON_HDR, p1, v0, withP1Fallback } from './p1'
-
-export { BgmAuthError } from './p1'
+import { clearCacheKey, readCache, updateCache, writeCache } from './api'
+import type { PushPatch } from './outbox'
+import { isoDate, p1, v0, withP1Fallback } from './p1'
+import { saveItem } from './storage'
+import { unescapeHtml } from './text'
 
 const ACC_KEY = 'btt:bgm'
-const QUEUE_KEY = 'btt:bgm:queue'
-/** 「看过」全量可达上千条,只拉到最早归档季(2024Q4)之前一点为止 */
-const DONE_CUTOFF = '2024-09-01'
+/** 每种状态最多读 4000 部,再多就在界面上说明没读全 */
+const MAX_ROWS = 4000
+const DAY_MS = 86400_000
 
 export const STATUS_TO_TYPE: Record<WatchStatus, number> = { wish: 1, done: 2, watching: 3, dropped: 5 }
 const TYPE_TO_STATUS: Record<number, WatchStatus> = { 1: 'wish', 2: 'done', 3: 'watching', 5: 'dropped' }
@@ -35,10 +34,8 @@ export function loadAccount(): BgmAccount | null {
 }
 
 export function saveAccount(a: BgmAccount | null) {
-  try {
-    if (a) localStorage.setItem(ACC_KEY, JSON.stringify(a))
-    else localStorage.removeItem(ACC_KEY)
-  } catch {}
+  if (a) saveItem(ACC_KEY, JSON.stringify(a))
+  else localStorage.removeItem(ACC_KEY)
 }
 
 
@@ -66,20 +63,100 @@ export interface RemotePull {
   rates: Record<number, number>
   memos: Record<number, CollectMemo>
   onHold: number[]
+  at: number // 开始拉取的时刻
+  fullAt: number // 上次把「看过」从头读到尾的时刻
+  partial: boolean // 某种状态超过 MAX_ROWS,没读全
 }
 
-/** 拉取自己的动画收藏(带 Authorization 可含私有条目),缓存 1 小时;v0 不可用时改走 p1 */
-export async function pullCollections(acc: BgmAccount, force = false): Promise<RemotePull> {
-  const key = `bgm:pull:${acc.username}`
+const pullKey = (username: string) => `bgm:pull:${username}`
+const libKey = (username: string) => `bgm:lib2:${username}` // lib2:加了封面字段,旧缓存作废
+const timelineKey = (username: string) => `bgm:tl:${username}`
+
+/** 上次拉到的收藏(写回成功的改动已经补进去),不论多旧 */
+export const lastPull = (username: string): RemotePull | null => {
+  const v = readCache<RemotePull>(pullKey(username), Infinity)
+  return v?.fullAt ? v : null // 旧版缓存只读到 2024-09,作废
+}
+
+/** bgm 上这部现在是哪种收藏(4 = 搁置);没收藏或没拉过返回 undefined */
+export function remoteType(username: string, id: number): number | undefined {
+  const r = lastPull(username)
+  if (!r) return undefined
+  return r.status[id] ? STATUS_TO_TYPE[r.status[id]] : r.onHold.includes(id) ? 4 : undefined
+}
+
+/** 把一条改动应用到拉取结果上 */
+export function applyPatch(r: RemotePull, id: number, p: PushPatch) {
+  if (p.type !== undefined && TYPE_TO_STATUS[p.type]) {
+    r.status[id] = TYPE_TO_STATUS[p.type]
+    r.onHold = r.onHold.filter((x) => x !== id)
+  }
+  if (p.ep !== undefined) setOrDrop(r.watched, id, p.ep)
+  if (p.rate !== undefined) setOrDrop(r.rates, id, p.rate)
+  if (p.tags || p.comment !== undefined || p.private !== undefined) {
+    const memo = patchMemo(r.memos[id], p)
+    if (memo) r.memos[id] = memo
+    else delete r.memos[id]
+  }
+}
+
+/** 写回成功的内容补进拉取缓存:一小时内再合并时,缓存里就是 bgm 的现状,不会把刚改的盖回去 */
+export function confirmPushed(username: string, id: number, sent: PushPatch) {
+  updateCache<RemotePull>(pullKey(username), (r) => {
+    applyPatch(r, id, sent)
+    return r
+  })
+  updateCache<Library>(libKey(username), (lib) => {
+    const it = lib.items.find((x) => x.id === id)
+    if (it) {
+      if (sent.type !== undefined) it.type = sent.type as LibItem['type']
+      if (sent.rate !== undefined) it.rate = sent.rate
+      if (sent.ep !== undefined) it.ep = sent.ep
+    }
+    return lib
+  })
+}
+
+const setOrDrop = (m: Record<number, number>, id: number, v: number) => {
+  if (v > 0) m[id] = v
+  else delete m[id]
+}
+
+/** 只改给了的字段;改完什么都不剩返回 undefined */
+export function patchMemo(memo: CollectMemo | undefined, patch: CollectMemo): CollectMemo | undefined {
+  const m = { ...memo }
+  if (patch.tags) m.tags = patch.tags
+  if (patch.comment !== undefined) m.comment = patch.comment
+  if (patch.private !== undefined) m.private = patch.private
+  if (!m.tags?.length) delete m.tags
+  if (!m.comment) delete m.comment
+  if (!m.private) delete m.private
+  return Object.keys(m).length ? m : undefined
+}
+
+/**
+ * 拉取自己的动画收藏(带 Authorization 可含私有条目),缓存 1 小时;v0 不可用时改走 p1。
+ * alive 返回 false 表示已经断开或换号:不再翻页,抛错作废。settle 在写缓存之前补正拉取期间送到的改动。
+ */
+export async function pullCollections(acc: BgmAccount, force: boolean, alive: () => boolean, settle: (r: RemotePull) => void): Promise<RemotePull> {
+  const key = pullKey(acc.username)
   if (!force) {
     const hit = readCache<RemotePull>(key, 3600_000)
-    if (hit) return hit
+    if (hit?.fullAt) return hit
   }
+  // 「看过」可达上千部:每天从头读一遍,其余时候只读上次拉取以后动过的
+  const last = force ? null : lastPull(acc.username)
+  const prev = last && Date.now() - last.fullAt < DAY_MS ? last : null
   const u = encodeURIComponent(acc.username)
+  const check = () => {
+    if (!alive()) throw new Error('stale session')
+  }
   const out = await withP1Fallback(
-    () => collectRemote((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, rowV0),
-    () => collectRemote((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, rowP1),
+    () => collectRemote((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, rowV0, prev, check),
+    () => collectRemote((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, rowP1, prev, check),
   )
+  check()
+  settle(out)
   writeCache(key, out)
   return out
 }
@@ -118,159 +195,100 @@ const rowP1 = (s: any): RemoteRow => {
 
 type Pager = (type: number, offset: number) => Promise<Response>
 
-async function collectRemote(page: Pager, size: number, row: (raw: any) => RemoteRow): Promise<RemotePull> {
-  const out: RemotePull = { status: {}, watched: {}, rates: {}, memos: {}, onHold: [] }
-  for (const type of [3, 1, 4, 5, 2]) {
-    const maxRows = type === 2 ? 1000 : 500
-    for (let offset = 0; offset < maxRows; offset += size) {
-      const resp = await page(type, offset)
-      if (!resp.ok) throw new Error(`拉取收藏(type=${type}): HTTP ${resp.status}`)
-      const data = await resp.json()
-      let pastCutoff = false
-      for (const raw of data.data ?? []) {
-        const c = row(raw)
-        if (type === 4) out.onHold.push(c.id)
-        else out.status[c.id] = TYPE_TO_STATUS[type]
-        if (c.ep > 0) out.watched[c.id] = c.ep
-        if (c.rate > 0) out.rates[c.id] = c.rate
-        const memo: CollectMemo = {}
-        if (c.tags.length > 0) memo.tags = c.tags
-        if (c.comment) memo.comment = c.comment
-        if (c.private) memo.private = true
-        if (Object.keys(memo).length > 0) out.memos[c.id] = memo
-        if (type === 2 && (c.at || '9999') < DONE_CUTOFF) pastCutoff = true
+/** 两代接口都按更新时间从新到旧排;只改评分时新版站点不更新这个时间,所以仍要每天读一次全部 */
+async function collectRemote(page: Pager, size: number, row: (raw: any) => RemoteRow, prev: RemotePull | null, check: () => void): Promise<RemotePull> {
+  const at = Date.now()
+  const out: RemotePull = { status: {}, watched: {}, rates: {}, memos: {}, onHold: [], at, fullAt: prev?.fullAt ?? at, partial: false }
+  if (prev) {
+    out.partial = prev.partial
+    for (const id of Object.keys(prev.status).map(Number)) {
+      if (prev.status[id] !== 'done') continue
+      out.status[id] = 'done'
+      if (prev.watched[id]) out.watched[id] = prev.watched[id]
+      if (prev.rates[id]) out.rates[id] = prev.rates[id]
+      if (prev.memos[id]) out.memos[id] = prev.memos[id]
+    }
+  }
+  const since = prev ? isoDate((prev.at - 2 * DAY_MS) / 1000) : '' // 日期粒度,多读两天
+  for (const type of [2, 3, 1, 5, 4]) {
+    for (let offset = 0; ; offset += size) {
+      if (offset >= MAX_ROWS) {
+        out.partial = true
+        break
       }
-      if (offset + size >= (data.total ?? 0) || pastCutoff) break
+      check()
+      const resp = await page(type, offset)
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+      const data = await resp.json()
+      const rows: RemoteRow[] = (data.data ?? []).map(row)
+      for (const c of rows) {
+        if (type === 4) {
+          delete out.status[c.id]
+          out.onHold.push(c.id)
+        } else out.status[c.id] = TYPE_TO_STATUS[type]
+        setOrDrop(out.watched, c.id, c.ep)
+        setOrDrop(out.rates, c.id, c.rate)
+        const memo = patchMemo(undefined, c)
+        if (memo) out.memos[c.id] = memo
+        else delete out.memos[c.id]
+      }
+      if (!rows.length || offset + size >= (data.total ?? 0)) break
+      if (type === 2 && since && rows.every((c) => c.at && c.at.slice(0, 10) < since)) break
     }
   }
   return out
 }
 
-export function clearPullCache(username: string) {
-  clearCacheKey(`bgm:pull:${username}`)
-}
-
-// ── 写回队列(localStorage,断网/刷新不丢) ──────────────────────────
-
-export interface PushPatch {
-  type: number
-  ep?: number
-  rate?: number // 0 = 清除评分
-  tags?: string[]
-  comment?: string // '' = 清空吐槽
-  private?: boolean
-  tries?: number
-}
-type Queue = Record<string, PushPatch>
-
-function loadQueue(): Queue {
-  try {
-    return JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '{}')
-  } catch {
-    return {}
+/** 断开或换号:这个账号留在浏览器里的收藏、时间线缓存全部清掉(可能含私密条目);还在路上的也作废 */
+export function clearAccountCaches(username: string) {
+  for (const k of [pullKey(username), libKey(username), timelineKey(username)]) {
+    inflight.delete(k)
+    clearCacheKey(k)
   }
 }
-function saveQueue(q: Queue) {
-  try {
-    localStorage.setItem(QUEUE_KEY, JSON.stringify(q))
-  } catch {}
-}
 
-export function enqueuePush(id: number, patch: Omit<PushPatch, 'tries'>) {
-  const q = loadQueue()
-  q[id] = { ...q[id], ...patch, tries: 0 }
-  saveQueue(q)
-}
-
-export function queuedIds(): Set<number> {
-  return new Set(Object.keys(loadQueue()).map(Number))
-}
-
-export function clearQueue() {
-  try {
-    localStorage.removeItem(QUEUE_KEY)
-  } catch {}
-}
-
-let draining = false
-
-/** p1 写回:PUT 状态/评分/标签/吐槽/私有;进度是另一条 PATCH(p1 把两者分开)。p1 不收带空格的标签,按空白拆开。 */
-async function pushViaP1(token: string, id: string, patch: PushPatch): Promise<boolean> {
-  const body: Record<string, unknown> = { type: patch.type }
-  if (patch.rate !== undefined) body.rate = patch.rate
-  if (patch.tags !== undefined) body.tags = patch.tags.flatMap((t) => t.split(/\s+/)).filter(Boolean)
-  if (patch.comment !== undefined) body.comment = patch.comment
-  if (patch.private !== undefined) body.private = patch.private
-  const r1 = await p1(token, `/collections/subjects/${id}`, { method: 'PUT', headers: JSON_HDR, body: JSON.stringify(body) })
-  if (!r1.ok) return false
-  if (patch.ep === undefined) return true
-  const r2 = await p1(token, `/collections/subjects/${id}`, { method: 'PATCH', headers: JSON_HDR, body: JSON.stringify({ epStatus: patch.ep }) })
-  return r2.ok
-}
-
-/** 逐条 POST /v0/users/-/collections/{id}(新增或修改)。遇 401/403 抛 BgmAuthError 停止。 */
-export async function drainQueue(acc: BgmAccount): Promise<void> {
-  if (draining) return
-  draining = true
-  try {
-    const ids = Object.keys(loadQueue())
-    for (const id of ids) {
-      const patch = loadQueue()[id]
-      if (!patch) continue
-      const body: Record<string, unknown> = { type: patch.type }
-      if (patch.ep !== undefined) body.ep_status = patch.ep
-      if (patch.rate !== undefined) body.rate = patch.rate
-      if (patch.tags !== undefined) body.tags = patch.tags
-      if (patch.comment !== undefined) body.comment = patch.comment
-      if (patch.private !== undefined) body.private = patch.private
-      let ok = false
-      try {
-        ok = await withP1Fallback(
-          async () => (await v0(acc.token, `/v0/users/-/collections/${id}`, { method: 'POST', headers: JSON_HDR, body: JSON.stringify(body) })).ok,
-          () => pushViaP1(acc.token, id, patch),
-        )
-      } catch (e) {
-        if (e instanceof BgmAuthError) throw e
-        // 网络错误 / 两条路都不通:留在队列,下次再试
-      }
-      const q = loadQueue() // 期间可能有新入队,重读后再改
-      if (ok) delete q[id]
-      else if (q[id]) {
-        q[id].tries = (q[id].tries ?? 0) + 1
-        if (q[id].tries! >= 5) delete q[id] // 多次失败放弃,避免死信堵队列
-      }
-      saveQueue(q)
-      await new Promise((r) => setTimeout(r, 250)) // 写接口逐条慢速,不冲 API
-    }
-  } finally {
-    draining = false
-  }
+const inflight = new Map<string, Promise<unknown>>()
+/**
+ * 统计页的长拉取。普通读取合用正在进行的那一次;手动刷新开新的,旧的到下一页就停、不写缓存 ——
+ * 不然离开页面后才返回的旧结果会盖掉新结果。
+ */
+function exclusive<T>(key: string, force: boolean, run: (check: () => void) => Promise<T>): Promise<T> {
+  const cur = inflight.get(key)
+  if (cur && !force) return cur as Promise<T>
+  const mine: Promise<T> = Promise.resolve()
+    .then(() =>
+      run(() => {
+        if (inflight.get(key) !== mine) throw new Error('superseded')
+      }),
+    )
+    .finally(() => {
+      if (inflight.get(key) === mine) inflight.delete(key)
+    })
+  inflight.set(key, mine)
+  return mine
 }
 
 /**
  * 云端状态合并进本机。
  * 首次连接:状态本机优先、进度取较大值,差异作为 pushes 返回(推回 bgm)。
- * 此后:bgm 为准(写回队列里尚未推送的条目除外);进度只在云端 > 0 时覆盖,
- * 避免"看过但 bgm 未记集数"这类条目把本机进度抹掉。
+ * 此后:bgm 为准;进度只在云端 > 0 时覆盖,避免"看过但 bgm 未记集数"这类条目把本机进度抹掉。
+ * remote 要先叠上还没送到的改动(Outbox.overlayPending),否则旧值会盖掉它们。
  */
 export function mergeRemote(
   local: Tracking,
   remote: RemotePull,
   firstMerge: boolean,
-  queued: Set<number>,
 ): { tracking: Tracking; pushes: Record<number, PushPatch> } {
   const status = { ...local.status }
   const watched = { ...local.watched }
   const rates = { ...local.rates }
   const memos = { ...local.memos }
   const pushes: Record<number, PushPatch> = {}
-  const onHold = new Set(remote.onHold)
 
   const ids = new Set<number>(Object.keys(remote.status).map(Number))
   if (firstMerge) for (const k of Object.keys(local.status)) ids.add(Number(k))
 
   for (const id of ids) {
-    if (queued.has(id)) continue
     const rs = remote.status[id]
     const rw = remote.watched[id] ?? 0
     const rr = remote.rates[id] ?? 0
@@ -280,23 +298,21 @@ export function mergeRemote(
       const merged = ls ?? rs
       const mw = Math.max(local.watched[id] ?? 0, rw)
       const mr = local.rates[id] ?? rr // 评分:本机优先
-      const lm = local.memos[id] // 标签/吐槽:本机有就优先
-      const mm = lm ?? rm
+      const lm = local.memos[id] ?? {} // 标签/吐槽/可见性:本机填过的字段优先,没填过的留 bgm 的
+      const mm = patchMemo(rm, lm)
       if (merged) status[id] = merged
       if (mw > 0) watched[id] = mw
       if (mr > 0) rates[id] = mr
       if (mm) memos[id] = mm
-      const memoDiff = lm && JSON.stringify(lm) !== JSON.stringify(rm ?? {})
-      if (merged && !onHold.has(id) && (merged !== rs || mw > rw || (mr > 0 && mr !== rr) || memoDiff)) {
-        pushes[id] = {
-          type: STATUS_TO_TYPE[merged],
-          ...(mw > rw ? { ep: mw } : {}),
-          ...(mr > 0 && mr !== rr ? { rate: mr } : {}),
-          ...(memoDiff
-            ? { tags: lm.tags ?? [], comment: lm.comment ?? '', private: lm.private ?? false }
-            : {}),
-        }
-      }
+      // 本机「在看」、bgm「搁置」时 rs 为空,同样按本机的推回去
+      const push: PushPatch = {}
+      if (merged !== rs) push.type = STATUS_TO_TYPE[merged]
+      if (mw > rw) push.ep = mw
+      if (mr > 0 && mr !== rr) push.rate = mr
+      if (lm.tags && lm.tags.join(' ') !== (rm?.tags ?? []).join(' ')) push.tags = lm.tags
+      if (lm.comment && lm.comment !== rm?.comment) push.comment = lm.comment
+      if (lm.private && !rm?.private) push.private = true
+      if (merged && Object.keys(push).length) pushes[id] = push
     } else {
       if (rs) status[id] = rs
       if (rw > 0) watched[id] = rw
@@ -307,14 +323,14 @@ export function mergeRemote(
       }
     }
   }
-  // 搁置:课表按未追显示(进度/评分保留)。首次合并若本机有状态,以本机为准(上面已推回)。
-  for (const id of onHold) {
-    if (queued.has(id)) continue
-    if (!firstMerge || !local.status[id]) delete status[id]
+  // 搁置:课表按未追显示(进度/评分保留)。首次合并时本机有状态的以本机为准,上面已处理。
+  for (const id of remote.onHold) {
+    if (firstMerge && local.status[id]) continue
+    delete status[id]
     if (remote.rates[id]) rates[id] = remote.rates[id]
     if (remote.memos[id]) memos[id] = remote.memos[id]
   }
-  return { tracking: { status, watched, rates, memos }, pushes }
+  return { tracking: { ...local, status, watched, rates, memos }, pushes }
 }
 
 // ── 统计页:全量收藏(五种状态、全历史,缓存 24h) ─────────────────────
@@ -337,7 +353,7 @@ export interface LibItem {
 export interface Library {
   items: LibItem[]
   fetchedAt: number
-  partial: boolean // 收藏太多,触到分页上限被截断
+  partial: boolean // 某种状态超过 MAX_ROWS,没读全
 }
 
 const TAG_NOISE = new Set([
@@ -347,18 +363,21 @@ const TAG_NOISE = new Set([
 ])
 
 export async function pullLibrary(acc: BgmAccount, force = false): Promise<Library> {
-  const key = `bgm:lib2:${acc.username}` // lib2:加了封面字段,旧缓存作废
+  const key = libKey(acc.username)
   if (!force) {
     const hit = readCache<Library>(key, 86400_000)
     if (hit) return hit
   }
   const u = encodeURIComponent(acc.username)
-  const lib = await withP1Fallback(
-    () => collectLibrary((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, libV0),
-    () => collectLibrary((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, libP1),
-  )
-  writeCache(key, lib)
-  return lib
+  return exclusive(key, force, async (check) => {
+    const lib = await withP1Fallback(
+      () => collectLibrary((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, libV0, check),
+      () => collectLibrary((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, libP1, check),
+    )
+    check()
+    writeCache(key, lib)
+    return lib
+  })
 }
 
 const cleanTags = (names: string[]) => names.filter((n) => n && !/^\d{4}$/.test(n) && !TAG_NOISE.has(n)).slice(0, 6)
@@ -372,8 +391,8 @@ const libV0 = (c: any, type: LibItem['type']): LibItem => {
     rate: c.rate ?? 0,
     ep: c.ep_status ?? 0,
     at: String(c.updated_at ?? '').slice(0, 10),
-    name: s.name ?? '',
-    nameCn: s.name_cn || s.name || '',
+    name: unescapeHtml(s.name ?? ''),
+    nameCn: unescapeHtml(s.name_cn || s.name || ''),
     date: s.date ?? null,
     eps: s.eps ?? 0,
     score: s.score ?? 0,
@@ -392,8 +411,8 @@ const libP1 = (s: any, type: LibItem['type']): LibItem => {
     rate: c.rate ?? 0,
     ep: c.epStatus ?? 0,
     at: isoDate(c.updatedAt),
-    name: s.name ?? '',
-    nameCn: s.nameCN || s.name || '',
+    name: unescapeHtml(s.name ?? ''),
+    nameCn: unescapeHtml(s.nameCN || s.name || ''),
     date: s.airtime?.date || null,
     eps: s.eps ?? 0,
     score: s.rating?.score ?? 0,
@@ -403,17 +422,18 @@ const libP1 = (s: any, type: LibItem['type']): LibItem => {
   }
 }
 
-async function collectLibrary(page: Pager, size: number, row: (raw: any, type: LibItem['type']) => LibItem): Promise<Library> {
+async function collectLibrary(page: Pager, size: number, row: (raw: any, type: LibItem['type']) => LibItem, check: () => void): Promise<Library> {
   const items: LibItem[] = []
   let partial = false
   for (const type of [2, 3, 1, 4, 5] as const) {
     for (let offset = 0; ; offset += size) {
-      if (offset >= 4000) {
-        partial = true // 4000 部封顶,再多就不是统计而是清单了
+      if (offset >= MAX_ROWS) {
+        partial = true
         break
       }
+      check()
       const resp = await page(type, offset)
-      if (!resp.ok) throw new Error(`拉取收藏(type=${type}): HTTP ${resp.status}`)
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
       const rows: any[] = data.data ?? []
       for (const raw of rows) items.push(row(raw, type))
@@ -421,10 +441,6 @@ async function collectLibrary(page: Pager, size: number, row: (raw: any, type: L
     }
   }
   return { items, fetchedAt: Date.now(), partial }
-}
-
-export function clearLibraryCache(username: string) {
-  clearCacheKey(`bgm:lib2:${username}`)
 }
 
 // ── 统计页:时间胶囊(bgm 新版 p1 公开时间线,经同源 /api/timeline 转发) ────
@@ -443,6 +459,8 @@ export interface CapsuleEvent {
 
 // p1 时间线 cat=3(收藏)的 type → 动作;cat=4(进度)type 0 = 批量进度,2 = 单集
 const CAP_KIND: Record<number, CapsuleKind> = { 2: 'wish', 6: 'done', 10: 'watching', 13: 'hold', 14: 'drop' }
+
+const capSubject = (s: any): CapsuleEvent['subject'] => ({ id: s.id, name: unescapeHtml(s.name ?? ''), nameCn: unescapeHtml(s.nameCN || s.name || '') })
 
 /** 最近的动画相关动作;until = 上一页最后一条的 id(翻页)。GitHub Pages 镜像没有代理,会抛错,调用方静默。 */
 export async function fetchTimeline(username: string, until?: number, limit = 20): Promise<{ events: CapsuleEvent[]; lastId: number | null }> {
@@ -463,7 +481,7 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
         if (!kind || s.type !== 2) continue
         events.push({
           id: r.id, at, kind,
-          subject: { id: s.id, name: s.name ?? '', nameCn: s.nameCN || s.name || '' },
+          subject: capSubject(s),
           rate: m.rate || undefined,
           comment: m.comment || undefined,
         })
@@ -474,7 +492,7 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
         const s = p.batch.subject
         events.push({
           id: r.id, at, kind: 'progress',
-          subject: { id: s.id, name: s.name ?? '', nameCn: s.nameCN || s.name || '' },
+          subject: capSubject(s),
           ep: Number(p.batch.epsUpdate) || undefined,
           epsTotal: Number(p.batch.epsTotal) || undefined,
         })
@@ -482,7 +500,7 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
         const s = p.single.subject
         events.push({
           id: r.id, at, kind: 'ep',
-          subject: { id: s.id, name: s.name ?? '', nameCn: s.nameCN || s.name || '' },
+          subject: capSubject(s),
           ep: Number(p.single.episode?.sort) || undefined,
         })
       }
@@ -491,24 +509,38 @@ export async function fetchTimeline(username: string, until?: number, limit = 20
   return { events, lastId: rows.length ? rows[rows.length - 1].id : null }
 }
 
+/** 时间胶囊的一页:整页都是书籍、游戏时自动往前翻,最多五页;到底了 lastId 为 null */
+export async function fetchCapsule(username: string, until?: number): Promise<{ events: CapsuleEvent[]; lastId: number | null }> {
+  let page = await fetchTimeline(username, until)
+  for (let i = 0; i < 4 && !page.events.length && page.lastId !== null && page.lastId !== until; i++) {
+    until = page.lastId
+    page = await fetchTimeline(username, until)
+  }
+  return page.lastId === until ? { ...page, lastId: null } : page // 游标不动了
+}
+
 /** 全量时间线(观看节奏用):按 until 翻页,翻到 400 天前或 40 页封顶;缓存 6 小时 */
 export async function fetchAllTimeline(username: string, force = false): Promise<CapsuleEvent[]> {
-  const key = `bgm:tl:${username}`
+  const key = timelineKey(username)
   if (!force) {
     const hit = readCache<CapsuleEvent[]>(key, 6 * 3600_000)
     if (hit) return hit
   }
-  const all: CapsuleEvent[] = []
-  const floor = Date.now() - 400 * 86400_000
-  let until: number | undefined
-  for (let page = 0; page < 40; page++) {
-    const { events, lastId } = await fetchTimeline(username, until, 30)
-    all.push(...events)
-    if (lastId === null) break
-    const oldest = all[all.length - 1]
-    if (oldest && oldest.at < floor) break
-    until = lastId
-  }
-  writeCache(key, all)
-  return all
+  return exclusive(key, force, async (check) => {
+    const all: CapsuleEvent[] = []
+    const floor = Date.now() - 400 * DAY_MS
+    let until: number | undefined
+    for (let page = 0; page < 40; page++) {
+      check()
+      const { events, lastId } = await fetchTimeline(username, until, 30)
+      all.push(...events)
+      if (lastId === null || lastId === until) break
+      const oldest = all[all.length - 1]
+      if (oldest && oldest.at < floor) break
+      until = lastId
+    }
+    check()
+    writeCache(key, all)
+    return all
+  })
 }

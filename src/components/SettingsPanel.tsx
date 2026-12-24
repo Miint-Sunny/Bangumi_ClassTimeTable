@@ -2,8 +2,13 @@ import { useRef, useState } from 'react'
 import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
 import { clearApiCache } from '../lib/api'
+import { makeBackup, readBackup, restoreBackup } from '../lib/backup'
+import { friendErrorText, type FriendError } from '../lib/friends'
 import { LANGS, t, wdFull } from '../lib/i18n'
-import { loadPersisted } from '../lib/store'
+import { useEscape } from '../lib/keys'
+import { THEMES, type Persisted } from '../lib/store'
+import type { SyncState } from '../lib/sync'
+import { syncLines } from '../lib/syncText'
 import type { OauthConf } from '../lib/oauth'
 
 /** Bangumi 各域名登录互不相通,按自己常用的点 */
@@ -11,9 +16,11 @@ export const BGM_DOMAINS = ['bgm.tv', 'bangumi.tv', 'chii.in']
 
 interface Props {
   settings: Settings
-  friendErrors: Record<string, string>
+  friendErrors: Record<string, FriendError['kind']>
   account: BgmAccount | null
-  sync: { msg: string; busy: boolean }
+  sync: SyncState
+  nameOf: (id: number) => string
+  backup: Persisted // 当前内存里的数据:浏览器存不下时,导出的也是最新的
   oauth: OauthConf | null
   onOauthLogin: () => void
   onLogin: (token: string) => Promise<void>
@@ -30,6 +37,8 @@ export default function SettingsPanel({
   friendErrors,
   account,
   sync,
+  nameOf,
+  backup,
   oauth,
   onOauthLogin,
   onLogin,
@@ -40,6 +49,7 @@ export default function SettingsPanel({
   onAbout,
   onClose,
 }: Props) {
+  useEscape(onClose)
   const [name, setName] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [token, setToken] = useState('')
@@ -75,10 +85,9 @@ export default function SettingsPanel({
     }
   }
 
-  // 追番数据备份:localStorage 是唯一存储,换浏览器/清缓存前先导出
+  // 追番数据备份:换浏览器/清缓存前先导出
   const exportBackup = () => {
-    const payload = { app: 'bangumi-timetable', version: 1, exportedAt: new Date().toISOString(), data: loadPersisted() }
-    const blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' })
+    const blob = new Blob([makeBackup(backup)], { type: 'application/json' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     const d = new Date()
@@ -89,12 +98,16 @@ export default function SettingsPanel({
 
   const importBackup = async (file: File) => {
     try {
-      const raw = JSON.parse(await file.text())
-      const data = raw?.data ?? raw // 兼容裸 Persisted 格式
-      if (!data?.tracking || !data?.settings) throw new Error(t('不是有效的备份文件'))
-      const n = Object.keys(data.tracking.status ?? {}).length
-      if (!window.confirm(t('导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态),确定?', { n }))) return
-      localStorage.setItem('btt:v1', JSON.stringify(data))
+      const b = readBackup(await file.text())
+      const owner = b.data.tracking.owner
+      const n = Object.keys(b.data.tracking.status).length
+      if (account && owner && owner !== account.username)
+        throw new Error(t('备份属于账号 @{a},当前连接的是 @{b}。请先断开账号再导入。', { a: owner, b: account.username }))
+      const ask = account
+        ? '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态)。当前已连接 Bangumi 账号,bgm.tv 上已有的收藏在同步后仍以 bgm.tv 为准。确定导入?'
+        : '导入将覆盖本机的追番记录与设置(备份含 {n} 部追番状态),确定?'
+      if (!window.confirm(t(ask, { n }))) return
+      if (!restoreBackup(b)) throw new Error(t('浏览器存储空间不足'))
       location.reload()
     } catch (e) {
       window.alert(t('导入失败:{e}', { e: e instanceof Error ? e.message : String(e) }))
@@ -148,16 +161,18 @@ export default function SettingsPanel({
             </span>
           )}
         </div>
-        {account?.invalid && (
+        {account?.invalid && sync.error?.kind !== 'login' && (
           <div className="set-sub err">
             {t(account.kind === 'oauth' ? '登录已过期,请重新登录。' : '令牌已失效或被吊销,请生成新令牌后重新粘贴。')}
           </div>
         )}
         {loginErr && <div className="set-sub err">{loginErr}</div>}
-        {account && !account.invalid && sync.msg && (
-          <div className={`set-sub${sync.msg.includes('失败') ? ' err' : ''}`}>{sync.msg}</div>
-        )}
-        {!account && sync.msg.includes('登录失败') && <div className="set-sub err">{sync.msg}</div>}
+        {((account && !account.invalid) || sync.error?.kind === 'login' || sync.error?.kind === 'room') &&
+          syncLines(sync, nameOf).map((l) => (
+            <div key={l.text} className={`set-sub${l.err ? ' err' : ''}`}>
+              {l.text}
+            </div>
+          ))}
         {!account && (
           <div className="set-sub">
             {oauth && <>{t('「用 Bangumi 登录」跳转 bgm.tv 授权(需在 bgm.tv 域名下登录过),令牌 7 天有效、自动续期。 ')}</>}
@@ -174,14 +189,7 @@ export default function SettingsPanel({
         <div className="set-row">
           <span className="lbl">{t('主题')}</span>
           <span className="seg small">
-            {(
-              [
-                ['bgm-dark', 'Bangumi深色'],
-                ['dark', '深色'],
-                ['contrast', '高对比深色'],
-                ['light', '白色'],
-              ] as const
-            ).map(([k, label]) => (
+            {THEMES.map(([k, label]) => (
               <button key={k} className={settings.theme === k ? 'on' : ''} onClick={() => onChange({ theme: k })}>
                 {t(label)}
               </button>
@@ -259,7 +267,7 @@ export default function SettingsPanel({
               ✕
             </button>
             <span>{f}</span>
-            {friendErrors[f] && <span className="err">{friendErrors[f]}</span>}
+            {friendErrors[f] && <span className="err">{t(friendErrorText(friendErrors[f]))}</span>}
           </div>
         ))}
 
@@ -296,8 +304,7 @@ export default function SettingsPanel({
           <button
             className="iconbtn"
             onClick={() => {
-              clearApiCache()
-              location.reload()
+              void clearApiCache().then(() => location.reload())
             }}
           >
             {t('清缓存并刷新')}

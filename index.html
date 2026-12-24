@@ -8,6 +8,9 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <!-- 首屏数据和程序一起开始下载,不等程序跑起来再去取 -->
+  <link rel="preload" as="fetch" crossorigin href="./data/live.json" />
+  <link rel="preload" as="fetch" crossorigin href="./data/enhance.json" />
   <title>番组课表 · bangumi timetable</title>
   <script>
     // 早期应用主题,避免首屏闪烁

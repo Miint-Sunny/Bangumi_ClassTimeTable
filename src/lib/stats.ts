@@ -1,6 +1,6 @@
 /**
  * 追番统计:把 bgm 全量收藏(LibItem[])折成统计页需要的聚合。
- * 纯函数,不碰网络与存储;本机无账号时由调用方用当季 tracking 拼一份 LibItem[] 喂进来。
+ * 纯函数,不碰网络与存储;本机无账号时由调用方用本机 tracking 拼一份 LibItem[] 喂进来。
  */
 
 import type { LibItem } from './bgm'
@@ -115,6 +115,14 @@ export function pearson(xs: number[], ys: number[]): number | null {
   return sxx && syy ? sxy / Math.sqrt(sxx * syy) : null
 }
 
+/** 偶数个取中间两个的平均;没有数据返回 null */
+export function median(xs: number[]): number | null {
+  if (!xs.length) return null
+  const s = [...xs].sort((a, b) => a - b)
+  const mid = s.length >> 1
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+}
+
 const DAY_MS = 86400_000
 const yearOf = (d: string | null) => (d && /^\d{4}/.test(d) ? +d.slice(0, 4) : NaN)
 
@@ -170,6 +178,7 @@ function computeExtras(items: LibItem[]): Pick<Stats, 'deviation' | 'drops' | 'c
   // 追新 vs 补番(需要收藏更新日 at)
   const doneAt = items.filter((it) => it.type === 2 && it.at && it.date && /^\d{4}-\d{2}-\d{2}/.test(it.date))
   const lags = doneAt.map((it) => (Date.parse(it.at) - Date.parse(it.date!.slice(0, 10))) / DAY_MS).filter((d) => Number.isFinite(d))
+  const known = lags.filter((d) => d >= 0) // 开播当天看完也算;负数是首播日或更新时间不准
   const debtMap = new Map<number, { total: number; backlog: number }>()
   for (const it of doneAt) {
     const y = +it.at.slice(0, 4)
@@ -181,7 +190,7 @@ function computeExtras(items: LibItem[]): Pick<Stats, 'deviation' | 'drops' | 'c
   const catchup: Catchup = {
     n: lags.length,
     inSeasonRate: lags.length ? lags.filter((d) => d >= -30 && d <= 120).length / lags.length : null,
-    avgLagDays: lags.length ? lags.filter((d) => d > 0).reduce((a, b) => a + b, 0) / Math.max(1, lags.filter((d) => d > 0).length) : null,
+    avgLagDays: known.length ? known.reduce((a, b) => a + b, 0) / known.length : null,
     debt: [...debtMap.entries()]
       .map(([y, r]) => ({ y, ...r }))
       .sort((a, b) => a.y - b.y)
@@ -189,9 +198,9 @@ function computeExtras(items: LibItem[]): Pick<Stats, 'deviation' | 'drops' | 'c
   }
 
   // 冷门指数
-  const watched = items.filter((it) => (it.type === 2 || it.type === 3) && it.total > 0).sort((a, b) => a.total - b.total)
+  const watched = items.filter((it) => (it.type === 2 || (it.type === 3 && it.ep > 0)) && it.total > 0).sort((a, b) => a.total - b.total) // 在看但一集没看的不算看过
   const obscure: Obscure = {
-    medianTotal: watched.length ? watched[Math.floor(watched.length / 2)].total : null,
+    medianTotal: median(watched.map((it) => it.total)),
     list: watched.slice(0, 6),
   }
 

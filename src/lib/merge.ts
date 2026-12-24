@@ -1,8 +1,10 @@
 import type { AirFix, Show } from '../types'
 import type { CalItem } from './api'
 import type { BdBundle, BdItem } from './bangumiData'
+import { fetchDataFile } from './dataFile'
 import { seasonStartOf } from './seasons'
-import { DAY_MS, JST, nextSeason, pad, partsInZone } from './time'
+import { epTime } from './schedule'
+import { DAY_MS, JST, currentSeason, nextSeason, pad, partsInZone } from './time'
 
 /** yuc 增强数据(public/data/enhance.json,由 refresh-data skill 生成) */
 export interface EnhanceEntry {
@@ -48,21 +50,17 @@ export interface EnhanceData {
   upcoming?: YucTable
 }
 
+/** 读不到会抛错:没有校正数据时一成多的番位置不对,上层要告诉用户 */
 export async function fetchEnhance(): Promise<EnhanceData> {
-  try {
-    const resp = await fetch(`${import.meta.env.BASE_URL}data/enhance.json`)
-    if (!resp.ok) return { entries: {}, regions: {} }
-    const data = await resp.json()
-    const up = data.upcoming
-    return {
-      entries: data.entries ?? {},
-      regions: data.regions ?? {},
-      upcoming: up && Array.isArray(up.shows) && up.shows.length ? up : undefined,
-    }
-  } catch {
-    return { entries: {}, regions: {} }
+  const data = await fetchDataFile('enhance.json')
+  const up = data.upcoming
+  return {
+    entries: data.entries ?? {},
+    regions: data.regions ?? {},
+    upcoming: up && Array.isArray(up.shows) && up.shows.length ? up : undefined,
   }
 }
+export const NO_ENHANCE: EnhanceData = { entries: {}, regions: {} }
 
 const isoWeekdayOf = (iso: string): number => {
   const [y, m, d] = iso.split('-').map(Number)
@@ -91,39 +89,55 @@ export function buildUpcoming(bd: BdBundle, enhData: EnhanceData, now: number): 
 
   for (const b of bd.byId.values()) {
     if (b.begin <= now || b.begin < start - 14 * DAY_MS || b.begin >= start + 75 * DAY_MS) continue
-    byId.set(b.bgmId, { ...fromBd(b, bd, enhData), upcoming: true, firstAirDate: airDateJst(b.begin) })
+    const show = fromBd(b, bd, enhData)
+    byId.set(b.bgmId, { ...show, upcoming: true, firstAirDate: airDateJst(epTime(show, 1) ?? b.begin) })
   }
 
   for (const u of enhData.upcoming?.season === season ? enhData.upcoming.shows : []) {
-    const e = enhData.entries[String(u.id)]
-    const lite = bd.subjects[String(u.id)]
     const known = byId.get(u.id)
+    const base = fromYuc(u, bd, enhData)
     byId.set(u.id, {
-      id: u.id,
-      nameCn: u.title || u.titleJp,
-      nameJp: u.titleJp || u.title,
-      image: lite?.i,
-      epsTotal: lite?.e,
-      airWeekdayJst: u.dayOfWeek ?? (u.startDate ? isoWeekdayOf(u.startDate) : undefined),
-      periodDays: 7,
-      sites: [],
-      fromCalendar: false,
-      airFix: e?.air,
-      region: regionOf(undefined, enhData.regions[String(u.id)]),
-      upcoming: true,
-      firstAirDate: u.startDate ?? undefined,
+      ...base,
       ...known, // 排期以 bangumi-data 为准,下面几项 yuc 更全
-      wish: lite?.w,
-      officialSite: known?.officialSite ?? u.official ?? undefined,
-      tags: u.tags.length ? u.tags : (e?.tags ?? lite?.g),
-      pvUrl: u.pv ?? e?.pv,
-      sourceType: u.sourceType ?? e?.sourceType ?? lite?.s,
-      airHint: u.broadcast ?? undefined,
-      web: u.web,
+      upcoming: true,
+      wish: base.wish,
+      officialSite: known?.officialSite ?? base.officialSite,
+      tags: base.tags,
+      pvUrl: base.pvUrl,
+      sourceType: base.sourceType,
+      airHint: base.airHint,
+      web: base.web,
     })
   }
 
   return byId.size >= MIN_UPCOMING ? { season, shows: [...byId.values()] } : null
+}
+
+/** yuc 新番表的一条 + 每日补充信息 → Show;没有时刻,只有日期和星期 */
+function fromYuc(u: YucShow, bd: BdBundle, enhData: EnhanceData): Show {
+  const e = enhData.entries[String(u.id)]
+  const lite = bd.subjects[String(u.id)]
+  return {
+    id: u.id,
+    nameCn: u.title || u.titleJp,
+    nameJp: u.titleJp || u.title,
+    image: lite?.i,
+    epsTotal: lite?.e,
+    airWeekdayJst: u.dayOfWeek ?? (u.startDate ? isoWeekdayOf(u.startDate) : undefined),
+    periodDays: 7,
+    sites: [],
+    fromCalendar: false,
+    airFix: e?.air,
+    region: undefined, // yuc 只收日本动画
+    firstAirDate: u.startDate ?? undefined,
+    wish: lite?.w,
+    officialSite: u.official ?? undefined,
+    tags: u.tags.length ? u.tags : (e?.tags ?? lite?.g),
+    pvUrl: u.pv ?? e?.pv,
+    sourceType: u.sourceType ?? e?.sourceType ?? lite?.s,
+    airHint: u.broadcast ?? undefined,
+    web: u.web,
+  }
 }
 
 /** bangumi-data 条目 + 每日补充信息 → Show */
@@ -152,19 +166,19 @@ function fromBd(b: BdItem, bd: BdBundle, enhData: EnhanceData): Show {
     pvUrl: e?.pv,
     sourceType: e?.sourceType ?? lite?.s,
     airFix: e?.air,
-    region: regionOf(b.origin, enhData.regions[String(b.bgmId)]),
+    region: regionOf(b, e, enhData.regions[String(b.bgmId)]),
   }
 }
 
 /**
- * 产地归一:undefined = 实锤日本(bd/yuc 收录或官方标注);
- * 'cn' 中国;'unknown' 无可靠信号(诚实标未知,不硬归日本);其余('us'/'kr'/'xx')海外。
+ * 产地归一:undefined = 有依据的日本作品(bangumi-data / yuc 收录,或官方标注);
+ * 'cn' 中国;'unknown' 没有可靠信号(不硬归日本);其余('us'/'kr'/'xx')海外。
  */
-const regionOf = (bdOrigin: string | undefined, marked: string | undefined): string | undefined => {
-  if (bdOrigin) return bdOrigin.startsWith('zh') ? 'cn' : 'xx' // bangumi-data lang 权威
-  if (!marked || marked === 'ja') return undefined
-  if (marked === 'ja?') return 'unknown'
-  return marked
+function regionOf(b: BdItem | undefined, e: EnhanceEntry | undefined, marked: string | undefined): string | undefined {
+  if (b?.origin) return b.origin.startsWith('zh') ? 'cn' : 'xx' // bangumi-data lang 权威
+  if (marked) return marked === 'ja' ? undefined : marked === 'ja?' ? 'unknown' : marked
+  // yuc 只收日本动画;单有放送时刻(bgm.wiki 各国都收)不算依据
+  return b || e?.tags || e?.pv || e?.sourceType ? undefined : 'unknown'
 }
 
 /** 三源合并:calendar(本周在播骨架) × bangumi-data(精确时间/平台) × yuc 增强 */
@@ -202,7 +216,7 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
       pvUrl: e?.pv,
       sourceType: e?.sourceType ?? lite?.s,
       airFix: e?.air,
-      region: regionOf(b?.origin, enhData.regions[String(c.id)]),
+      region: regionOf(b, e, enhData.regions[String(c.id)]),
     })
   }
 
@@ -215,11 +229,33 @@ export function buildShows(cal: CalItem[], bd: BdBundle, enhData: EnhanceData, n
   for (const b of bd.byId.values()) {
     if (seen.has(b.bgmId)) continue
     const recent = b.begin >= lo && b.begin <= hi
-    const ongoingLong = !b.end && b.begin < lo
+    const ongoingLong = b.begin < lo // 填了将来的完结日也还在播,已经完结的下一行排除
     if (!recent && !ongoingLong) continue
     if (b.end && b.end < now) continue
+    seen.add(b.bgmId)
     shows.push(fromBd(b, bd, enhData))
   }
 
+  // 只有 yuc 新番表收了的:换季以后从前瞻并进当季,不然标过想看的番一翻季就找不到
+  const yuc = enhData.upcoming
+  if (yuc?.season === currentSeason(now).yyyymm) for (const u of yuc.shows) if (!seen.has(u.id)) shows.push(fromYuc(u, bd, enhData))
+
   return shows
+}
+
+/**
+ * 套上本机校正。编辑器管的字段整份以本机为准;它不管的逐集记录沿用站点的,
+ * 但用户改动过的先行 / 锚点范围内除外,否则站点的记录会反过来压住用户的改动。
+ */
+export function withOverride(show: Show, own: AirFix | undefined): Show {
+  if (!own) return show
+  const site = show.airFix
+  const epDates = { ...site?.epDates, ...own.epDates }
+  const same = (a?: string, b?: string) => a === b || (!!a && !!b && Date.parse(a) === Date.parse(b))
+  const drop = (hit: (ep: number) => boolean) => {
+    for (const k of Object.keys(site?.epDates ?? {})) if (hit(Number(k)) && !own.epDates?.[k]) delete epDates[k]
+  }
+  if (own.anchorEp != null && (own.anchorEp !== site?.anchorEp || !same(own.anchorAt, site?.anchorAt))) drop((ep) => ep >= own.anchorEp!)
+  if (own.advanceEps && (own.advanceEps !== site?.advanceEps || !same(own.advanceAt, site?.advanceAt))) drop((ep) => ep <= own.advanceEps!)
+  return { ...show, airFix: { ...own, epDates: Object.keys(epDates).length ? epDates : undefined } }
 }

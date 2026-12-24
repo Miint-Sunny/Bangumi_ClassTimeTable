@@ -40,7 +40,7 @@ export interface Show {
   end?: number // 完结时刻(epoch ms),0 = 未完结
   periodDays: number // 放送周期(天),周番 7
   broadcastAt?: number // bangumi-data broadcast 锚点:长篇换档后相位比 begin 准(柯南 begin 是 1996 年周一档)
-  region?: string // 产地:undefined=实锤日本;'cn' 中国;'unknown' 拿不准(不硬归类);其余海外区码
+  region?: string // 产地:undefined=有依据的日本作品;'cn' 中国;'unknown' 没有依据;其余海外区码
   epsTotal?: number // 总集数(来自 /v0/subjects,懒加载)
   summary?: string
   officialSite?: string
@@ -53,7 +53,7 @@ export interface Show {
   airFix?: AirFix // 放送校正(enhance.json 默认,本机 overrides 优先)
   // 前瞻页(下季新番:yuc 新番表骨架 + bgm 条目富化)
   upcoming?: boolean
-  firstAirDate?: string // 首播日 YYYY-MM-DD(JST 日历日;没有精确时刻时用)
+  firstAirDate?: string // 首播日 YYYY-MM-DD(JST 日历日;没有精确时刻时用,归档包里也有)
   airHint?: string // yuc 的放送文字原文,如 "10/3周六深夜"
   web?: boolean // 网络放送(无固定电视档)
   wish?: number // bgm 想看人数(期待度)
@@ -80,6 +80,7 @@ export interface Tracking {
   watched: Record<number, number> // subject id → 看到第几集
   rates: Record<number, number> // subject id → 我的评分 1~10(bgm 同一套语义)
   memos: Record<number, CollectMemo> // subject id → 标签/吐槽/可见性
+  owner?: string // 这份记录属于哪个 bgm 用户名;没连接过账号时为空
 }
 
 export interface Settings {

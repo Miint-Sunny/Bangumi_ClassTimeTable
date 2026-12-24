@@ -64,14 +64,17 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
       }
       return
     }
+    const move = (i: number) => {
+      setFocus(i)
+      menu.current?.querySelectorAll<HTMLElement>('.dd-opt')[i]?.scrollIntoView({ block: 'nearest' })
+    }
     const step = (d: number) => {
       let i = focus
       for (let n = 0; n < flat.length; n++) {
         i = (i + d + flat.length) % flat.length
         if (!flat[i].disabled) break
       }
-      setFocus(i)
-      menu.current?.querySelectorAll<HTMLElement>('.dd-opt')[i]?.scrollIntoView({ block: 'nearest' })
+      move(i)
     }
     switch (e.key) {
       case 'Escape':
@@ -88,11 +91,11 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
         break
       case 'Home':
         e.preventDefault()
-        setFocus(0)
+        move(0)
         break
       case 'End':
         e.preventDefault()
-        setFocus(flat.length - 1)
+        move(flat.length - 1)
         break
       case 'Enter':
       case ' ':

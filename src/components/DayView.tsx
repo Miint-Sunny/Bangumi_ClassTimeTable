@@ -1,7 +1,8 @@
 import { Fragment, useMemo } from 'react'
 import type { FriendsMap, Settings, Show, Tracking } from '../types'
-import { DAY_MS, displayTz, lateNightRef, pad, partsInZone, relTime, startOfDayInstant } from '../lib/time'
-import { epCountable, epTime, hasEnded, occurrencesBetween } from '../lib/schedule'
+import { addDays, airDay, dayNumber, hhmm, relTime } from '../lib/time'
+import { airings, firstAirDay } from '../lib/airings'
+import { epCountable, hasTime } from '../lib/schedule'
 import { fmtMDW, t } from '../lib/i18n'
 import ShowCard from './ShowCard'
 
@@ -40,55 +41,32 @@ export default function DayView({
   onDayOffset,
   onOpen,
 }: Props) {
-  const tz = displayTz(settings)
   const isToday = dayOffset === 0
   const relLabel = REL_DAY[dayOffset]
 
   const { rows, cells, unknown, dateLabel, nowEff, nowInDay } = useMemo(() => {
-    // "今天"按深夜表记的参照时刻归属:凌晨 cutoff 前仍算前一天
-    const dayBase = startOfDayInstant(lateNightRef(now, settings), tz) + dayOffset * DAY_MS
-    // 深夜表记下,一"天"是 cutoff 点 ~ 次日 cutoff 前(凌晨归前一天)
-    const lo = dayBase + settings.lateNightCutoff * 3600_000
-    const hi = lo + DAY_MS - 1
-
+    const today = airDay(now, settings) // 凌晨 cutoff 前仍算前一天
+    const day = addDays(today, dayOffset)
     const cells = new Map<number, Cell[]>()
-    const unknown: Show[] = []
-    const dayMid = dayBase + 12 * 3600_000
-    const targetWdJst = partsInZone(dayMid, 'Asia/Tokyo').wd
-
-    for (const show of shows) {
-      if (epTime(show, 1) === null) {
-        if (show.airWeekdayJst === targetWdJst) unknown.push(show)
-        continue
-      }
-      for (const o of occurrencesBetween(show, lo, hi)) {
-        if (hasEnded(show, now) && o.t > now) continue
-        const p = partsInZone(o.t, tz)
-        let m = p.hh * 60 + p.mm
-        if (p.hh < settings.lateNightCutoff) m += 1440
-        const list = cells.get(m) ?? []
-        list.push({ show, ep: o.ep, epEnd: o.epEnd, t: o.t, aired: o.t <= now })
-        cells.set(m, list)
-      }
+    for (const a of airings(shows, day, 1, settings, now)) {
+      const list = cells.get(a.day.minutes) ?? []
+      list.push({ show: a.show, ep: a.occ.ep, epEnd: a.occ.epEnd, t: a.occ.t, aired: a.aired })
+      cells.set(a.day.minutes, list)
     }
-    const rows = [...cells.keys()].sort((a, b) => a - b)
-
-    const p = partsInZone(dayMid, tz)
-    const np = partsInZone(now, tz)
-    let nowEff = np.hh * 60 + np.mm
-    if (np.hh < settings.lateNightCutoff) nowEff += 1440
-
     return {
-      rows,
+      rows: [...cells.keys()].sort((a, b) => a - b),
       cells,
-      unknown,
-      dateLabel: fmtMDW(p.mo, p.d, p.wd),
-      nowEff,
-      nowInDay: now >= lo && now <= hi,
+      // 什么时刻都不知道的,按来源标的星期(日本时间)列出来,和周视图放在同一天
+      unknown: shows.filter((s) => {
+        const first = hasTime(s) || s.airWeekdayJst !== day.wd ? null : firstAirDay(s, settings)
+        return !hasTime(s) && s.airWeekdayJst === day.wd && (!first || dayNumber(first) <= dayNumber(day))
+      }),
+      dateLabel: fmtMDW(day.mo, day.d, day.wd),
+      nowEff: today.minutes,
+      nowInDay: dayNumber(day) === dayNumber(today),
     }
-  }, [shows, now, tz, dayOffset, settings])
+  }, [shows, now, dayOffset, settings])
 
-  const fmtRow = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`
   const nowIdx = (() => {
     const i = rows.findIndex((m) => m > nowEff)
     return i === -1 ? rows.length : i
@@ -97,7 +75,7 @@ export default function DayView({
   const nowRow = (
     <>
       <div className="wg-now-time" title={t('当前时刻')}>
-        {fmtRow(nowEff)}
+        {hhmm(nowEff)}
       </div>
       <div className="wg-now" />
     </>
@@ -143,7 +121,7 @@ export default function DayView({
           return (
             <Fragment key={m}>
               {nowInDay && i === nowIdx && nowRow}
-              <div className={`wg-time${night ? ' night' : ''}`}>{fmtRow(m)}</div>
+              <div className={`wg-time${night ? ' night' : ''}`}>{hhmm(m)}</div>
               <div className={`wg-cell${night ? ' night' : ''}`}>
                 {list.map((c) => (
                   <ShowCard

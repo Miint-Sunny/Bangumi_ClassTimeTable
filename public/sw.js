@@ -2,16 +2,21 @@
    · /api/、/oauth/:完全不碰。讨论会房间每几秒轮询一次,登录和同步带着个人令牌,
      这些响应被缓存就会出现"票慢一拍、房间关了还显示开着、换号后看到上一个人的数据"。
    · /assets/:文件名带内容哈希,内容不会变 → 缓存优先。
-   · 其余(页面、每日数据):网络优先,3 秒没回来或断网才用缓存。 */
-const CACHE = 'btt-v2'
+   · 其余(页面、每日数据):网络优先,3 秒没回来或断网才用缓存。
+   · 页面只有一个,一律存成不带参数的首页:登录回调的网址里有一次性授权码,不能留在缓存里。 */
+const CACHE = 'btt-v3'
 const SLOW_MS = 3000
 
-self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('install', (e) => {
+  self.skipWaiting()
+  e.waitUntil(precache().catch(() => {})) // 装不全也不妨碍使用,之后在线打开会补上
+})
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      // 只清自己的旧版本:镜像站和同一域名下的其他应用共用一处缓存
+      .then((keys) => Promise.all(keys.filter((k) => /^btt-v\d+$/.test(k) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })
@@ -23,6 +28,18 @@ self.addEventListener('fetch', (e) => {
   if (path.startsWith('/api/') || path.startsWith('/oauth/')) return
   e.respondWith(path.startsWith('/assets/') ? assetFirst(e) : networkFirst(e))
 })
+
+/** 首次打开时页面已经载入完,之后才装上这里:把首页、它引用的脚本样式和课表数据补存一份,马上断网也打得开 */
+async function precache() {
+  const cache = await caches.open(CACHE)
+  const home = self.registration.scope
+  const page = await fetch(home)
+  if (!page.ok) return
+  const html = await page.clone().text()
+  await cache.put(home, page)
+  const files = [...html.matchAll(/(?:src|href)="(\.?\/?assets\/[^"]+)"/g)].map((m) => m[1])
+  await Promise.all([...files, 'data/live.json', 'data/enhance.json', 'data/seasons.json'].map((f) => cache.add(new URL(f, home).href).catch(() => {})))
+}
 
 async function assetFirst(e) {
   const cache = await caches.open(CACHE)
@@ -42,12 +59,13 @@ async function keep(cache, req, resp) {
 
 async function networkFirst(e) {
   const cache = await caches.open(CACHE)
+  const key = e.request.mode === 'navigate' ? self.registration.scope : e.request
   const net = fetch(e.request).then((r) => {
-    if (r.ok) e.waitUntil(cache.put(e.request, r.clone()).catch(() => {}))
+    if (r.ok) e.waitUntil(cache.put(key, r.clone()).catch(() => {}))
     return r
   })
   e.waitUntil(net.catch(() => {}))
-  const hit = await cache.match(e.request)
+  const hit = await cache.match(key)
   if (!hit) return net.catch(() => offline())
   const slow = new Promise((ok) => setTimeout(() => ok(hit), SLOW_MS))
   return Promise.race([net.catch(() => hit), slow])

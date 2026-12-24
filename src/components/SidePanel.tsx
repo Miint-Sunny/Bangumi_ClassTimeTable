@@ -1,10 +1,11 @@
-import { useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
 import type { SubjectInfo } from '../lib/api'
-import { airedEps, behindCount, continuity } from '../lib/progress'
-import { epLabel, hasEnded, nextEpisode, occurrencesBetween } from '../lib/schedule'
+import { airedEps, behindCount, continuity, isTracked } from '../lib/progress'
+import { epCountable, epLabel, nextEpisode } from '../lib/schedule'
 import { MIN_VOTES, fmtVotes, weightedScore } from '../lib/score'
-import { DAY_MS, dayOrder, lateNightRef, pad, partsInZone, relTime, slotFor, startOfDayInstant } from '../lib/time'
+import { addDays, airDay, dayOrder, hhmm, pad, partsInZone, relTime, slotFor } from '../lib/time'
+import { airings, clashes } from '../lib/airings'
 import { displayName, monthTitle, t, wdFull, wdShort } from '../lib/i18n'
 import { DetailBody } from './DetailModal'
 import { Cover, epMark, epShort } from './ShowCard'
@@ -15,6 +16,7 @@ const MAX_WIDTH = 900
 interface Props {
   openShow: Show | null
   shows: Show[]
+  carried: Show[] // 前两季还没看完的,只进补番清单
   tracking: Tracking
   settings: Settings
   now: number
@@ -34,6 +36,7 @@ interface Props {
   onSetWatched: (id: number, n: number) => void
   onSetRate: (id: number, rate: number) => void
   onSetMemo: (id: number, memo: CollectMemo) => void
+  stored: boolean
   onSetOverride: (id: number, fix: AirFix | null) => void
   onSubjectInfo: (info: SubjectInfo) => void
   onClose: () => void
@@ -48,17 +51,30 @@ export default function SidePanel(props: Props) {
   const onGripDown = (e: ReactPointerEvent) => {
     e.preventDefault()
     const right = ref.current?.getBoundingClientRect().right ?? e.clientX + width
-    const move = (ev: PointerEvent) => setDragW(Math.min(MAX_WIDTH, Math.max(140, right - ev.clientX)))
-    const up = (ev: PointerEvent) => {
+    const id = e.pointerId // 只认这一根手指
+    const move = (ev: PointerEvent) => ev.pointerId === id && setDragW(Math.min(MAX_WIDTH, Math.max(140, right - ev.clientX)))
+    const stop = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
       setDragW(null)
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      stop()
       const w = right - ev.clientX
       onResizeEnd(w < MIN_WIDTH ? null : Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, w))))
     }
+    const cancel = (ev: PointerEvent) => ev.pointerId === id && stop() // 手势被系统打断:不改宽度
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
   }
+
+  // 换一部番、关掉详情:从头看起
+  useLayoutEffect(() => {
+    ref.current?.scrollTo(0, 0)
+  }, [openShow?.id])
 
   const willCollapse = dragW !== null && dragW < MIN_WIDTH
 
@@ -83,6 +99,7 @@ export default function SidePanel(props: Props) {
           onSetWatched={props.onSetWatched}
           onSetRate={props.onSetRate}
           onSetMemo={props.onSetMemo}
+          stored={props.stored}
           onSetOverride={props.onSetOverride}
           onSubjectInfo={props.onSubjectInfo}
           onTag={props.onTag}
@@ -105,24 +122,20 @@ function DashBody(props: Props) {
     return st === 'watching' || st === 'wish'
   })
 
-  // 撞档:追番中同一时段(周几+时刻)有两部以上
+  // 撞档:当季看接下来两周实际会不会同时放出;下季还没开播,按常规档位预告
   const conflicts = (() => {
-    const map = new Map<string, Show[]>()
+    if (archive) return []
+    if (!preview) return clashes(tracked, settings, now)
+    const map = new Map<string, { day: number; minutes: number; shows: Show[] }>()
     for (const s of tracked) {
-      const slot = slotFor(s, settings, archive ? undefined : now)
+      const slot = slotFor(s, settings, now)
       if (!slot.known) continue
       const k = `${slot.day}:${slot.minutes}`
-      const list = map.get(k) ?? []
-      list.push(s)
-      map.set(k, list)
+      const g = map.get(k) ?? { day: slot.day, minutes: slot.minutes, shows: [] }
+      g.shows.push(s)
+      map.set(k, g)
     }
-    return [...map.entries()]
-      .filter(([, v]) => v.length >= 2)
-      .map(([k, v]) => {
-        const [day, minutes] = k.split(':').map(Number)
-        return { day, minutes, shows: v }
-      })
-      .sort((a, b) => a.day - b.day || a.minutes - b.minutes)
+    return [...map.values()].filter((g) => g.shows.length >= 2).sort((a, b) => a.day - b.day || a.minutes - b.minutes)
   })()
 
   // 共同追番:我在追 × 好友公开在看
@@ -141,10 +154,21 @@ function DashBody(props: Props) {
   })()
 
   // 不再按条数截断:清单在限高滚动区里完整可见(欠得多的番不会凭空消失)
-  const behindList = shows
+  // 正在点「+1 / 补齐」时顺序先不动:一换位,连点的第二下就落到另一部上了
+  const [held, setHeld] = useState<number[] | null>(null)
+  const release = useRef(0)
+  useEffect(() => () => window.clearTimeout(release.current), [])
+  const behindList = [...shows, ...props.carried]
     .map((s) => ({ s, behind: behindCount(s, tracking, now) }))
-    .filter((x) => x.behind > 0)
-    .sort((a, b) => b.behind - a.behind)
+    .filter((x) => x.behind > 0 || held?.includes(x.s.id))
+    .sort((a, b) => (held ? held.indexOf(a.s.id) - held.indexOf(b.s.id) : b.behind - a.behind))
+  const idle = tracked.length === 0 && behindList.length === 0 // 没在追的,也没有上一季欠下的
+  const bump = (id: number, ep: number) => {
+    setHeld(behindList.map((x) => x.s.id))
+    window.clearTimeout(release.current)
+    release.current = window.setTimeout(() => setHeld(null), 2500)
+    onSetWatched(id, ep)
+  }
 
   const upcoming = tracked
     .map((s) => ({ s, nx: nextEpisode(s, now) }))
@@ -189,8 +213,8 @@ function DashBody(props: Props) {
   }
 
   return (
-    <div className={`dash${tracked.length > 0 ? ' quad' : ''}`}>
-      {tracked.length === 0 ? (
+    <div className={`dash${idle ? '' : ' quad'}`}>
+      {idle ? (
         <>
           <div className="dash-hint">
             {t('点击课表里的番剧卡片,详情会在这里展开。')}
@@ -211,7 +235,7 @@ function DashBody(props: Props) {
           <div className={`dm-sec cap sec-backlog${grown.backlog ? ' grow' : ''}`}>
             <div className="sec-t">
               {t('补番清单')}
-              {behindList.length > 0 ? t('(欠 {n} 集)', { n: behindList.reduce((a, x) => a + x.behind, 0) }) : ''}
+              {behindList.some((x) => x.behind > 0) ? t('(欠 {n} 集)', { n: behindList.reduce((a, x) => a + x.behind, 0) }) : ''}
               {behindList.length > 0 && growBtn('backlog')}
             </div>
             {behindList.length === 0 ? (
@@ -229,11 +253,11 @@ function DashBody(props: Props) {
                       <span className="prog">
                         {watched}/{aired}
                       </span>
-                      <span className="behind">-{behind}</span>
-                      <button className="mini" title={t('看了一集')} onClick={() => onSetWatched(s.id, watched + 1)}>
+                      <span className="behind">{behind > 0 ? `-${behind}` : '✓'}</span>
+                      <button className="mini" title={t('看了一集')} disabled={behind === 0} onClick={() => bump(s.id, watched + 1)}>
                         +1
                       </button>
-                      <button className="mini" title={t('补到已播')} onClick={() => onSetWatched(s.id, aired ?? watched)}>
+                      <button className="mini" title={t('补到已播')} disabled={behind === 0} onClick={() => bump(s.id, aired ?? watched)}>
                         {t('补齐')}
                       </button>
                     </div>
@@ -258,7 +282,7 @@ function DashBody(props: Props) {
                     <a href="#" className="nm" onClick={openLink(s.id)} title={displayName(s)}>
                       {displayName(s)}
                     </a>
-                    <span className="ep">{epLabel(nx)}</span>
+                    <span className="ep">{epCountable(s, nx.t) ? epLabel(nx) : ''}</span>
                   </div>
                 ))}
               </div>
@@ -273,7 +297,7 @@ function DashBody(props: Props) {
           {conflicts.map((c) => (
             <div key={`${c.day}:${c.minutes}`} className="conflict-group">
               <div className="cg-when">
-                {wdFull(c.day)} {pad(Math.floor(c.minutes / 60))}:{pad(c.minutes % 60)}
+                {wdFull(c.day)} {hhmm(c.minutes)}
               </div>
               {c.shows.map((s) => {
                 const behind = behindCount(s, tracking, now)
@@ -338,26 +362,20 @@ function DashBody(props: Props) {
 }
 
 /** 今天更新:还没有追番记录时最有用的一块;日视图左边已经是今天,不重复 */
-function TodayList({ shows, settings, now, tz, onOpen }: Props) {
-  const dayStart = startOfDayInstant(lateNightRef(now, settings), tz) + settings.lateNightCutoff * 3600_000
-  const list = shows
-    .flatMap((s) => occurrencesBetween(s, dayStart, dayStart + DAY_MS - 1).map((o) => ({ s, o })))
-    .filter(({ s, o }) => o.t <= now || !hasEnded(s, now))
-    .sort((a, b) => a.o.t - b.o.t)
+function TodayList({ shows, settings, now, onOpen }: Props) {
+  const list = airings(shows, airDay(now, settings), 1, settings, now)
   if (list.length === 0) return null
   return (
     <div className="dm-sec">
       <div className="sec-t">
         {t('今天更新')} · {t('{n} 部', { n: list.length })}
       </div>
-      {list.map(({ s, o }) => {
-        const p = partsInZone(o.t, tz)
-        const hh = p.hh < settings.lateNightCutoff ? p.hh + 24 : p.hh
+      {list.map(({ show: s, occ: o, day, aired }) => {
         const mark = epMark(s, o)
         return (
-          <button key={`${s.id}-${o.ep}`} className={`today-row${o.t <= now ? ' past' : ''}`} onClick={() => onOpen(s.id)}>
+          <button key={`${s.id}-${o.ep}`} className={`today-row${aired ? ' past' : ''}`} onClick={() => onOpen(s.id)}>
             <span className="when">
-              {pad(hh)}:{pad(p.mm)}
+              {hhmm(day.minutes)}
             </span>
             <Cover show={s} />
             <span className="nm">{displayName(s)}</span>
@@ -421,34 +439,17 @@ function TopRated(props: Props & { openLink: (id: number) => (e: MouseEvent) => 
 }
 
 /** 迷你月历:追番的更新日打点,点日期跳到日视图 */
-function MiniCal({ shows, tracking, settings, now, tz, view, dayCursor, onJumpDay }: Props) {
-  // "今天"与跳转偏移都按深夜表记的参照时刻,和日视图保持同一套日界
-  const ref = lateNightRef(now, settings)
-  const todayStart = startOfDayInstant(ref, tz)
-  const p = partsInZone(ref, tz)
+function MiniCal({ shows, tracking, settings, now, view, dayCursor, onJumpDay }: Props) {
+  const p = airDay(now, settings) // 和日视图保持同一套日界
   const daysInMonth = new Date(Date.UTC(p.y, p.mo, 0)).getUTCDate()
   const firstOffset = -(p.d - 1) // 本月 1 号相对今天的偏移
   const headWds = dayOrder(settings.weekStart)
-  const firstWd = partsInZone(todayStart + firstOffset * DAY_MS + 12 * 3600_000, tz).wd
-  const lead = (firstWd - headWds[0] + 7) % 7
+  const first = addDays(p, firstOffset)
+  const lead = (first.wd - headWds[0] + 7) % 7
 
   // 追番更新日打点
-  const tracked = shows.filter((s) => {
-    const st = tracking.status[s.id]
-    return st === 'watching' || st === 'wish'
-  })
-  const dots = new Set<number>()
-  if (tracked.length > 0) {
-    const cutoff = settings.lateNightCutoff * 3600_000
-    const lo = todayStart + firstOffset * DAY_MS + cutoff
-    const hi = lo + daysInMonth * DAY_MS
-    for (const s of tracked) {
-      for (const o of occurrencesBetween(s, lo, hi)) {
-        const op = partsInZone(o.t - cutoff, tz)
-        if (op.mo === p.mo) dots.add(op.d)
-      }
-    }
-  }
+  const tracked = shows.filter((s) => isTracked(tracking, s.id))
+  const dots = new Set(airings(tracked, first, daysInMonth, settings, now).map((a) => a.day.d))
 
   const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)]
   while (cells.length % 7 !== 0) cells.push(null)

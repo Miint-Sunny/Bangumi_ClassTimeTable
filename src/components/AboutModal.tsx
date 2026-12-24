@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
 import { getLang, t, type Lang } from '../lib/i18n'
+import { useEscape } from '../lib/keys'
 
 const REPO = 'https://github.com/Miint-Sunny/Bangumi_ClassTimeTable'
 
@@ -258,11 +258,7 @@ const CHANGELOG: LogEntry[] = [
 declare const __APP_VERSION__: string
 
 export default function AboutModal({ onClose }: { onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose)
 
   const lang = getLang()
 

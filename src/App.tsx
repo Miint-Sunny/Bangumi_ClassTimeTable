@@ -1,36 +1,28 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import type { AirFix, BgmAccount, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from './types'
-import { cachedSubject, fetchCalendar, fetchSubject, fetchUserWatching, type CalItem, type SubjectInfo } from './lib/api'
-import {
-  BgmAuthError,
-  STATUS_TO_TYPE,
-  clearPullCache,
-  clearQueue,
-  drainQueue,
-  enqueuePush,
-  loadAccount,
-  mergeRemote,
-  pullCollections,
-  queuedIds,
-  saveAccount,
-  verifyToken,
-} from './lib/bgm'
-import { beginOauthLogin, completeOauthLogin, fetchOauthConf, refreshIfNeeded, type OauthConf } from './lib/oauth'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import type { AirFix, FriendsMap, Settings, Show } from './types'
+import { cachedSubject, fetchCalendar, fetchSubject, type CalItem, type SubjectInfo } from './lib/api'
+import { verifyToken } from './lib/bgm'
+import { SyncEngine } from './lib/sync'
+import { beginOauthLogin, completeOauthLogin, fetchOauthConf, type OauthConf } from './lib/oauth'
+import { FriendError, fetchFriendWatching } from './lib/friends'
+import { useKeys } from './lib/keys'
 import { withViewTransition } from './lib/anim'
-import { LANGS, setLang, t, type Lang } from './lib/i18n'
+import { LANGS, displayName, setLang, t, type Lang } from './lib/i18n'
 import Dropdown from './components/Dropdown'
 import ErrorBoundary from './components/ErrorBoundary'
+import Notice from './components/Notice'
 import PageNav, { type NavKey } from './components/PageNav'
 import { appendLog, diffTracking } from './lib/log'
 import { fetchBangumiData } from './lib/bangumiData'
-import { buildShows, buildUpcoming, fetchEnhance, type Upcoming } from './lib/merge'
+import { buildShows, buildUpcoming, fetchEnhance, NO_ENHANCE, withOverride, type Upcoming } from './lib/merge'
+import { daysToPremiere } from './lib/airings'
 import { behindCount, continuity, isTracked, type Continuity } from './lib/progress'
 import { hasEnded } from './lib/schedule'
 import { weightedScore } from './lib/score'
-import { currentSeason, displayTz, partsInZone, seasonStartInstant } from './lib/time'
+import { airDay, currentSeason, displayTz, seasonStartInstant } from './lib/time'
 import { fetchSeasonList, fetchSeasonPack, fmtSeason, fmtSeasonShort, seasonMonthOf, seasonStartOf } from './lib/seasons'
 import { buildIcs, downloadIcs } from './lib/ics'
-import { loadPersisted, savePersisted, type RegionClass } from './lib/store'
+import { DEFAULT_FILTERS, LocalStore, THEMES, type FilterPrefs, type RegionClass } from './lib/store'
 import WeekView from './components/WeekView'
 import DayView from './components/DayView'
 import MonthView, { type MonthCursor } from './components/MonthView'
@@ -111,13 +103,6 @@ const REP_OPTS: { v: number; label: string }[] = [
   { v: 7.5, label: '≥7.5' },
 ]
 
-const THEMES: [Settings['theme'], string][] = [
-  ['bgm-dark', 'Bangumi深色'],
-  ['dark', '深色'],
-  ['contrast', '高对比深色'],
-  ['light', '白色'],
-]
-
 type Page = 'timetable' | 'stats' | 'discuss' | 'join'
 const PAGE_HASH: Record<Page, string> = { timetable: '', stats: '#stats', discuss: '#discuss', join: '#join' }
 const pageOfHash = (): Page =>
@@ -125,15 +110,25 @@ const pageOfHash = (): Page =>
 /** 参会者链接 #join/房间码 */
 const joinCodeOfHash = () => /^#join\/([A-Za-z0-9]{6})$/.exec(location.hash)?.[1]?.toUpperCase() ?? ''
 
+const local = new LocalStore()
+const patchSettings = (patch: Partial<Settings>) => local.update({ settings: { ...local.get().settings, ...patch } })
+const patchFilters = (patch: Partial<FilterPrefs>) => local.update({ filters: { ...local.get().filters, ...patch } })
+/** 多选项:至少留一类,清空没有意义 */
+const toggled = <T,>(cur: T[], k: T): T[] => (!cur.includes(k) ? [...cur, k] : cur.length > 1 ? cur.filter((x) => x !== k) : cur)
+
 export default function App() {
-  const init = useRef(loadPersisted())
-  const [settings, setSettings] = useState<Settings>(init.current.settings)
+  const { settings, tracking, overrides, filters } = useSyncExternalStore(local.subscribe, local.get)
   setLang(settings.lang) // 渲染最上游设定语言,子组件的 t() 全部生效
-  const [tracking, setTracking] = useState<Tracking>(init.current.tracking)
-  const [overrides, setOverrides] = useState<Record<number, AirFix>>(init.current.overrides)
 
   const [shows, setShows] = useState<Show[] | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const showsRef = useRef(shows)
+  showsRef.current = shows
+  /** 已经读进来的任何一季里找这部番(套上本机校正) */
+  const findShow = useRef((_: number): Show | undefined => undefined)
+  // 加载失败按来源记:一个历史季打不开,不影响当季和别的季
+  const [errors, setErrors] = useState<Record<string, unknown>>({}) // 'live' 或归档季 YYYYMM
+  const [noEnhance, setNoEnhance] = useState(false) // 放送校正数据没读到
+  const packed = useRef(new Set<number>()) // 每日数据包里收过的条目:它没写的封面、集数,bgm 上当天也没有
   const [seasonSel, setSeasonSel] = useState<string>('live') // 'live' 或归档季 YYYYMM
   const [seasonList, setSeasonList] = useState<string[]>([])
   const [packs, setPacks] = useState<Record<string, Show[]>>({})
@@ -144,11 +139,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false) // 手机上搜索框平时收起
   // 筛选面板(搜索框左侧):范围多选 / 产地 / 口碑加权分下限 / 来源 / 题材,选择持久化
   const [advOpen, setAdvOpen] = useState(false)
-  const [contSel, setContSel] = useState<Continuity[]>(init.current.filters.cont)
-  const [regSel, setRegSel] = useState<RegionClass[]>(init.current.filters.reg)
-  const [repMin, setRepMin] = useState(init.current.filters.repMin)
-  const [srcSel, setSrcSel] = useState<string | null>(init.current.filters.src)
-  const [tagSel, setTagSel] = useState<string | null>(init.current.filters.tag)
+  const { cont: contSel, reg: regSel, repMin, src: srcSel, tag: tagSel } = filters
   const [openId, setOpenId] = useState<number | null>(null)
   const [dayCursor, setDayCursor] = useState(0) // 日/周/月游标提升到 App:迷你月历跳转 + 键盘翻页
   const [weekCursor, setWeekCursor] = useState(0)
@@ -161,24 +152,18 @@ export default function App() {
   const [nextUp, setNextUp] = useState<Upcoming | null>(null)
   const pageRef = useRef(page)
   const [friendsMap, setFriendsMap] = useState<FriendsMap>(new Map())
-  const [friendErrors, setFriendErrors] = useState<Record<string, string>>({})
+  const [friendErrors, setFriendErrors] = useState<Record<string, FriendError['kind']>>({})
   const [now, setNow] = useState(() => Date.now())
-  const [account, setAccount] = useState<BgmAccount | null>(() => loadAccount())
-  const [syncState, setSyncState] = useState<{ msg: string; busy: boolean }>({ msg: '', busy: false })
+  // 本机事件日志:改状态/加集数/打分记时间戳(未登录也有时间胶囊与节奏图)
+  const [engine] = useState(() => new SyncEngine(local, (prev, next) => appendLog(diffTracking(prev, next, findShow.current, Date.now()))))
+  const sync = useSyncExternalStore(engine.subscribe, engine.get)
+  const account = sync.account
   const [oauthConf, setOauthConf] = useState<OauthConf | null>(null)
-  const oauthRef = useRef<OauthConf | null>(null)
 
-  // ── 持久化 & 主题 ──────────────────────────────────────────────
   useEffect(() => {
-    savePersisted({
-      settings,
-      tracking,
-      overrides,
-      filters: { cont: contSel, reg: regSel, repMin, src: srcSel, tag: tagSel },
-    })
     document.documentElement.setAttribute('data-theme', settings.theme)
     document.documentElement.lang = settings.lang
-  }, [settings, tracking, overrides, contSel, regSel, repMin, srcSel, tagSel])
+  }, [settings.theme, settings.lang])
 
   // 主题切换时给全站颜色一个短暂的渐变窗口(首次挂载不做,避免开屏闪变)
   const themeAnimReady = useRef(false)
@@ -195,20 +180,6 @@ export default function App() {
       el.removeAttribute('data-theme-anim')
     }
   }, [settings.theme])
-
-  // ── 本机事件日志:改状态/加集数/打分记时间戳(未登录也有时间胶囊与节奏图)──
-  const skipLogRef = useRef(false)
-  const prevTrackingRef = useRef(tracking)
-  useEffect(() => {
-    const prev = prevTrackingRef.current
-    prevTrackingRef.current = tracking
-    if (skipLogRef.current) {
-      skipLogRef.current = false
-      return
-    }
-    appendLog(diffTracking(prev, tracking, shows, Date.now()))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracking])
 
   // ── 页面切换(#stats / #preview):进入子页 pushState,浏览器后退回课表 ──
   const gotoPage = useCallback((p: Page) => {
@@ -228,132 +199,46 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  // ── Bangumi 账号:令牌登录 + 双向同步 ───────────────────────────
-  const accountRef = useRef(account)
-  const trackingRef = useRef(tracking)
-  useEffect(() => {
-    accountRef.current = account
-    saveAccount(account)
-  }, [account])
-  useEffect(() => {
-    trackingRef.current = tracking
-  }, [tracking])
+  // ── Bangumi 账号:登录与同步都在 lib/sync.ts ─────────────────────
+  useEffect(() => engine.start(), [engine])
 
-  /** OAuth 令牌到期前静默续期;续不回来 → 标记失效。个人令牌原样通过。 */
-  const ensureFresh = useCallback(async (): Promise<BgmAccount | null> => {
-    const acc = accountRef.current
-    if (!acc || acc.invalid) return null
-    const fresh = await refreshIfNeeded(oauthRef.current, acc)
-    if (!fresh) {
-      setAccount({ ...acc, invalid: true })
-      setSyncState({ msg: t('登录已过期,请重新登录'), busy: false })
-      return null
-    }
-    if (fresh !== acc) {
-      accountRef.current = fresh // setAccount 的 effect 是异步的,先手动同步 ref
-      setAccount(fresh)
-    }
-    return fresh
-  }, [])
-
-  const drainTimer = useRef<number | null>(null)
-  const drainNow = useCallback(async () => {
-    const acc = await ensureFresh()
-    if (!acc) return
-    try {
-      await drainQueue(acc)
-    } catch (e) {
-      if (e instanceof BgmAuthError) setAccount((a) => (a ? { ...a, invalid: true } : a))
-    }
-  }, [ensureFresh])
-  const scheduleDrain = useCallback(() => {
-    if (drainTimer.current) window.clearTimeout(drainTimer.current)
-    drainTimer.current = window.setTimeout(drainNow, 1500)
-  }, [drainNow])
-
-  const syncingRef = useRef(false)
-  const doSync = useCallback(async (force = false) => {
-    if (syncingRef.current) return
-    syncingRef.current = true
-    const acc = await ensureFresh()
-    if (!acc) {
-      syncingRef.current = false
-      return
-    }
-    setSyncState((s) => ({ ...s, busy: true }))
-    try {
-      if (acc.mergedOnce) await drainQueue(acc) // 先推后拉,拉到的就包含本机改动
-      const remote = await pullCollections(acc, force)
-      const { tracking: merged, pushes } = mergeRemote(trackingRef.current, remote, !acc.mergedOnce, queuedIds())
-      skipLogRef.current = true // 同步合并不是本机操作,不进事件日志
-      setTracking(merged)
-      const pushIds = Object.keys(pushes)
-      for (const id of pushIds) enqueuePush(Number(id), pushes[Number(id)])
-      if (pushIds.length) await drainQueue(acc)
-      if (!acc.mergedOnce) setAccount((a) => (a ? { ...a, mergedOnce: true } : a))
-      const at = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-      setSyncState({
-        msg: t('已同步 {t}', { t: at }) + (pushIds.length ? t(' · 推回 {n} 条', { n: pushIds.length }) : ''),
-        busy: false,
-      })
-    } catch (e) {
-      if (e instanceof BgmAuthError) {
-        setAccount((a) => (a ? { ...a, invalid: true } : a))
-        setSyncState({ msg: t('令牌已失效,请重新连接'), busy: false })
-      } else {
-        setSyncState({ msg: t('同步失败:{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false })
+  const bgmLogin = useCallback(
+    async (token: string) => {
+      const me = await verifyToken(token.trim()) // 失败抛错,由设置页展示
+      try {
+        void engine.login({ token: token.trim(), ...me, mergedOnce: false })
+      } catch (e) {
+        engine.loginFailed(e)
       }
-    } finally {
-      syncingRef.current = false
-    }
-  }, [ensureFresh])
-
-  useEffect(() => {
-    if (!account?.token || account.invalid) return
-    doSync()
-    const id = window.setInterval(() => doSync(), 30 * 60_000) // 拉取本身有 1h 缓存,间隔只是兜底
-    return () => window.clearInterval(id)
-  }, [account?.token, account?.invalid, doSync])
-
-  const bgmLogin = useCallback(async (token: string) => {
-    const me = await verifyToken(token.trim()) // 失败抛错,由设置页展示
-    setAccount({ token: token.trim(), ...me, mergedOnce: false })
-  }, [])
-
-  const bgmLogout = useCallback(() => {
-    const acc = accountRef.current
-    if (acc) clearPullCache(acc.username)
-    clearQueue()
-    setAccount(null) // 本机追番记录保留
-    setSyncState({ msg: '', busy: false })
-  }, [])
+    },
+    [engine],
+  )
 
   // OAuth(可选):读站点根目录 oauth.json;URL 带 ?code= 时完成一键登录
   useEffect(() => {
     let alive = true
     ;(async () => {
-      const conf = await fetchOauthConf()
+      const conf = await fetchOauthConf().catch(() => null)
       if (!alive) return
-      oauthRef.current = conf
       setOauthConf(conf)
       if (!conf) return
       try {
         const acc = await completeOauthLogin(conf)
-        if (acc && alive) setAccount(acc) // 触发首次双向合并
+        if (acc && alive) void engine.login(acc) // 触发首次双向合并
       } catch (e) {
         if (!alive) return
-        setSyncState({ msg: t('Bangumi 登录失败:{e}', { e: e instanceof Error ? e.message : String(e) }), busy: false })
+        engine.loginFailed(e)
         setShowSettings(true) // 让错误立刻可见
       }
     })()
     return () => {
       alive = false
     }
-  }, [])
+  }, [engine])
 
   const oauthLogin = useCallback(() => {
-    if (oauthRef.current) beginOauthLogin(oauthRef.current)
-  }, [])
+    if (oauthConf) beginOauthLogin(oauthConf)
+  }, [oauthConf])
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000)
@@ -366,8 +251,17 @@ export default function App() {
     let alive = true
     ;(async () => {
       try {
-        const [bd, enh] = await Promise.all([fetchBangumiData(), fetchEnhance()])
+        let missing = false
+        const [bd, enh] = await Promise.all([
+          fetchBangumiData(),
+          fetchEnhance().catch(() => {
+            missing = true
+            return NO_ENHANCE
+          }),
+        ])
         if (!alive) return
+        setNoEnhance(missing || bd.byId.size === 0) // 排期数据整个没有,时刻全靠星期,同样要说明
+        packed.current = new Set(Object.keys(bd.subjects).map(Number))
         const put = (cal: CalItem[]) =>
           setShows((prev) => {
             const known = new Map((prev ?? []).map((s) => [s.id, s]))
@@ -385,7 +279,7 @@ export default function App() {
           if (!bd.calendar?.length) throw e
         }
       } catch (e) {
-        if (alive) setLoadError(e instanceof Error ? e.message : String(e))
+        if (alive) setErrors((x) => ({ ...x, live: e }))
       }
     })()
     fetchSeasonList().then((list) => alive && setSeasonList(list))
@@ -395,25 +289,29 @@ export default function App() {
   }, [])
 
   // ── 归档季数据包(静态文件,按需加载) ────────────────────────────
+  const wantPack = useRef(new Set<string>()) // 正在取的
+  const loadPack = useCallback((season: string) => {
+    if (wantPack.current.has(season)) return
+    wantPack.current.add(season)
+    setErrors(({ [season]: _, ...rest }) => rest)
+    fetchSeasonPack(season)
+      .then((list) => setPacks((p) => ({ ...p, [season]: list })))
+      .catch((e) => {
+        wantPack.current.delete(season)
+        setErrors((x) => ({ ...x, [season]: e }))
+      })
+  }, [])
   useEffect(() => {
-    if (seasonSel === 'live' || packs[seasonSel] || seasonSel === nextUp?.season) return
-    let alive = true
-    fetchSeasonPack(seasonSel)
-      .then((list) => alive && setPacks((p) => ({ ...p, [seasonSel]: list })))
-      .catch((e) => alive && setLoadError(e instanceof Error ? e.message : String(e)))
-    return () => {
-      alive = false
-    }
-  }, [seasonSel, packs, nextUp?.season])
+    if (seasonSel !== 'live' && seasonSel !== nextUp?.season) loadPack(seasonSel)
+  }, [seasonSel, nextUp?.season, loadPack])
 
-  // ── 背景补全:每日数据包里没有的(刚上放送表、数据包缺失),懒拉 bgm 条目 ──
-  // 集数只替在追的问:下季番大多还没写集数,逐条去问也是白问
+  // ── 背景补全:每日数据包里没收的(当天刚上放送表、数据包缺失),懒拉 bgm 条目 ──
+  // 收了但缺集数的不问:打包时刚问过,bgm 上也没有。集数只替在追的问。
   const enriched = useRef(new Set<number>())
   useEffect(() => {
-    if (!shows) return
     const mine = (s: Show) => isTracked(tracking, s.id)
-    const targets = shows
-      .filter((s) => (!s.image || (!s.epsTotal && mine(s))) && !enriched.current.has(s.id))
+    const targets = (showsRef.current ?? [])
+      .filter((s) => (!s.image || (!s.epsTotal && mine(s))) && !packed.current.has(s.id) && !enriched.current.has(s.id))
       .sort((a, b) => Number(mine(b)) - Number(mine(a))) // 在追的先补
     if (targets.length === 0) return
     let alive = true
@@ -424,10 +322,9 @@ export default function App() {
         if (!hit && ++asked > 40) continue
         enriched.current.add(t.id)
         try {
-          const info = hit ?? (await fetchSubject(t.id))
-          if (!alive) return
-          applySubjectInfo(info)
+          applySubjectInfo(hit ?? (await fetchSubject(t.id))) // 途中改了收藏、这一轮作废了,取到的照样用上
         } catch {}
+        if (!alive) return
         if (!hit) await new Promise((r) => setTimeout(r, 120))
       }
     })()
@@ -435,7 +332,7 @@ export default function App() {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shows === null, tracking.status])
+  }, [shows?.length, tracking.status]) // 条目本身补全了不重跑,多了、少了才重跑
 
   const applySubjectInfo = useCallback((info: SubjectInfo) => {
     const patch = (s: Show): Show =>
@@ -452,6 +349,7 @@ export default function App() {
         : s
     setShows((prev) => (prev ? prev.map(patch) : prev))
     setNextUp((prev) => (prev?.shows.some((s) => s.id === info.id) ? { ...prev, shows: prev.shows.map(patch) } : prev))
+    setPacks((prev) => Object.fromEntries(Object.entries(prev).map(([k, list]) => [k, list.some((s) => s.id === info.id) ? list.map(patch) : list])))
   }, [])
 
 
@@ -460,14 +358,15 @@ export default function App() {
     let alive = true
     if (settings.friends.length === 0) {
       setFriendsMap(new Map())
+      setFriendErrors({})
       return
     }
     ;(async () => {
       const map: FriendsMap = new Map()
-      const errs: Record<string, string> = {}
+      const errs: Record<string, FriendError['kind']> = {}
       for (const user of settings.friends) {
         try {
-          const cols = await fetchUserWatching(user)
+          const cols = await fetchFriendWatching(user)
           for (const c of cols) {
             let m = map.get(c.subjectId)
             if (!m) {
@@ -477,7 +376,7 @@ export default function App() {
             m.set(user, { ep: c.ep, updatedAt: c.updatedAt })
           }
         } catch (e) {
-          errs[user] = e instanceof Error && e.message.includes('404') ? '用户不存在或收藏不公开' : '拉取失败'
+          errs[user] = e instanceof FriendError ? e.kind : 'network'
         }
         if (!alive) return
       }
@@ -503,24 +402,23 @@ export default function App() {
   const upcomingSel = !!upcoming && seasonSel === upcoming.season
   const archive = seasonSel !== 'live' && !upcomingSel
   const seasonStart = seasonSel !== 'live' ? seasonStartOf(seasonSel) : seasonStartInstant(now)
-  const daysToSeason = Math.ceil((seasonStart - now) / 86400_000)
+  const premiereIn = useMemo(() => (upcomingSel ? daysToPremiere(previewShows, settings, now) : null), [upcomingSel, previewShows, settings, now])
   const baseShows = upcomingSel ? previewShows : archive ? (packs[seasonSel] ?? null) : shows
 
   // 下季新番里每日数据包还没带上封面 / 想看人数的,进到那一季才逐条懒拉(7 天缓存)
   const enrichedUp = useRef(new Set<number>())
   useEffect(() => {
     if (!upcomingSel && page !== 'discuss') return
-    const targets = previewShows.filter((s) => (!s.image || s.wish === undefined) && !enrichedUp.current.has(s.id))
+    const targets = previewShows.filter((s) => (!s.image || s.wish === undefined) && !packed.current.has(s.id) && !enrichedUp.current.has(s.id))
     if (targets.length === 0) return
     let alive = true
     ;(async () => {
       for (const s of targets) {
         enrichedUp.current.add(s.id)
         try {
-          const info = await fetchSubject(s.id)
-          if (!alive) return
-          applySubjectInfo(info)
+          applySubjectInfo(await fetchSubject(s.id))
         } catch {}
+        if (!alive) return
         await new Promise((r) => setTimeout(r, 120))
       }
     })()
@@ -530,18 +428,38 @@ export default function App() {
   }, [upcomingSel, page, previewShows.length, applySubjectInfo])
 
   const effShows = useMemo(
-    () => (baseShows ? baseShows.map((s) => (overrides[s.id] ? { ...s, airFix: overrides[s.id] } : s)) : null),
+    () => (baseShows ? baseShows.map((s) => withOverride(s, overrides[s.id])) : null),
     [baseShows, overrides],
   )
 
+  // 换季后上两季没看完的,从归档包补进补番清单:不然季度一翻,欠的集就看不见了
+  const owedElsewhere = useMemo(() => {
+    if (!shows) return false
+    const here = new Set(shows.map((s) => s.id))
+    return Object.keys(tracking.status).some((id) => tracking.status[Number(id)] === 'watching' && !here.has(Number(id)))
+  }, [shows, tracking.status])
+  const recent = useMemo(() => seasonList.filter((s) => s < season.yyyymm).sort().slice(-2).reverse(), [seasonList, season.yyyymm])
+  useEffect(() => {
+    if (seasonSel === 'live' && owedElsewhere) recent.forEach(loadPack)
+  }, [seasonSel, owedElsewhere, recent, loadPack])
+  const carried = useMemo(() => {
+    if (seasonSel !== 'live' || !shows) return NO_SHOWS
+    const seen = new Set(shows.map((s) => s.id))
+    return recent
+      .flatMap((k) => packs[k] ?? [])
+      .filter((s) => tracking.status[s.id] === 'watching' && !seen.has(s.id) && seen.add(s.id))
+      .map((s) => withOverride(s, overrides[s.id]))
+  }, [seasonSel, shows, recent, packs, tracking.status, overrides])
+
   const setOverride = useCallback((id: number, fix: AirFix | null) => {
-    setOverrides((o) => {
-      const next = { ...o }
-      if (fix === null) delete next[id]
-      else next[id] = fix
-      return next
-    })
+    const overrides = { ...local.get().overrides }
+    if (fix === null) delete overrides[id]
+    else overrides[id] = fix
+    local.update({ overrides })
   }, [])
+
+  // 整季都没有产地资料(归档包)时不按产地筛,否则取消过「未知」的人会看到一张空表
+  const hasRegions = useMemo(() => !!effShows?.some((s) => s.region !== 'unknown'), [effShows])
 
   // ── 过滤 ───────────────────────────────────────────────────────
   const visibleShows = useMemo(() => {
@@ -553,7 +471,7 @@ export default function App() {
       if (filter === 'watching' && st !== 'watching') return false
       if (filter === 'wish' && st !== 'wish') return false
       if (!contSel.includes(continuity(s, seasonStart))) return false
-      if (!regSel.includes(regionClass(s.region))) return false
+      if (hasRegions && !regSel.includes(regionClass(s.region))) return false
       if (repMin > 0) {
         const w = weightedScore(s.score, s.ratingTotal)
         if (w === undefined || w < repMin) return false
@@ -566,7 +484,7 @@ export default function App() {
       }
       return true
     })
-  }, [effShows, filter, query, tracking.status, seasonStart, contSel, regSel, repMin, srcSel, tagSel])
+  }, [effShows, hasRegions, filter, query, tracking.status, seasonStart, contSel, regSel, repMin, srcSel, tagSel])
 
   // 筛选面板的 facet 统计(基于未过滤全集,数量不随选择跳动)
   const facets = useMemo(() => {
@@ -581,43 +499,18 @@ export default function App() {
       for (const t of s.tags ?? []) tags.set(t, (tags.get(t) ?? 0) + 1)
     }
     const desc = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])
-    return { cont, reg, src: desc(src), tags: desc(tags).slice(0, 24) }
-  }, [effShows, seasonStart])
+    // 选中的一定列出来,哪怕这一季一部都没有、或排在 24 名以外:不然看不出是哪一项挡住了,也没法单独取消
+    const withSel = (list: [string, number][], sel: string | null, all: Map<string, number>) =>
+      sel && !list.some(([k]) => k === sel) ? [...list, [sel, all.get(sel) ?? 0] as [string, number]] : list
+    return { cont, reg, src: withSel(desc(src), srcSel, src), tags: withSel(desc(tags).slice(0, 24), tagSel, tags) }
+  }, [effShows, seasonStart, srcSel, tagSel])
 
   const advCount =
-    (contSel.length < 3 ? 1 : 0) +
-    (regSel.length < 4 ? 1 : 0) +
+    (contSel.length < DEFAULT_FILTERS.cont.length ? 1 : 0) +
+    (hasRegions && regSel.length < DEFAULT_FILTERS.reg.length ? 1 : 0) +
     (repMin > 0 ? 1 : 0) +
     (srcSel ? 1 : 0) +
     (tagSel ? 1 : 0)
-
-  const toggleCont = useCallback((k: Continuity) => {
-    setContSel((cur) => {
-      if (cur.includes(k)) {
-        const next = cur.filter((x) => x !== k)
-        return next.length > 0 ? next : cur // 至少留一类,清空没有意义
-      }
-      return [...cur, k]
-    })
-  }, [])
-
-  const toggleReg = useCallback((k: RegionClass) => {
-    setRegSel((cur) => {
-      if (cur.includes(k)) {
-        const next = cur.filter((x) => x !== k)
-        return next.length > 0 ? next : cur // 至少留一类
-      }
-      return [...cur, k]
-    })
-  }, [])
-
-  const clearAdv = useCallback(() => {
-    setContSel(['new', 'carry', 'long'])
-    setRegSel(['jp', 'cn', 'other', 'unknown'])
-    setRepMin(0)
-    setSrcSel(null)
-    setTagSel(null)
-  }, [])
 
   // 点击面板外关闭
   useEffect(() => {
@@ -633,105 +526,32 @@ export default function App() {
     if (!effShows) return null
     // 只数本季在播的(账号同步后 tracking 会含跨季收藏,不能全量数)
     const watching = effShows.filter((s) => tracking.status[s.id] === 'watching').length
-    const behindTotal = effShows.reduce((acc, s) => acc + behindCount(s, tracking, now), 0)
+    const behindTotal = [...effShows, ...carried].reduce((acc, s) => acc + behindCount(s, tracking, now), 0)
     // "本季在播"不算还没开播的(排期数据提前一百天就收录下季)和已经播完的
     const airing = (s: Show) => (!s.begin || s.begin <= now) && !hasEnded(s, now)
     const total = archive || upcomingSel ? effShows.length : effShows.filter(airing).length
     return { total, watching, behindTotal }
-  }, [effShows, tracking, now, archive, upcomingSel])
+  }, [effShows, carried, tracking, now, archive, upcomingSel])
 
-  const setStatus = useCallback(
-    (id: number, s: WatchStatus | null) => {
-      setTracking((t) => {
-        const status = { ...t.status }
-        if (s === null) delete status[id]
-        else status[id] = s
-        return { ...t, status }
-      })
-      // bgm API 无"删除收藏",本地取消追番不回写
-      const acc = accountRef.current
-      if (acc && !acc.invalid && s !== null) {
-        enqueuePush(id, { type: STATUS_TO_TYPE[s] })
-        scheduleDrain()
-      }
-    },
-    [scheduleDrain],
-  )
-
-  const setWatched = useCallback(
-    (id: number, n: number) => {
-      setTracking((t) => ({ ...t, watched: { ...t.watched, [id]: n } }))
-      const acc = accountRef.current
-      if (acc && !acc.invalid) {
-        const st = trackingRef.current.status[id] ?? 'watching' // 改进度即视为在看
-        enqueuePush(id, { type: STATUS_TO_TYPE[st], ep: n })
-        scheduleDrain()
-      }
-    },
-    [scheduleDrain],
-  )
-
-  const setMemo = useCallback(
-    (id: number, memo: CollectMemo) => {
-      setTracking((t) => {
-        const memos = { ...t.memos }
-        if (Object.keys(memo).length === 0) delete memos[id]
-        else memos[id] = memo
-        return { ...t, memos }
-      })
-      const acc = accountRef.current
-      const st = trackingRef.current.status[id]
-      if (acc && !acc.invalid && st) {
-        // 全量三字段一起写回,空值即清空,与 bgm 收藏面板语义一致
-        enqueuePush(id, {
-          type: STATUS_TO_TYPE[st],
-          tags: memo.tags ?? [],
-          comment: memo.comment ?? '',
-          private: memo.private ?? false,
-        })
-        scheduleDrain()
-      }
-    },
-    [scheduleDrain],
-  )
-
-  const setRate = useCallback(
-    (id: number, rate: number) => {
-      setTracking((t) => {
-        const rates = { ...t.rates }
-        if (rate === 0) delete rates[id]
-        else rates[id] = rate
-        return { ...t, rates }
-      })
-      const acc = accountRef.current
-      const st = trackingRef.current.status[id]
-      // bgm 的评分挂在收藏上:未收藏只存本机,不回写
-      if (acc && !acc.invalid && st) {
-        enqueuePush(id, { type: STATUS_TO_TYPE[st], rate })
-        scheduleDrain()
-      }
-    },
-    [scheduleDrain],
-  )
-
-  const patchSettings = useCallback((patch: Partial<Settings>) => {
-    setSettings((s) => ({ ...s, ...patch }))
-  }, [])
-
+  // 导出的是「我在追的」,和正在看哪一季无关:当季加下季
   const exportIcs = useCallback(() => {
-    if (effShows) downloadIcs(buildIcs(effShows, tracking, Date.now()))
-  }, [effShows, tracking])
+    const ids = new Set<number>()
+    const mine = [...(shows ?? []), ...previewShows].filter((s) => isTracked(tracking, s.id) && !ids.has(s.id) && ids.add(s.id))
+    const ics = buildIcs(mine.map((s) => withOverride(s, overrides[s.id])), tracking, Date.now())
+    if (ics.includes('BEGIN:VEVENT')) downloadIcs(ics)
+    else window.alert(t('暂无可导出的放送。日历只包含在看和想看的番剧之后的更新。'))
+  }, [shows, previewShows, overrides, tracking])
 
   const wide = useMedia(WIDE)
   const phone = useMedia(PHONE)
-  const openShow = openId !== null && effShows ? (effShows.find((s) => s.id === openId) ?? null) : null
+  const openShow = openId !== null ? ([...(effShows ?? []), ...carried].find((s) => s.id === openId) ?? null) : null
   const effView: View = view === 'day' && (archive || upcomingSel) ? 'week' : view // 日视图是"今天前后",只对当季有意义
 
   // 点卡片打开详情;侧栏收起时自动展开
   const openDetail = useCallback(
     (id: number) => {
       setOpenId(id)
-      setSettings((s) => (s.panelOpen ? s : { ...s, panelOpen: true }))
+      if (!local.get().settings.panelOpen) patchSettings({ panelOpen: true })
     },
     [],
   )
@@ -751,7 +571,7 @@ export default function App() {
   // 点详情页的题材标签 → 落到筛选面板的题材项(精确匹配,筛选按钮亮起计数)
   const searchTag = useCallback(
     (t: string) => {
-      setTagSel(t)
+      patchFilters({ tag: t })
       if (!wide) setOpenId(null)
     },
     [wide],
@@ -771,58 +591,73 @@ export default function App() {
 
   const defaultMonth: MonthCursor = useMemo(() => {
     if (archive || upcomingSel) return seasonMonthOf(seasonSel)
-    const p = partsInZone(now, displayTz(settings))
-    return { y: p.y, mo: p.mo }
+    const { y, mo } = airDay(now, settings) // 1 日凌晨还算上个月最后一天,和月视图标的「今天」一致
+    return { y, mo }
   }, [archive, upcomingSel, seasonSel, now, settings])
   const effMonthCursor = monthCursor ?? defaultMonth
 
   // 键盘快捷键:←/→ 翻页,Home 回到今天/本周/本月,D/W/M 切视图
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable))
-        return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      const pageMonth = (d: number) => {
-        const idx = effMonthCursor.y * 12 + (effMonthCursor.mo - 1) + d
-        pageMonthTo({ y: Math.floor(idx / 12), mo: (idx % 12) + 1 })
-      }
-      switch (e.key) {
-        case 'ArrowLeft':
-        case 'ArrowRight': {
-          const d = e.key === 'ArrowLeft' ? -1 : 1
-          if (effView === 'day') withViewTransition(() => setDayCursor((c) => c + d))
-          else if (effView === 'week') withViewTransition(() => setWeekCursor((c) => c + d))
-          else pageMonth(d)
-          e.preventDefault()
-          break
-        }
-        case 'Home':
-          if (effView === 'day') pageDay(0)
-          else if (effView === 'week') pageWeek(0)
-          else pageMonthTo(null)
-          e.preventDefault()
-          break
-        case 'd':
-        case 'D':
-          if (!archive && !upcomingSel) changeView('day')
-          break
-        case 'w':
-        case 'W':
-          changeView('week')
-          break
-        case 'm':
-        case 'M':
-          changeView('month')
-          break
-      }
+  useKeys((e) => {
+    if (page !== 'timetable') return
+    const pageMonth = (d: number) => {
+      const idx = effMonthCursor.y * 12 + (effMonthCursor.mo - 1) + d
+      pageMonthTo({ y: Math.floor(idx / 12), mo: (idx % 12) + 1 })
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [effView, archive, upcomingSel, effMonthCursor, changeView, pageDay, pageWeek, pageMonthTo])
+    switch (e.key) {
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        const d = e.key === 'ArrowLeft' ? -1 : 1
+        if (effView === 'day') withViewTransition(() => setDayCursor((c) => c + d))
+        else if (effView === 'week') withViewTransition(() => setWeekCursor((c) => c + d))
+        else pageMonth(d)
+        break
+      }
+      case 'Home':
+        if (effView === 'day') pageDay(0)
+        else if (effView === 'week') pageWeek(0)
+        else pageMonthTo(null)
+        break
+      case 'd':
+      case 'D':
+        if (!archive && !upcomingSel) changeView('day')
+        break
+      case 'w':
+      case 'W':
+        changeView('week')
+        break
+      case 'm':
+      case 'M':
+        changeView('month')
+        break
+      default:
+        return
+    }
+    e.preventDefault()
+    return true
+  })
+
+  // 旧书签打开 #discuss、或页面开着跨过季度线,而下季还没有名单:回到课表
+  useEffect(() => {
+    if (page !== 'discuss' || !shows || upcoming) return
+    history.replaceState(null, '', location.pathname + location.search)
+    pageRef.current = 'timetable'
+    setPage('timetable')
+  }, [page, shows, upcoming])
 
   const panelW = effView === 'day' ? settings.panelWidthDay : settings.panelWidth
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
+
+  const loadError = errors[seasonSel]
+  findShow.current = (id) => {
+    for (const list of [shows, nextUp?.shows, ...Object.values(packs)]) {
+      const s = list?.find((x) => x.id === id)
+      if (s) return withOverride(s, overrides[id])
+    }
+  }
+  const nameOf = (id: number) => {
+    const s = findShow.current(id)
+    return s ? displayName(s) : `#${id}`
+  }
 
   const subPage = (el: ReactNode) => (
     <ErrorBoundary key={page} onBack={() => gotoPage('timetable')}>
@@ -892,7 +727,7 @@ export default function App() {
         {stats && (
           <span className="stats">
             {t(upcomingSel ? '下季新番' : archive ? '该季收录' : '本季在播')} <b>{stats.total}</b> {t('部')}
-            {upcomingSel && daysToSeason > 0 ? ` · ${t('距开播 {n} 天', { n: daysToSeason })}` : ''} · {t('在看')}{' '}
+            {premiereIn ? ` · ${t('距开播 {n} 天', { n: premiereIn })}` : ''} · {t('在看')}{' '}
             <b>{stats.watching}</b>
             {stats.behindTotal > 0 && (
               <>
@@ -992,23 +827,23 @@ export default function App() {
                       key={o.k}
                       className={`chip${contSel.includes(o.k) ? ' on' : ''}`}
                       title={t(o.title)}
-                      onClick={() => toggleCont(o.k)}
+                      onClick={() => patchFilters({ cont: toggled(contSel, o.k) })}
                     >
                       {t(o.label)} <i>{facets.cont[o.k]}</i>
                     </button>
                   ))}
                 </span>
               </div>
-              {facets.reg.cn + facets.reg.other + facets.reg.unknown > 0 && (
+              {hasRegions && (facets.reg.cn + facets.reg.other + facets.reg.unknown > 0 || regSel.length < DEFAULT_FILTERS.reg.length) && (
                 <div className="fp-row">
                   <span className="fp-t">{t('产地')}</span>
                   <span className="fp-chips">
-                    {REG_OPTS.filter((o) => facets.reg[o.k] > 0).map((o) => (
+                    {REG_OPTS.filter((o) => facets.reg[o.k] > 0 || regSel.length < DEFAULT_FILTERS.reg.length).map((o) => (
                       <button
                         key={o.k}
                         className={`chip${regSel.includes(o.k) ? ' on' : ''}`}
                         title={t(o.title)}
-                        onClick={() => toggleReg(o.k)}
+                        onClick={() => patchFilters({ reg: toggled(regSel, o.k) })}
                       >
                         {t(o.label)} <i>{facets.reg[o.k]}</i>
                       </button>
@@ -1020,7 +855,7 @@ export default function App() {
                 <span className="fp-t">{t('口碑')}</span>
                 <span className="seg small">
                   {REP_OPTS.map((o) => (
-                    <button key={o.v} className={repMin === o.v ? 'on' : ''} onClick={() => setRepMin(o.v)}>
+                    <button key={o.v} className={repMin === o.v ? 'on' : ''} onClick={() => patchFilters({ repMin: o.v })}>
                       {o.v === 0 ? t('不限') : o.label}
                     </button>
                   ))}
@@ -1035,7 +870,7 @@ export default function App() {
                       <button
                         key={k}
                         className={`chip${srcSel === k ? ' on' : ''}`}
-                        onClick={() => setSrcSel(srcSel === k ? null : k)}
+                        onClick={() => patchFilters({ src: srcSel === k ? null : k })}
                       >
                         {k} <i>{n}</i>
                       </button>
@@ -1051,7 +886,7 @@ export default function App() {
                       <button
                         key={k}
                         className={`chip${tagSel === k ? ' on' : ''}`}
-                        onClick={() => setTagSel(tagSel === k ? null : k)}
+                        onClick={() => patchFilters({ tag: tagSel === k ? null : k })}
                       >
                         {k} <i>{n}</i>
                       </button>
@@ -1066,7 +901,7 @@ export default function App() {
                 </div>
               )}
               <div className="fp-row">
-                <button className="iconbtn" disabled={advCount === 0} onClick={clearAdv}>
+                <button className="iconbtn" disabled={advCount === 0} onClick={() => patchFilters(DEFAULT_FILTERS)}>
                   {t('清除筛选')}
                 </button>
               </div>
@@ -1097,7 +932,10 @@ export default function App() {
           <button
             className="iconbtn"
             title={settings.panelOpen ? t('收起侧栏') : t('展开侧栏')}
-            onClick={() => patchSettings({ panelOpen: !settings.panelOpen })}
+            onClick={() => {
+              if (settings.panelOpen) setOpenId(null) // 收起就是不看了,免得窗口变窄时又弹出来
+              patchSettings({ panelOpen: !settings.panelOpen })
+            }}
           >
             {settings.panelOpen ? '⇥' : '⇤'}
           </button>
@@ -1106,14 +944,39 @@ export default function App() {
 
       )}
 
+      {!local.saved && <Notice err>{t('浏览器存储空间不足,最近的改动未保存。请在设置中导出追番数据,再清理浏览器存储空间。')}</Notice>}
+      {account && !account.invalid && sync.failed.length > 0 && (
+        <Notice err>{t('{n} 条改动未能写回 bgm.tv,原因见设置。', { n: sync.failed.length })}</Notice>
+      )}
+
+      {page === 'timetable' && noEnhance && !archive && (
+        <Notice err>{t('未能读取放送校正数据,部分番剧的时间可能不准确。请稍后刷新页面。')}</Notice>
+      )}
+      {page === 'timetable' && effShows && effShows.length > 0 && visibleShows.length === 0 && (
+        <Notice>
+          {t('未找到符合条件的番剧,{n} 部被筛选条件隐藏。', { n: effShows.length })}{' '}
+          <button
+            className="iconbtn"
+            onClick={() => {
+              patchFilters(DEFAULT_FILTERS)
+              setFilter('all')
+              setQuery('')
+            }}
+          >
+            {t('清除筛选')}
+          </button>
+        </Notice>
+      )}
+
       {page === 'stats' ? (
         <div className="content-row">
           <div className="view-area">
             {subPage(
               <StatsPage
+                key={account?.username ?? ''} // 换账号从头来,不留上一个人的内容
                 account={account}
                 tracking={tracking}
-                shows={shows}
+                find={findShow.current}
                 seasonList={seasonList}
                 friends={settings.friends}
                 onOpenSeason={(s) => {
@@ -1137,24 +1000,25 @@ export default function App() {
                 friends={settings.friends}
                 hostNick={account?.nickname || account?.username || t('主持人')}
                 now={now}
-                onSetStatus={setStatus}
+                onSetStatus={engine.setStatus}
                 onSubjectInfo={applySubjectInfo}
                 onClose={() => gotoPage('timetable')}
               />,
             )}
           </div>
         </div>
-      ) : loadError ? (
+      ) : loadError && !effShows ? (
         <div className="error-box">
           {t('数据加载失败:')}
-          {loadError}
+          {/HTTP \d+/.exec(String(loadError))?.[0] ?? t('网络连接失败')}
           <br />
           {t('请检查网络后')}
           <a
             href="#"
             onClick={(e) => {
               e.preventDefault()
-              location.reload()
+              if (seasonSel === 'live') location.reload()
+              else loadPack(seasonSel)
             }}
           >
             {t('重试')}
@@ -1193,6 +1057,7 @@ export default function App() {
                 shows={visibleShows}
                 cursor={effMonthCursor}
                 resetTo={defaultMonth}
+                resetLabel={t(archive || upcomingSel ? '回到季首月' : '回到本月')}
                 onCursor={pageMonthTo}
                 onJumpDay={archive || upcomingSel ? undefined : jumpToDay}
                 phone={phone}
@@ -1204,6 +1069,7 @@ export default function App() {
             <SidePanel
               openShow={openShow}
               shows={effShows}
+              carried={carried}
               tracking={tracking}
               settings={settings}
               now={now}
@@ -1217,16 +1083,17 @@ export default function App() {
               dayCursor={dayCursor}
               onResizeEnd={(w) =>
                 w === null
-                  ? patchSettings({ panelOpen: false })
+                  ? (setOpenId(null), patchSettings({ panelOpen: false }))
                   : patchSettings(effView === 'day' ? { panelWidthDay: w } : { panelWidth: w })
               }
               onJumpDay={jumpToDay}
               onTag={searchTag}
               onOpen={openDetail}
-              onSetStatus={setStatus}
-              onSetWatched={setWatched}
-              onSetRate={setRate}
-              onSetMemo={setMemo}
+              onSetStatus={engine.setStatus}
+              onSetWatched={engine.setWatched}
+              onSetRate={engine.setRate}
+              onSetMemo={engine.setMemo}
+              stored={local.saved}
               onSetOverride={setOverride}
               onSubjectInfo={applySubjectInfo}
               onClose={() => setOpenId(null)}
@@ -1235,7 +1102,7 @@ export default function App() {
         </div>
       )}
 
-      {!wide && openShow && (
+      {!wide && page === 'timetable' && openShow && (
         <DetailModal
           show={openShow}
           tracking={tracking}
@@ -1244,10 +1111,11 @@ export default function App() {
           seasonStart={seasonStart}
           friendsMap={friendsMap}
           hasLocalOverride={openShow.id in overrides}
-          onSetStatus={setStatus}
-          onSetWatched={setWatched}
-          onSetRate={setRate}
-          onSetMemo={setMemo}
+          onSetStatus={engine.setStatus}
+          onSetWatched={engine.setWatched}
+          onSetRate={engine.setRate}
+          onSetMemo={engine.setMemo}
+          stored={local.saved}
           onSetOverride={setOverride}
           onSubjectInfo={applySubjectInfo}
           onTag={searchTag}
@@ -1268,12 +1136,14 @@ export default function App() {
           settings={settings}
           friendErrors={friendErrors}
           account={account}
-          sync={syncState}
+          sync={sync}
+          nameOf={nameOf}
+          backup={local.get()}
           oauth={oauthConf}
           onOauthLogin={oauthLogin}
           onLogin={bgmLogin}
-          onLogout={bgmLogout}
-          onSyncNow={() => doSync(true)}
+          onLogout={() => engine.logout()}
+          onSyncNow={() => void engine.sync(true)}
           onChange={patchSettings}
           onExportIcs={exportIcs}
           onAbout={() => {

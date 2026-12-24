@@ -5,12 +5,14 @@
  * 正常使用一天只会真正打到 API 几次,不给 bgm.tv 添负担。
  */
 
+import { clearDataFiles } from './dataFile'
 import { p1, v0, withP1Fallback } from './p1'
+import { unescapeHtml } from './text'
+import { CACHE_PREFIX, clearCaches, saveItem } from './storage'
 
 const API = 'https://api.bgm.tv'
 /** 同源转发前缀:生产由 worker.js 的 /api/bgm/* 承担,开发期由 vite proxy 承担;GitHub Pages 镜像没有 */
 const PROXY = `${import.meta.env.BASE_URL}api/bgm`
-const CACHE_PREFIX = 'btt:cache:'
 
 let proxyMissing = false // 镜像站:代理路径落到静态 404/SPA 页,本次会话不再试
 let preferProxy = false // 代理成功过一次后本次会话直接走代理,免得每次先撞一下直连
@@ -22,7 +24,7 @@ export const timed = (init: RequestInit | undefined, ms: number): RequestInit | 
 /**
  * 请求 api.bgm.tv:直连优先,浏览器层失败(CORS、断网、超时)才转同源代理。
  * 2026-09 bgm 的 /v0 曾对一切跨站 Origin 请求回 502,浏览器直连全挂而 Worker 侧请求不带 Origin 不受影响;
- * 代理只透传 Authorization,不落日志(见 worker/worker.js bgmProxy)。
+ * 代理只透传 Authorization,不落日志(见 worker/worker.js relay)。
  */
 export async function bgmFetch(path: string, init?: RequestInit): Promise<Response> {
   if (preferProxy) {
@@ -45,7 +47,7 @@ async function viaProxy(path: string, init?: RequestInit): Promise<Response | nu
   try {
     const resp = await fetch(PROXY + path, timed(init, 12000))
     if (!resp.headers.get('X-Bgm-Proxy')) {
-      proxyMissing = true // 不是我们的代理在回话(镜像站的静态 404 / index.html)
+      if (resp.status < 500) proxyMissing = true // 不是我们的代理在回话(镜像站的静态 404 / index.html)
       return null
     }
     return resp
@@ -72,19 +74,20 @@ export function readCache<T>(key: string, ttlMs: number): T | null {
 }
 
 export function writeCache<T>(key: string, v: T) {
+  saveItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), v }))
+}
+
+/** 就地改缓存内容,不刷新它的拉取时间;没有缓存就什么也不做 */
+export function updateCache<T>(key: string, fn: (v: T) => T) {
   try {
-    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), v }))
-  } catch {
-    // 配额满:清掉本项目的缓存再试一次,失败就放弃(下次重新拉)
-    try {
-      for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k)
-      localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), v }))
-    } catch {}
-  }
+    const e = JSON.parse(localStorage.getItem(CACHE_PREFIX + key) ?? 'null') as CacheEntry<T> | null
+    if (e) saveItem(CACHE_PREFIX + key, JSON.stringify({ t: e.t, v: fn(e.v) }))
+  } catch {}
 }
 
 export function clearApiCache() {
-  for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k)
+  clearCaches()
+  return clearDataFiles()
 }
 
 export function clearCacheKey(key: string) {
@@ -103,6 +106,9 @@ async function cachedJson<T>(key: string, path: string, ttlMs: number, trim: (ra
   return v
 }
 
+/** 课表里的封面只有四十来像素宽,用 200 的缩略图,不下载 400 的 */
+export const thumb = (url: string) => url.replace('/r/400/', '/r/200/')
+
 /** bgm 接口给的封面还是 http 地址,页面是 https,逐张都会触发混合内容警告 */
 const cover = (images: any): string | undefined => (images?.common || images?.medium)?.replace(/^http:/, 'https:')
 
@@ -110,7 +116,7 @@ const cover = (images: any): string | undefined => (images?.common || images?.me
  * 总集数只认条目填写的话数:章节表条数(total_episodes)混着 SP;
  * 超过两年量的是还在涨的长寿番(航海王 1155),拿它当总数会被判成已完结。
  */
-const realEps = (n: unknown): number | undefined => (typeof n === 'number' && n > 0 && n <= 104 ? n : undefined)
+export const realEps = (n: unknown): number | undefined => (typeof n === 'number' && n > 0 && n <= 104 ? n : undefined)
 
 // ── calendar:每周放送表(裁剪后缓存 6 小时) ──────────────────────────
 
@@ -127,12 +133,12 @@ export interface CalItem {
 }
 
 export function fetchCalendar(): Promise<CalItem[]> {
-  return cachedJson('calendar', '/calendar', 6 * 3600_000, (raw: any[]) =>
-    raw.flatMap((day) =>
+  return cachedJson('calendar', '/calendar', 6 * 3600_000, (raw: any[]) => {
+    const list = raw.flatMap((day) =>
       (day.items ?? []).map((it: any) => ({
         id: it.id,
-        name: it.name,
-        nameCn: it.name_cn || it.name,
+        name: unescapeHtml(it.name),
+        nameCn: unescapeHtml(it.name_cn || it.name),
         weekday: day.weekday.id,
         score: it.rating?.score || undefined,
         rank: it.rank || undefined,
@@ -140,8 +146,11 @@ export function fetchCalendar(): Promise<CalItem[]> {
         doing: it.collection?.doing,
         image: cover(it.images),
       })),
-    ),
-  )
+    )
+    // 接口偶尔应答成功却是空的:当失败处理,不写缓存,也不拿它替换已经排好的课表
+    if (!list.length) throw new Error('empty calendar')
+    return list
+  })
 }
 
 // ── subject 详情:集数/简介/封面(缓存 7 天,懒加载) ──────────────────
@@ -171,7 +180,7 @@ const topTags = (tags: unknown): string[] | undefined =>
 const trimSubjectV0 = (raw: any): SubjectInfo => ({
   id: raw.id,
   eps: realEps(raw.eps),
-  summary: raw.summary || undefined,
+  summary: unescapeHtml(raw.summary || undefined),
   image: cover(raw.images),
   score: raw.rating?.score || undefined,
   rank: raw.rating?.rank || undefined,
@@ -184,7 +193,7 @@ const trimSubjectV0 = (raw: any): SubjectInfo => ({
 const trimSubjectP1 = (raw: any): SubjectInfo => ({
   id: raw.id,
   eps: realEps(raw.eps),
-  summary: raw.summary || undefined,
+  summary: unescapeHtml(raw.summary || undefined),
   image: cover(raw.images),
   score: raw.rating?.score || undefined,
   rank: raw.rating?.rank || undefined,
@@ -212,31 +221,4 @@ export async function fetchSubject(id: number): Promise<SubjectInfo> {
   )
   writeCache(subjectKey(id), info)
   return info
-}
-
-// ── 好友公开收藏:在看(缓存 1 小时) ──────────────────────────────────
-
-export interface FriendCollection {
-  subjectId: number
-  ep: number
-  updatedAt?: string
-}
-
-export async function fetchUserWatching(username: string): Promise<FriendCollection[]> {
-  const hit = readCache<FriendCollection[]>(`friend:${username}`, 3600_000)
-  if (hit !== null) return hit
-  const out: FriendCollection[] = []
-  let offset = 0
-  for (let page = 0; page < 3; page++) {
-    const resp = await bgmFetch(`/v0/users/${encodeURIComponent(username)}/collections?subject_type=2&type=3&limit=50&offset=${offset}`)
-    if (!resp.ok) throw new Error(`用户 ${username}: HTTP ${resp.status}`)
-    const data = await resp.json()
-    for (const c of data.data ?? []) {
-      out.push({ subjectId: c.subject_id, ep: c.ep_status ?? 0, updatedAt: c.updated_at })
-    }
-    offset += 50
-    if (offset >= (data.total ?? 0)) break
-  }
-  writeCache(`friend:${username}`, out)
-  return out
 }
