@@ -674,42 +674,52 @@ test('评价表单:bgm 上已有的标签可以超过 10 个,只改吐槽时不�
   assert.deepEqual(memoEdits({ tags }, form).patch, {})
 })
 
-test('收藏并行翻页:并发上限为 3、结果完整,遇到 429 按 Retry-After 等待后重试', async () => {
+test('收藏并行翻页:并发上限为 3(含正文读取)、结果完整,遇到 429 不自动重试也不返回残缺结果', async () => {
   const { bgm, e, rec } = await open()
   const base = at('2026-01-01T00:00:00Z')
   for (let i = 0; i < 250; i++) bgm.put('t', 1000 + i, { type: 2, rate: (i % 10) + 1, at: base - i })
   for (let i = 0; i < 120; i++) bgm.put('t', 2000 + i, { type: 3, at: base - i })
   for (let i = 0; i < 80; i++) bgm.put('t', 3000 + i, { type: 1, at: base - i })
-  let cur = 0
-  let peak = 0
-  bgm.gate = async () => {
-    cur++
-    if (cur > peak) peak = cur
-    await sleep(15)
-    cur--
+  // 响应头立即返回、正文延迟读取:整个读取期间并发仍不超过 3
+  const realFetch = globalThis.fetch
+  let activeBodies = 0
+  let peakBodies = 0
+  globalThis.fetch = async (url, init) => {
+    activeBodies++
+    if (activeBodies > peakBodies) peakBodies = activeBodies
+    const resp = await realFetch(url, init)
+    const bodyText = await resp.text()
+    return new Response(
+      new ReadableStream({
+        async start(ctrl) {
+          await sleep(15)
+          ctrl.enqueue(new TextEncoder().encode(bodyText))
+          ctrl.close()
+          activeBodies--
+        },
+      }),
+      { status: resp.status, headers: resp.headers },
+    )
   }
   await e.sync(true)
-  assert.ok(peak >= 2 && peak <= 3, `并发请求数应在 2..3 之间,实际 ${peak}`)
+  assert.ok(peakBodies >= 2 && peakBodies <= 3, `含正文读取的并发数应在 2..3 之间,实际 ${peakBodies}`)
   assert.equal(Object.keys(rec().status).length, 450)
   // 5(type=2) + 3(type=3) + 2(type=1) + 1(type=5) + 1(type=4) = 12 页
   assert.equal(bgm.log.filter(isList).length, 12, '请求总数与串行时相同')
 
-  // 中间一页遇到一次 429:按 Retry-After 等待后重试成功
-  bgm.gate = null
-  const realFetch = globalThis.fetch
-  const hit429 = []
+  // 遇到 429 时与改前相同直接报错,不自动重试,也不覆盖已有记录
+  let hit429 = 0
   globalThis.fetch = async (url, init) => {
     const q = new URL(String(url), 'http://x').searchParams
     if (q.get('type') === '2' && q.get('offset') === '100') {
-      hit429.push(Date.now())
-      if (hit429.length === 1) return new Response('{}', { status: 429, headers: { 'Retry-After': '0.1' } })
+      hit429++
+      return new Response('{}', { status: 429, headers: { 'Retry-After': '10' } })
     }
     return realFetch(url, init)
   }
   await e.sync(true)
-  assert.equal(e.get().error, undefined)
-  assert.equal(hit429.length, 2)
-  assert.ok(hit429[1] - hit429[0] >= 80, `429 重试应等待 Retry-After,实际 ${hit429[1] - hit429[0]} ms`)
+  assert.equal(e.get().error?.kind, 'sync')
+  assert.equal(hit429, 1, '不自动重试 429')
   assert.equal(Object.keys(rec().status).length, 450)
 })
 

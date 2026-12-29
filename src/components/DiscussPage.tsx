@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Settings, Show, Tracking, WatchStatus } from '../types'
 import { fetchSubject, fillSubjects, type SubjectInfo } from '../lib/api'
 import { fetchFriendWish } from '../lib/friends'
+import { pool } from '../lib/pool'
 import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, hostSeat, RoomError, VOTE_LABEL, VOTES, type RoomState, type Vote } from '../lib/room'
 import { joinUrl, loadHostRoom, saveHostRoom, type HostRoom } from '../lib/roomStore'
@@ -226,15 +227,20 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
 
   // ── 好友的想看(bgm 公开收藏,24h 缓存) ──
   useEffect(() => {
-    let alive = true
-    for (const u of friends) {
-      fetchFriendWish(u)
-        .then((ids) => alive && setFriendLibs((m) => ({ ...m, [u]: new Set(ids) })))
-        .catch(() => alive && setFriendLibs((m) => ({ ...m, [u]: 'failed' })))
-    }
-    return () => {
-      alive = false
-    }
+    const ac = new AbortController()
+    void pool(
+      friends,
+      3,
+      async (u) => {
+        let lib: Loaded<Set<number>> = 'failed'
+        try {
+          lib = new Set(await fetchFriendWish(u))
+        } catch {}
+        if (!ac.signal.aborted) setFriendLibs((m) => ({ ...m, [u]: lib }))
+      },
+      ac.signal,
+    )
+    return () => ac.abort()
   }, [friends])
   // 只看现在名单上的好友:删掉的人不再出现
   const friendWish = useMemo(() => {

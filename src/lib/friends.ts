@@ -5,9 +5,9 @@
  *  - 统计页的重合度:全部状态,缓存 24 小时
  */
 
-import { readCache, writeCache } from './api'
+import { clearCacheKey, readCache, writeCache } from './api'
 import type { LibItem } from './bgm'
-import { collectPages, p1, v0, withP1Fallback } from './p1'
+import { p1, v0, withP1Fallback } from './p1'
 import { pearson } from './stats'
 
 /** 每种状态最多读这么多部 */
@@ -36,11 +36,11 @@ async function pull(username: string, types: number[]): Promise<{ rows: Row[]; p
   try {
     return await withP1Fallback(
       () =>
-        collect(types, (type, offset, signal) => v0(null, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`, { signal }), 50, (c) => ({
+        collect(types, (type, offset) => v0(null, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, (c) => ({
           id: c.subject_id, rate: c.rate ?? 0, ep: c.ep_status ?? 0, at: c.updated_at,
         })),
       () =>
-        collect(types, (type, offset, signal) => p1(null, `/users/${u}/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`, { signal }), 100, (s) => ({
+        collect(types, (type, offset) => p1(null, `/users/${u}/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, (s) => ({
           id: s.id, rate: s.interest?.rate ?? 0, ep: s.interest?.epStatus ?? 0,
           at: s.interest?.updatedAt ? new Date(s.interest.updatedAt * 1000).toISOString() : undefined,
         })),
@@ -50,19 +50,27 @@ async function pull(username: string, types: number[]): Promise<{ rows: Row[]; p
   }
 }
 
-type Pager = (type: number, offset: number, signal: AbortSignal) => Promise<Response>
+type Pager = (type: number, offset: number) => Promise<Response>
 
 async function collect(types: number[], page: Pager, size: number, row: (raw: any) => Omit<Row, 'type'>) {
-  return collectPages({
-    types,
-    size,
-    maxRows: MAX_ROWS,
-    page,
-    map: (raw, type) => ({ ...row(raw), type }),
-    onResponse: (r) => {
+  const rows: Row[] = []
+  let partial = false
+  for (const type of types) {
+    for (let offset = 0; ; offset += size) {
+      if (offset >= MAX_ROWS) {
+        partial = true
+        break
+      }
+      const r = await page(type, offset)
       if (r.status === 404 || r.status === 403) throw new FriendError('private')
-    },
-  })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const d = await r.json()
+      const data: any[] = d.data ?? []
+      for (const raw of data) rows.push({ ...row(raw), type })
+      if (!data.length || offset + size >= (d.total ?? 0)) break
+    }
+  }
+  return { rows, partial }
 }
 
 export interface FriendWatching {
@@ -81,8 +89,10 @@ export async function fetchFriendWatching(username: string): Promise<FriendWatch
   return out
 }
 
+const wishKey = (username: string) => `friendwish:${username}`
+
 export async function fetchFriendWish(username: string): Promise<number[]> {
-  const key = `friendwish:${username}`
+  const key = wishKey(username)
   const hit = readCache<number[]>(key, 86400_000)
   if (hit) return hit
   const full = readCache<FriendLib>(`friendlib2:${username}`, 86400_000)
@@ -106,6 +116,7 @@ export async function fetchFriendLibrary(username: string): Promise<FriendLib> {
   const { rows, partial } = await pull(username, [2, 3, 5, 4, 1])
   const lib: FriendLib = { items: rows.map(({ id, type, rate }) => ({ id, type, rate })), fetchedAt: Date.now(), partial }
   writeCache(key, lib)
+  clearCacheKey(wishKey(username)) // 完整收藏更新成功后清掉旧的想看缓存,避免讨论会读到过期数据
   return lib
 }
 

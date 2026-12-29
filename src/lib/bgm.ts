@@ -13,7 +13,8 @@ import type { BgmAccount, CollectMemo, WatchStatus } from '../types'
 import { clearCacheKey, readCache, updateCache, writeCache } from './api'
 import type { PushPatch } from './outbox'
 import { MAX_TAGS, STATUS_TO_TYPE, type RemoteRow, type Row } from './reconcile'
-import { collectPages, ensureOk, isoDate, p1, v0, withP1Fallback } from './p1'
+import { ensureOk, isoDate, p1, v0, withP1Fallback } from './p1'
+import { pool } from './pool'
 import { saveItem } from './storage'
 import { unescapeHtml } from './text'
 
@@ -150,8 +151,8 @@ export async function pullCollections(acc: BgmAccount, how: 'cached' | 'fresh' |
     if (!alive()) throw new Error('stale session')
   }
   const out = await withP1Fallback(
-    () => collectRemote((type, offset, signal) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`, { signal }), 50, rowV0, prev, check),
-    () => collectRemote((type, offset, signal) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`, { signal }), 100, rowP1, prev, check),
+    () => collectRemote((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, rowV0, prev, check),
+    () => collectRemote((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, rowP1, prev, check),
   )
   check()
   settle(out)
@@ -183,7 +184,7 @@ const rowP1 = (s: any): Fetched => {
   }
 }
 
-type Pager = (type: number, offset: number, signal: AbortSignal) => Promise<Response>
+type Pager = (type: number, offset: number) => Promise<Response>
 
 /** 两代接口都按更新时间从新到旧排;只改评分时新版站点不更新这个时间,所以仍要每天读一次全部 */
 async function collectRemote(page: Pager, size: number, row: (raw: any) => Fetched, prev: RemotePull | null, check: () => void): Promise<RemotePull> {
@@ -191,18 +192,43 @@ async function collectRemote(page: Pager, size: number, row: (raw: any) => Fetch
   const out: RemotePull = { rows: {}, at, fullAt: prev?.fullAt ?? at, partial: prev?.partial ?? false }
   for (const [id, r] of Object.entries(prev?.rows ?? {})) if (r.type === 2) out.rows[Number(id)] = r
   const since = prev ? prev.at - DAY_MS : 0 // 本机时钟可能不准,多读一天
-  const { rows, partial } = await collectPages({
-    types: [2, 3, 1, 5, 4] as const,
-    size,
-    maxRows: MAX_ROWS,
-    page,
-    map: (raw, type) => ({ ...row(raw), type }),
-    check,
-    sequentialType: (type) => type === 2 && since > 0,
-    stopAfterPage: (type, pageRows) => type === 2 && since > 0 && pageRows.every((r) => r.at && r.at < since),
-  })
-  for (const { id, ...r } of rows) out.rows[id] = r
-  if (partial) out.partial = true
+  const fetchPage = async (type: number, offset: number) => {
+    check()
+    const resp = await page(type, offset)
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    const data = await resp.json()
+    return { rows: ((data.data ?? []) as any[]).map(row), total: Number(data.total ?? 0) }
+  }
+  for (const type of [2, 3, 1, 5, 4]) {
+    if (type === 2 && since) {
+      for (let offset = 0; ; offset += size) {
+        if (offset >= MAX_ROWS) {
+          out.partial = true
+          break
+        }
+        const { rows, total } = await fetchPage(type, offset)
+        for (const { id, ...r } of rows) out.rows[id] = { ...r, type }
+        if (!rows.length || offset + size >= total) break
+        if (rows.every((r) => r.at && r.at < since)) break
+      }
+      continue
+    }
+    const first = await fetchPage(type, 0)
+    for (const { id, ...r } of first.rows) out.rows[id] = { ...r, type }
+    if (!first.rows.length || size >= first.total) continue
+    const offsets: number[] = []
+    for (let offset = size; offset < first.total && offset < MAX_ROWS; offset += size) offsets.push(offset)
+    const rest = await pool(offsets, 3, (offset) => fetchPage(type, offset))
+    let empty = false
+    for (const p of rest) {
+      if (!p.rows.length) {
+        empty = true
+        break
+      }
+      for (const { id, ...r } of p.rows) out.rows[id] = { ...r, type }
+    }
+    if (!empty && first.total > MAX_ROWS) out.partial = true
+  }
   return out
 }
 
@@ -304,8 +330,8 @@ export async function pullLibrary(acc: BgmAccount, force = false): Promise<Libra
   const u = encodeURIComponent(acc.username)
   return exclusive(key, force, async (check) => {
     const lib = await withP1Fallback(
-      () => collectLibrary((type, offset, signal) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`, { signal }), 50, libV0, check),
-      () => collectLibrary((type, offset, signal) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`, { signal }), 100, libP1, check),
+      () => collectLibrary((type, offset) => v0(acc.token, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, libV0, check),
+      () => collectLibrary((type, offset) => p1(acc.token, `/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, libP1, check),
     )
     check()
     writeCache(key, lib)
@@ -356,14 +382,32 @@ const libP1 = (s: any, type: LibItem['type']): LibItem => {
 }
 
 async function collectLibrary(page: Pager, size: number, row: (raw: any, type: LibItem['type']) => LibItem, check: () => void): Promise<Library> {
-  const { rows: items, partial } = await collectPages({
-    types: [2, 3, 1, 4, 5] as const,
-    size,
-    maxRows: MAX_ROWS,
-    page,
-    map: row,
-    check,
-  })
+  const items: LibItem[] = []
+  let partial = false
+  const fetchPage = async (type: LibItem['type'], offset: number) => {
+    check()
+    const resp = await page(type, offset)
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    const data = await resp.json()
+    return { rows: ((data.data ?? []) as any[]).map((raw) => row(raw, type)), total: Number(data.total ?? 0) }
+  }
+  for (const type of [2, 3, 1, 4, 5] as const) {
+    const first = await fetchPage(type, 0)
+    items.push(...first.rows)
+    if (!first.rows.length || size >= first.total) continue
+    const offsets: number[] = []
+    for (let offset = size; offset < first.total && offset < MAX_ROWS; offset += size) offsets.push(offset)
+    const rest = await pool(offsets, 3, (offset) => fetchPage(type, offset))
+    let empty = false
+    for (const p of rest) {
+      if (!p.rows.length) {
+        empty = true
+        break
+      }
+      items.push(...p.rows)
+    }
+    if (!empty && first.total > MAX_ROWS) partial = true
+  }
   return { items, fetchedAt: Date.now(), partial }
 }
 

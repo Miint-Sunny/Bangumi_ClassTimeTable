@@ -83,17 +83,18 @@ test('人员排行批量加载:已缓存条目零请求零等待,StaffSection �
   assert.doesNotMatch(html, /开始统计/)
 })
 
-test('人员排行批量加载:单部卡顿不阻塞其余路,并发不超过 3,缺失声优和报错记入 missed,离开页面即停止', async (t) => {
+test('人员排行批量加载:单部卡顿不阻塞其余路,同时最多 3 部,缺失声优和报错记入 missed,离开页面不再发起新请求', async (t) => {
   store.clear()
   const mod = await fresh('/src/lib/staff.ts')
-  let cur = 0
-  let peak = 0
+  const activeSubjects = new Set()
+  let peakSubjects = 0
   let releaseSlow
   const slowStarted = new Promise((r) => {
     t.mock.method(globalThis, 'fetch', async (url) => {
-      cur++
-      if (cur > peak) peak = cur
       const u = String(url)
+      const id = Number(/\/subjects\/(\d+)/.exec(u)[1])
+      activeSubjects.add(id)
+      if (activeSubjects.size > peakSubjects) peakSubjects = activeSubjects.size
       try {
         if (u.endsWith('/subjects/201/characters')) {
           r()
@@ -103,12 +104,11 @@ test('人员排行批量加载:单部卡顿不阻塞其余路,并发不超过 3,
         if (u.endsWith('/subjects/202/characters')) return json({}, 404)
         if (u.endsWith('/subjects/203')) return json({}, 404)
         if (u.endsWith('/subjects/204/characters')) return json({}, 500)
-        const id = Number(/\/subjects\/(\d+)/.exec(u)[1])
         return u.endsWith('/characters')
           ? json([{ relation: '主角', actors: [{ id, name: `声优${id}` }] }])
           : json({ id, infobox: [{ key: '动画制作', value: `社${id}` }, { key: '导演', value: `导${id}` }] })
       } finally {
-        cur--
+        activeSubjects.delete(id)
       }
     })
   })
@@ -124,7 +124,7 @@ test('人员排行批量加载:单部卡顿不阻塞其余路,并发不超过 3,
   assert.ok(doneOrder.length >= 4, '单部角色卡顿不应阻塞其余作品')
   releaseSlow()
   const res = await run
-  assert.ok(peak <= 3, `并发请求数 ${peak} 不应超过 3`)
+  assert.ok(peakSubjects <= 3, `同时加载的作品数 ${peakSubjects} 不应超过 3`)
   assert.deepEqual([...res.missed].sort((a, b) => a - b), [203, 204], '404 主条目报错和 500 角色缺失都记入 missed')
   assert.equal(res.got.get(204)?.noActors, true)
   assert.equal(res.got.get(201)?.actors[0]?.name, '慢声优')
@@ -134,36 +134,30 @@ test('人员排行批量加载:单部卡顿不阻塞其余路,并发不超过 3,
   const serial = new Map([201, 202, 204, 205].map((id) => [id, res.got.get(id)]))
   assert.deepEqual(aggregateStaff(items, res.got), aggregateStaff(items, serial))
 
-  // 离开页面(alive 返回 false)后不再发起后续请求
+  // 离开页面(abort)后不再发起任何新请求,已开始的 3 部可完成
   store.clear()
   const mod2 = await fresh('/src/lib/staff.ts')
   let isAlive = true
-  const seen = new Set()
   const ac = new AbortController()
+  const seenSubjects = new Set()
+  const waiters = []
+  let reqsBeforeAbort = 0
+  let totalReqs = 0
   t.mock.method(globalThis, 'fetch', async (url) => {
+    totalReqs++
     const id = Number(/\/subjects\/(\d+)/.exec(String(url))[1])
-    seen.add(id)
-    if (seen.size >= 3) {
-      isAlive = false
-      ac.abort()
-    }
+    seenSubjects.add(id)
+    await new Promise((ok) => waiters.push(ok))
     return String(url).endsWith('/characters') ? json([]) : json({ id, infobox: [] })
   })
-  await mod2.loadStaffBatch([301, 302, 303, 304, 305, 306, 307, 308], { alive: () => isAlive, signal: ac.signal })
-  assert.ok(seen.size <= 3, `离开页面后应停止后续请求,实际请求了 ${seen.size} 部`)
-})
-
-test('遇到 429 时按 Retry-After 等待后重试,不立即重发', async (t) => {
-  store.clear()
-  const { v0 } = await fresh('/src/lib/p1.ts')
-  const times = []
-  t.mock.method(globalThis, 'fetch', async () => {
-    times.push(Date.now())
-    if (times.length === 1) return new Response('{}', { status: 429, headers: { 'Retry-After': '0.12' } })
-    return json({ ok: true })
-  })
-  const resp = await v0(null, '/v0/subjects/999')
-  assert.equal(resp.status, 200)
-  assert.equal(times.length, 2)
-  assert.ok(times[1] - times[0] >= 100, `间隔应按 Retry-After 等待,实际 ${times[1] - times[0]} ms`)
+  const batch = mod2.loadStaffBatch([301, 302, 303, 304, 305, 306, 307, 308], { alive: () => isAlive, signal: ac.signal })
+  for (let i = 0; i < 50 && waiters.length < 6; i++) await new Promise((r) => setTimeout(r, 2))
+  assert.deepEqual([...seenSubjects].sort((a, b) => a - b), [301, 302, 303])
+  reqsBeforeAbort = totalReqs
+  isAlive = false
+  ac.abort()
+  while (waiters.length) waiters.shift()()
+  await batch
+  assert.equal(totalReqs, reqsBeforeAbort, '取消后不应再发出任何新请求')
+  assert.equal(seenSubjects.size, 3)
 })
