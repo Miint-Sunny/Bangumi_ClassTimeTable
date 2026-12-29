@@ -558,17 +558,34 @@ function Timeline({
         </span>
         {buckets.map((b) => {
           const link = unit === 'season' && seasonList.includes(b.key)
+          const breakdown = TYPE_ORDER.filter((ty) => b.counts[ty] > 0)
+            .map((ty) => `${t(TYPE_LABEL[ty])} ${b.counts[ty]}`)
+            .join(' · ')
+          const showTip = (el: HTMLElement) => {
+            const wrap = el.parentElement!
+            setHov({ key: b.key, x: Math.min(el.offsetLeft, Math.max(0, wrap.clientWidth - 170)) })
+          }
           return (
             <div
               key={b.key}
               className={'st-bar' + (link ? ' link' : '') + (hov?.key === b.key ? ' hov' : '')}
-              onMouseEnter={(e) => {
-                const el = e.currentTarget
-                const wrap = el.parentElement!
-                setHov({ key: b.key, x: Math.min(el.offsetLeft, Math.max(0, wrap.clientWidth - 170)) })
-              }}
+              tabIndex={0}
+              role={link ? 'button' : 'img'}
+              onMouseEnter={(e) => showTip(e.currentTarget)}
+              onFocus={(e) => showTip(e.currentTarget)}
+              onBlur={() => setHov((cur) => (cur?.key === b.key ? null : cur))}
               onClick={() => link && onOpenSeason(b.key)}
-              aria-label={`${label(b)} ${b.total}`}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && hov) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setHov(null)
+                } else if (link && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault()
+                  onOpenSeason(b.key)
+                }
+              }}
+              aria-label={`${label(b)} · ${t('{n} 部', { n: b.total })}${breakdown ? ` · ${breakdown}` : ''}`}
             >
               {TYPE_ORDER.map(
                 (ty) =>

@@ -631,6 +631,9 @@ const DICT: Record<string, [string, string, string]> = {
   番剧详情: ['番劇詳情', '作品の詳細', 'Show details'],
   追番速览: ['追番速覽', '視聴の概要', 'Watch overview'],
   讨论议程: ['討論議程', '議題リスト', 'Discussion agenda'],
+  调整侧栏宽度: ['調整側欄寬度', 'サイドパネルの幅を調整', 'Resize side panel'],
+  '最近一年观看记录，共 {n} 次，活跃 {d} 天': ['最近一年觀看記錄，共 {n} 次，活躍 {d} 天', '直近1年の視聴記録：合計 {n} 回、活動 {d} 日', 'Past year watch activity: {n} events across {d} active days'],
+  '星期与时段分布，高峰时段 {h}:00': ['星期與時段分布，高峰時段 {h}:00', '曜日 × 時間帯分布（ピーク {h}:00）', 'Weekday by hour distribution, peak at {h}:00'],
 }
 
 /** 测试用:检查词典里没有多余的词条 */

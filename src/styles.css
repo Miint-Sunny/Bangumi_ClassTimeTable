@@ -2263,3 +2263,6 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 .app-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .app-main:focus-visible, .dq-phone-main:focus-visible { outline-offset: -2px; }
 h3.st-sec-t { margin-top: 0; }
+.panel-slot > .panel-grip:focus-visible::after { background: var(--pink); height: 64px; }
+.st-hist .b:focus-visible { background: var(--pink); opacity: 1; }
+.dq-summary:focus-visible { outline-offset: -2px; }

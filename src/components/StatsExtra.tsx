@@ -68,7 +68,7 @@ export function Histogram({ bars, max, hours }: { bars: { x: ReactNode; n: numbe
     <div className={hours ? 'st-histwrap hours' : 'st-histwrap'}>
       <div className="st-hist">
         {bars.map((b, i) => (
-          <div key={i} className={b.peak ? 'b peak' : 'b'} style={{ height: `${(b.n / max) * 100}%` }} title={b.title}>
+          <div key={i} className={b.peak ? 'b peak' : 'b'} style={{ height: `${(b.n / max) * 100}%` }} title={b.title} tabIndex={0} role="img" aria-label={b.title}>
             {!hours && b.n > 0 && <span className="v">{b.n}</span>}
           </div>
         ))}
@@ -144,7 +144,14 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
         <Kpi n={r.busiest ? String(r.busiest.n) : '–'} l={t('单日最多记录')} s={r.busiest?.date} />
       </div>
 
-      <div className="hm-scroll" ref={calRef} style={{ '--hm': `${calCell}px` } as React.CSSProperties}>
+      <div
+        className="hm-scroll"
+        ref={calRef}
+        tabIndex={0}
+        role="region"
+        aria-label={t('最近一年观看记录，共 {n} 次，活跃 {d} 天', { n: r.total, d: r.activeDays })}
+        style={{ '--hm': `${calCell}px` } as React.CSSProperties}
+      >
         <div className="hm-wrap">
           <div className="hm-months" style={{ gridTemplateColumns: `repeat(${cols}, var(--hm))` }}>
             {Array.from({ length: cols }, (_, c) => (
@@ -176,7 +183,14 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
       <div className="st-two">
         <div>
           <div className="st-sub">{t('星期与时段分布')}</div>
-          <div className="hm-scroll" ref={whRef} style={{ '--hm': `${whCell}px` } as React.CSSProperties}>
+          <div
+            className="hm-scroll"
+            ref={whRef}
+            tabIndex={0}
+            role="region"
+            aria-label={hMax > 0 ? t('星期与时段分布，高峰时段 {h}:00', { h: peak }) : t('星期与时段分布')}
+            style={{ '--hm': `${whCell}px` } as React.CSSProperties}
+          >
             <div className="wh-wrap">
               <div className="wh-hours">
                 <span />
@@ -290,12 +304,15 @@ export function CatchupSection({ c }: { c: Catchup }) {
           <div className="st-sub">{t('各年看完的番剧中往年番剧的数量')}</div>
           <div className="st-chart">
             <div className="st-bars small">
-              {c.debt.map((d) => (
-                <div key={d.y} className="st-bar" title={`${d.y} · ${t('看完 {n} 部，其中往年番剧 {m} 部', { n: d.total, m: d.backlog })}`}>
-                  <div className="st-seg" style={{ height: `${((d.total - d.backlog) / max) * 100}%`, background: 'var(--st-done)' }} />
-                  {d.backlog > 0 && <div className="st-seg" style={{ height: `${(d.backlog / max) * 100}%`, background: 'var(--st-hold)' }} />}
-                </div>
-              ))}
+              {c.debt.map((d) => {
+                const desc = `${d.y} · ${t('看完 {n} 部，其中往年番剧 {m} 部', { n: d.total, m: d.backlog })}`
+                return (
+                  <div key={d.y} className="st-bar" title={desc} tabIndex={0} role="img" aria-label={desc}>
+                    <div className="st-seg" style={{ height: `${((d.total - d.backlog) / max) * 100}%`, background: 'var(--st-done)' }} />
+                    {d.backlog > 0 && <div className="st-seg" style={{ height: `${(d.backlog / max) * 100}%`, background: 'var(--st-hold)' }} />}
+                  </div>
+                )
+              })}
             </div>
             <XAxis labels={c.debt.map((d) => String(d.y))} />
             <div className="st-legend">
@@ -340,11 +357,14 @@ export function TasteSection({ ts }: { ts: Taste }) {
   return (
     <div className="st-chart">
       <div className="st-bars small pct">
-        {ts.rows.map((r) => (
-          <div key={r.y} className="st-bar" title={`${r.y} · ${names.map((n, i) => `${n} ${Math.round((r.counts[i] / r.total) * 100)}%`).join(' · ')}`}>
-            {r.counts.map((n, i) => n > 0 && <div key={i} className="st-seg" style={{ height: `${(n / r.total) * 100}%`, background: TASTE_COLORS[i] }} />)}
-          </div>
-        ))}
+        {ts.rows.map((r) => {
+          const desc = `${r.y} · ${names.map((n, i) => `${n} ${Math.round((r.counts[i] / r.total) * 100)}%`).join(' · ')}`
+          return (
+            <div key={r.y} className="st-bar" title={desc} tabIndex={0} role="img" aria-label={desc}>
+              {r.counts.map((n, i) => n > 0 && <div key={i} className="st-seg" style={{ height: `${(n / r.total) * 100}%`, background: TASTE_COLORS[i] }} />)}
+            </div>
+          )
+        })}
       </div>
       <XAxis labels={ts.rows.map((r) => String(r.y))} max={40} />
       <div className="st-legend">

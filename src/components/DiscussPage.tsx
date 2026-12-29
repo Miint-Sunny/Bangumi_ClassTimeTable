@@ -166,6 +166,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
       else if (!room) onClose() // 开着房间时不因为按了一下 Esc(比如退出全屏)就离开
       return true
     }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target instanceof HTMLElement && e.target.closest('.dq-summary')) return
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
     if (!step || invite || boardOpen) return // 盖着邀请窗口或投票结果时不翻页
     e.preventDefault()
@@ -509,7 +510,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
                 {!st && <div className="dq-sub">{t(noStaff.has(cur.id) ? '无法加载制作和声优信息' : '正在加载制作和声优信息…')}</div>}
               </div>
             </div>
-            <div key={cur.id} className="dq-summary">
+            <div key={cur.id} className="dq-summary" tabIndex={0} role="region" aria-label={t('简介')}>
               {info === 'loading' ? '…' : info === 'failed' ? (
                 <>
                   {t('无法加载简介')}{' '}
