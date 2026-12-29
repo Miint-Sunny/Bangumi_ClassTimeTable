@@ -626,6 +626,9 @@ const DICT: Record<string, [string, string, string]> = {
   '全部保留本机？{n} 项记录将以本机内容覆盖 Bangumi，无法撤销。': ['全部保留本機？{n} 項記錄將以本機內容覆蓋 Bangumi，無法復原。', 'すべてこの端末の内容を使いますか？{n} 件の記録で Bangumi を上書きします。元に戻せません。', 'Keep all from this device? {n} records will overwrite Bangumi. This cannot be undone.'],
   '全部保留 Bangumi？{n} 项记录将以 Bangumi 内容覆盖本机，无法撤销。': ['全部保留 Bangumi？{n} 項記錄將以 Bangumi 內容覆蓋本機，無法復原。', 'すべて Bangumi の内容を使いますか？{n} 件の記録でこの端末を上書きします。元に戻せません。', 'Keep all from Bangumi? {n} records will overwrite this device. This cannot be undone.'],
   '。yuc.wiki 的季度新番表经 AI 和人工复核后导入。': ['。yuc.wiki 的季度新番表經 AI 和人工複核後匯入。', '。yuc.wiki のシーズン新作表は、AI と人の確認を経て取り込んでいます。', '. The yuc.wiki season list is imported after review by AI and a person.'],
+  '移除好友 {name}': ['移除好友 {name}', 'フレンド {name} を削除', 'Remove friend {name}'],
+  '将已看话数减至 {n} 话': ['將已看話數減至 {n} 話', '視聴済み話数を {n} 話に減らす', 'Decrease watched episodes to {n}'],
+  '将已看话数增至 {n} 话': ['將已看話數增至 {n} 話', '視聴済み話数を {n} 話に増やす', 'Increase watched episodes to {n}'],
 }
 
 /** 测试用:检查词典里没有多余的词条 */

@@ -5,6 +5,7 @@ import { displayName, t } from '../lib/i18n'
 import { QrSvg } from '../lib/qr'
 import { VOTE_LABEL, VOTES, type Vote } from '../lib/room'
 import { md } from '../lib/time'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 export interface Voter {
   nick: string
@@ -67,8 +68,9 @@ export function VotePanel({ voters, mine, onVote, friends, note, children }: {
 }
 
 export function Dialog({ title, sub, actions, wide, onClose, children }: { title: string; sub?: string; actions?: ReactNode; wide?: boolean; onClose: () => void; children: ReactNode }) {
+  const dialogRef = useDialogFocus(onClose)
   return (
-    <div className="dq-mask" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="dq-mask" ref={dialogRef} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className={'dq-dialog' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title}>
         <div className="dq-dialog-hd">
           <h3>{title}</h3>

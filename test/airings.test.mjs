@@ -28,6 +28,15 @@ async function setup({ tz = 'Asia/Shanghai', settings = {} } = {}) {
   return { time, merge, ...sched, ...air, ...ics, seasons, shows, bd, enh, s, props, render, find: (id) => shows.find((x) => x.id === id) }
 }
 const decode = (html) => html.replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
+/** 卡片按钮的无障碍名称:按可见文字和只给读屏看的文字合起来,跳过 aria-hidden 的封面 */
+function accessibleText(html) {
+  const visible = html.replace(
+    /<span class="cover"[^>]*aria-hidden="true">(?:<img[^>]*>|<span class="ph">[^<]*<\/span>)(?:<span class="ribbon[^>]*>[^<]*<\/span>)?<\/span>/g,
+    '',
+  )
+  return decode(visible.replace(/<[^>]*>/g, '').replace(/\u2060/g, '')).replace(/\s+/g, ' ').trim()
+}
+
 /** 周课表里的每张卡片:所在列(1..7 = 周一..周日)、行的时刻、番剧、无障碍名称 */
 function weekCells(html) {
   const out = []
@@ -35,7 +44,8 @@ function weekCells(html) {
   for (const row of grid.split('class="wg-row"').slice(1)) {
     const time = /data-m="\d+" class="wg-time">([^<]*)</.exec(row)?.[1]
     row.split(/<div class="wg-cell/).slice(1).forEach((cell, i) => {
-      for (const m of cell.matchAll(/<button class="show-card[^>]*data-id="(\d+)"[^>]*aria-label="([^"]*)"/g)) out.push({ col: i + 1, time, id: Number(m[1]), label: m[2] })
+      for (const m of cell.matchAll(/<button class="show-card[^>]*data-id="(\d+)"[^>]*>(.*?)<\/button>/g))
+        out.push({ col: i + 1, time, id: Number(m[1]), label: accessibleText(m[2]) })
     })
   }
   return out
@@ -95,7 +105,10 @@ test('一周放两次的都列出来;改档的那一集放在实际时刻', asyn
   const { shows, find, render } = await setup()
   const week = (list) => render('WeekView', { shows: list })
   const twice = { ...find(393010), airFix: { epDates: { 12: '2026-12-21T04:00:00Z', 13: '2026-12-27T08:00:00Z' } } }
-  assert.deepEqual(weekCards(await week([twice]), '侦探').map((c) => c.replace(/侦探已经死了。 第二季 /, '')), ['1 13:00 12 话', '7 17:00 13 话'])
+  const lines = weekCards(await week([twice]), '侦探')
+  assert.equal(lines.length, 2)
+  assert.match(lines[0], /^1 13:00 侦探已经死了。 第二季.*12 话/)
+  assert.match(lines[1], /^7 17:00 侦探已经死了。 第二季.*完结.*13 话/)
   assert.match(weekCards(await week(shows), '黑色五叶草 第二季').join(), /^6 23:00/)
 })
 
@@ -105,7 +118,7 @@ test('只放一次的番播完就归入已完结,不再每周占着「时刻未�
   assert.deepEqual(occurrencesBetween(find(551304), 0, NOW).map((o) => o.ep), [1, 2, 3, 4], '分四次放出的,每次都在')
   const html = await render('WeekView', { shows, weekOffset: 0, onWeekOffset() {}, onToggleDense() {} })
   assert.deepEqual(weekCards(html, find(551304).nameCn), [])
-  assert.ok(html.split('本季已完结')[1].includes(find(551304).nameCn))
+  assert.ok(accessibleText(html.split('本季已完结')[1]).includes(find(551304).nameCn))
 })
 
 test('翻回以前的一周:「下次」从那一周往后找', async () => {

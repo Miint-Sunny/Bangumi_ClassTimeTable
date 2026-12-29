@@ -57,7 +57,7 @@ export function Name({ text }: { text: string }) {
   return (
     <>
       {text.split(/\s+/).map((part, i) => {
-        const cut = phrases(part).map((p, j) => <Fragment key={j}>{j > 0 && <wbr />}{p}</Fragment>)
+        const cut = phrases(part).map((p, j) => <Fragment key={j}>{j > 0 && <wbr aria-hidden />}{p}</Fragment>)
         return (
           <Fragment key={i}>
             {i > 0 && ' '}
@@ -70,11 +70,11 @@ export function Name({ text }: { text: string }) {
 }
 
 /** 封面:没有图、或图没加载出来时直接写片名,比统一的占位字有用;首播、完结在底边加一条角标 */
-export function Cover({ show, mark, width = 48 }: { show: Show; mark?: Mark; width?: number }) {
+export function Cover({ show, mark, width = 48, decorative }: { show: Show; mark?: Mark; width?: number; decorative?: boolean }) {
   const [failed, setFailed] = useState<string>() // 加载失败的那个地址:断网、bgm 图床挂了
   const ok = show.image && show.image !== failed
   return (
-    <span className="cover">
+    <span className="cover" aria-hidden={decorative || undefined}>
       {ok ? <img loading="lazy" alt="" {...coverSrc(show.image!, `${width}px`)} onError={() => setFailed(show.image)} /> : <span className="ph">{displayName(show)}</span>}
       {mark ? <span className={`ribbon ${mark}`}>{t(mark === 'final' ? '完结' : '首播')}</span> : null}
     </span>
@@ -168,14 +168,14 @@ export default function ShowCard({
       style={prog?.style}
       onClick={() => onOpen(show.id)}
       title={[show.nameJp, prog?.tip].filter(Boolean).join('\n')}
-      aria-label={[displayName(show), second, note, behind > 0 ? t('未观看 {n} 话', { n: behind }) : ''].filter(Boolean).join(' ')}
     >
-      <Cover show={show} width={coverWidth} />
+      <Cover show={show} width={coverWidth} decorative />
       <span className="body">
         <span className="title"><Name text={displayName(show)} /></span>
         <span className="info">
           {note ? <span>{note}</span> : null}
           {mark ? <span className={`mk ${mark}`}>{t(mark === 'final' ? '完结' : '首播')}</span> : second ? <span>{second}</span> : null}
+          {mark && second ? <span className="sr-only">{second}</span> : null}
           {behind > 0 ? <span className="todo">{t('未观看 {n} 话', { n: behind })}</span> : null}
           {status === 'watching' && behind === 0 && airedMark ? <span>{t('已看')}</span> : null}
           {status === 'wish' && !show.upcoming ? <span className="tag-wish">{t('想看')}</span> : null}

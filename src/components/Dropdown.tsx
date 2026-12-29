@@ -6,7 +6,7 @@
 
 import Icon from './Icon'
 import { useClickOutside } from '../lib/useClickOutside'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 
 export interface DdOption {
   value: string
@@ -29,19 +29,26 @@ interface Props {
 }
 
 export default function Dropdown({ value, onChange, groups, className = '', title, align = 'left', inline = false }: Props) {
+  const id = useId()
   const [open, setOpen] = useState(false)
   const [focus, setFocus] = useState(-1) // 键盘高亮的扁平索引
   const root = useRef<HTMLSpanElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const flat = groups.flatMap((g) => g.options)
   const current = flat.find((o) => o.value === value)
+  const firstEnabled = flat.findIndex((o) => !o.disabled)
+  const menuId = `${id}-listbox`
+  const optId = (i: number) => `${id}-opt-${i}`
+  const activeId = open && focus >= 0 && flat[focus] ? optId(focus) : undefined
 
   useClickOutside(open, (el) => !!root.current?.contains(el), () => setOpen(false))
 
   useLayoutEffect(() => {
     if (!open) return
-    setFocus(flat.findIndex((o) => o.value === value))
-    menu.current?.querySelector<HTMLElement>('.dd-opt.on')?.scrollIntoView({ block: 'center' })
+    const selected = flat.findIndex((o) => o.value === value)
+    const next = selected >= 0 && !flat[selected].disabled ? selected : firstEnabled
+    setFocus(next)
+    menu.current?.querySelectorAll<HTMLElement>('.dd-opt')[next]?.scrollIntoView({ block: 'center' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
@@ -53,7 +60,7 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
 
   const onKey = (e: React.KeyboardEvent) => {
     if (!open) {
-      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         setOpen(true)
       }
@@ -64,12 +71,30 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
       menu.current?.querySelectorAll<HTMLElement>('.dd-opt')[i]?.scrollIntoView({ block: 'nearest' })
     }
     const step = (d: number) => {
-      let i = focus
+      if (flat.length === 0) return
+      let i = focus >= 0 && focus < flat.length ? focus : d > 0 ? -1 : flat.length
       for (let n = 0; n < flat.length; n++) {
         i = (i + d + flat.length) % flat.length
-        if (!flat[i].disabled) break
+        if (!flat[i].disabled) {
+          move(i)
+          return
+        }
       }
-      move(i)
+    }
+    const edge = (fromEnd: boolean) => {
+      if (fromEnd) {
+        for (let i = flat.length - 1; i >= 0; i--)
+          if (!flat[i].disabled) {
+            move(i)
+            return
+          }
+      } else {
+        for (let i = 0; i < flat.length; i++)
+          if (!flat[i].disabled) {
+            move(i)
+            return
+          }
+      }
     }
     switch (e.key) {
       case 'Escape':
@@ -86,11 +111,11 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
         break
       case 'Home':
         e.preventDefault()
-        move(0)
+        edge(false)
         break
       case 'End':
         e.preventDefault()
-        move(flat.length - 1)
+        edge(true)
         break
       case 'Enter':
       case ' ':
@@ -106,28 +131,47 @@ export default function Dropdown({ value, onChange, groups, className = '', titl
   let idx = -1
   return (
     <span ref={root} className={`dd ${className}${open ? ' open' : ''}`} title={title} onKeyDown={onKey}>
-      <button type="button" className="dd-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button
+        type="button"
+        className="dd-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-activedescendant={activeId}
+        onClick={() => setOpen((o) => !o)}
+      >
         <span className="dd-label">{(inline && current?.title) || current?.label || value}</span>
         <span className="dd-caret" aria-hidden>
           <Icon name="down" size={14} />
         </span>
       </button>
       {open && (
-        <div ref={menu} className={`dd-menu ${align}${inline ? ' inline' : ''}`} role="listbox">
+        <div ref={menu} id={menuId} className={`dd-menu ${align}${inline ? ' inline' : ''}`} role="listbox" aria-label={title}>
           {groups.map((g, gi) => (
-            <div key={gi} className={'dd-group' + (inline && g.label ? ' inline' : '')}>
-              {g.label && <div className="dd-gl">{g.label}</div>}
+            <div
+              key={gi}
+              className={'dd-group' + (inline && g.label ? ' inline' : '')}
+              role={g.label ? 'group' : undefined}
+              aria-labelledby={g.label ? `${id}-group-${gi}` : undefined}
+            >
+              {g.label && (
+                <div className="dd-gl" id={`${id}-group-${gi}`}>
+                  {g.label}
+                </div>
+              )}
               {g.options.map((o) => {
                 idx += 1
                 const i = idx
                 return (
                   <div
                     key={o.value}
+                    id={optId(i)}
                     role="option"
                     aria-selected={o.value === value}
+                    aria-disabled={o.disabled ? true : undefined}
                     className={'dd-opt' + (o.value === value ? ' on' : '') + (i === focus ? ' focus' : '') + (o.disabled ? ' disabled' : '')}
                     title={o.title}
-                    onMouseEnter={() => setFocus(i)}
+                    onMouseEnter={() => !o.disabled && setFocus(i)}
                     onClick={() => pick(o)}
                   >
                     {o.label}
