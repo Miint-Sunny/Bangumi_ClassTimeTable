@@ -114,8 +114,8 @@ export interface Overlap {
   partial: boolean
 }
 
-export function overlap(mine: LibItem[], theirs: FriendLib, username: string): Overlap {
-  const my = new Map(mine.map((i) => [i.id, i]))
+export function overlap(mine: LibItem[] | ReadonlyMap<number, LibItem>, theirs: FriendLib, username: string): Overlap {
+  const my = mine instanceof Map ? mine : new Map((mine as LibItem[]).map((i) => [i.id, i]))
   let common = 0
   let commonDone = 0
   const xs: number[] = []

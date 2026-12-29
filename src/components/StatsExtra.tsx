@@ -370,7 +370,8 @@ export function StaffSection({ items }: { items: LibItem[] }) {
   const [got, setGot] = useState<Map<number, StaffInfo>>(new Map())
   const [failed, setFailed] = useState<Set<number>>(new Set())
   const ranks = useMemo(() => (got.size ? aggregateStaff(items, got) : null), [items, got]) // 收藏刷新后按新的算
-  const todo = targets.filter((it) => !got.has(it.id) || failed.has(it.id))
+  const todo = useMemo(() => targets.filter((it) => !got.has(it.id) || failed.has(it.id)), [targets, got, failed])
+  const minutes = useMemo(() => (!progress && todo.length ? staffMinutes(todo.map((it) => it.id)) : 0), [progress, todo])
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -401,7 +402,6 @@ export function StaffSection({ items }: { items: LibItem[] }) {
     setProgress(null)
   }
   if (!targets.length) return <div className="st-empty">{t('暂无数据')}</div>
-  const minutes = !progress && todo.length ? staffMinutes(todo.map((it) => it.id)) : 0
   const col = (title: string, rows: StaffRanks['studios'], link?: (id?: number) => string | undefined) => (
     <div className="st-rank">
       <div className="st-sub">{title}</div>
@@ -464,6 +464,26 @@ export function StaffSection({ items }: { items: LibItem[] }) {
 
 export function FriendsSection({ items, friends }: { items: LibItem[]; friends: string[] }) {
   const [res, setRes] = useState<Record<string, FriendLib | 'loading' | FriendError['kind']>>({}) // 存原始收藏,重合度按我当前的收藏现算
+  const myIndex = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
+  const cacheRef = useRef<{ index: Map<number, LibItem>; map: Map<string, { lib: FriendLib; out: Overlap }> }>({ index: myIndex, map: new Map() })
+  const overlaps = useMemo(() => {
+    if (cacheRef.current.index !== myIndex) cacheRef.current = { index: myIndex, map: new Map() }
+    const cache = cacheRef.current.map
+    const next: Record<string, Overlap> = {}
+    for (const u of friends) {
+      const r = res[u]
+      if (!r || typeof r !== 'object') continue
+      const hit = cache.get(u)
+      if (hit && hit.lib === r) {
+        next[u] = hit.out
+      } else {
+        const out = overlap(myIndex, r, u)
+        cache.set(u, { lib: r, out })
+        next[u] = out
+      }
+    }
+    return next
+  }, [myIndex, friends, res])
   if (!friends.length) return <div className="st-empty">{t('在“设置 > 好友”中添加好友后，可计算评分相似度')}</div>
   const calc = async (u: string) => {
     setRes((r) => ({ ...r, [u]: 'loading' }))
@@ -488,7 +508,7 @@ export function FriendsSection({ items, friends }: { items: LibItem[]; friends: 
       <tbody>
         {friends.map((u) => {
           const r = res[u]
-          const o: Overlap | null = r && typeof r === 'object' ? overlap(items, r, u) : null
+          const o: Overlap | null = overlaps[u] ?? null
           return (
             <tr key={u}>
               <td>

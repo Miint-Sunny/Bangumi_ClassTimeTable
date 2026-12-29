@@ -91,3 +91,24 @@ test('未登录:首播日按日本时间归季,总集数用校正后的,历史�
   assert.doesNotMatch(html, /#2/)
   assert.match(html, /本季 · [^<]*<\/h4>.*?看过<\/span><b>1</s)
 })
+
+test('统计页缓存稳定性:按本地日期对齐零点不影响节奏结果;共享索引计算好友重合度结果一致', async () => {
+  installBrowser()
+  const { dayStart } = await fresh('/src/components/StatsPage.tsx')
+  const { computeRhythm } = await load('/src/lib/rhythm.ts')
+  const { overlap } = await load('/src/lib/friends.ts')
+  const morning = new Date(2026, 11, 24, 8, 15, 30, 123).getTime()
+  const night = new Date(2026, 11, 24, 23, 59, 59, 999).getTime()
+  const nextDay = new Date(2026, 11, 25, 0, 0, 0, 0).getTime()
+  assert.equal(dayStart(morning), dayStart(night))
+  assert.notEqual(dayStart(night), dayStart(nextDay))
+
+  const ev = (daysAgo, ep, id = 1) => ({ id: daysAgo, at: night - daysAgo * DAY, kind: 'progress', ep, subject: { id, name: 'a', nameCn: 'a' } })
+  const events = [ev(395, 1), ev(10, 1), ev(8, 2), ev(4, 3)]
+  assert.deepEqual(computeRhythm(events, dayStart(night)), computeRhythm(events, night))
+
+  const mine = [1, 2, 3, 4, 5, 6].map((id) => item({ id, type: id <= 5 ? 2 : 3, rate: id <= 5 ? id + 4 : 0 }))
+  const theirs = { items: [1, 2, 3, 4, 5, 6, 99].map((id) => ({ id, type: id <= 4 ? 2 : 3, rate: id <= 5 ? 11 - id : 8 })), fetchedAt: night, partial: true }
+  const idx = new Map(mine.map((i) => [i.id, i]))
+  assert.deepEqual(overlap(idx, theirs, 'alice'), overlap(mine, theirs, 'alice'))
+})

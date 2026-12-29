@@ -71,6 +71,13 @@ const fmtWhen = (ms: number) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** 对齐到本地当天零点,同一天内不破坏观看节奏的 useMemo 缓存 */
+export function dayStart(ms: number): number {
+  const d = new Date(ms)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
 export default function StatsPage({ account, tracking, find, seasonList, friends, onOpenSeason, onClose }: Props) {
   const [lib, setLib] = useState<Library | null>(null)
   const [loading, setLoading] = useState(false)
@@ -115,7 +122,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
 
   const items = useMemo(() => (live ? (lib?.items ?? []) : demo ? demo.items : localLibrary(tracking, find)), [live, lib, demo, tracking, find])
   const unread = live && !lib // 登录了但收藏还没读到:下面依赖收藏的数字都不能算
-  const now = Date.now()
+  const today = dayStart(Date.now())
   // 节奏图的事件源:演示 > bgm 全量时间线 > 本机事件日志
   const rhythmEvents = useMemo(() => (demo && !live ? demo.events : account?.username ? (tl ?? []) : readLog()), [demo, live, account?.username, tl, tracking])
   const log = useMemo(() => (account ? [] : readLog()), [account, tracking])
@@ -275,7 +282,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
               {tlFailed && !tl ? (
                 <div className="st-empty">{t(timelineError(tlFailed))}</div>
               ) : (
-                <RhythmSection events={rhythmEvents} loading={tlLoading} now={now} />
+                <RhythmSection events={rhythmEvents} loading={tlLoading} now={today} />
               )}
             </div>
 
