@@ -1,6 +1,7 @@
 /** 统计页的口径和取数 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { at, fresh, load } from './helper.mjs'
@@ -90,4 +91,39 @@ test('未登录:首播日按日本时间归季,总集数用校正后的,历史�
   assert.match(html, /历史番/)
   assert.doesNotMatch(html, /#2/)
   assert.match(html, /本季 · [^<]*<\/h4>.*?看过<\/span><b>1</s)
+})
+
+test('统计图表焦点提示:聚焦定位、失焦关闭、按 Esc 关闭且覆盖直方图与堆叠柱', async () => {
+  installBrowser()
+  const { barTipPos, barTipReducer, Histogram, CatchupSection, TasteSection } = await fresh('/src/components/StatsExtra.tsx')
+
+  // 左半区贴左，右半区贴右，不溢出容器
+  assert.deepEqual(barTipPos({ offsetLeft: 20, offsetWidth: 12, parentElement: { clientWidth: 300 } }), { left: 20 })
+  assert.deepEqual(barTipPos({ offsetLeft: 260, offsetWidth: 12, parentElement: { clientWidth: 300 } }), { right: 28 })
+
+  // 聚焦打开、切换柱形时旧柱失焦不误关、当前柱失焦关闭、按 Esc 关闭
+  const opened = barTipReducer(null, { type: 'focus', key: 5, left: 40 })
+  assert.deepEqual(opened, { key: 5, left: 40, right: undefined })
+  assert.deepEqual(barTipReducer(opened, { type: 'blur', key: 4 }), opened)
+  assert.equal(barTipReducer(opened, { type: 'blur', key: 5 }), null)
+  assert.equal(barTipReducer(opened, { type: 'escape' }), null)
+
+  // 直方图、补看柱图、题材变化图均保持初始无提示且柱形可聚焦，并接线至 useBarTip 与 .st-tip
+  const hHtml = renderToStaticMarkup(h(Histogram, { max: 5, hours: true, bars: [{ x: 0, n: 0, title: '0:00 · 0 次' }, { x: 1, n: 5, title: '1:00 · 5 次', peak: true }] }))
+  assert.match(hHtml, /tabindex="0"[^>]*aria-label="0:00 · 0 次"/)
+  assert.doesNotMatch(hHtml, /st-tip/)
+
+  const cHtml = renderToStaticMarkup(h(CatchupSection, { c: { n: 2, inSeasonRate: 0.5, avgLagDays: 10, debt: [{ y: 2026, total: 2, backlog: 1 }] } }))
+  assert.match(cHtml, /tabindex="0"[^>]*aria-label="2026 · 看完 2 部，其中往年番剧 1 部"/)
+  assert.doesNotMatch(cHtml, /st-tip/)
+
+  const tHtml = renderToStaticMarkup(h(TasteSection, { ts: { tags: ['科幻'], rows: [{ y: 2026, total: 2, counts: [1, 1] }] } }))
+  assert.match(tHtml, /tabindex="0"[^>]*aria-label="2026 · 科幻 50% · 其他 50%"/)
+  assert.doesNotMatch(tHtml, /st-tip/)
+
+  const src = readFileSync(new URL('../src/components/StatsExtra.tsx', import.meta.url), 'utf8')
+  assert.equal((src.match(/=\s*useBarTip</g) ?? []).length, 3, 'Histogram、CatchupSection、TasteSection 均需复用 useBarTip')
+  assert.equal((src.match(/className="st-tip"/g) ?? []).length, 3, '三类图表均需在聚焦时渲染 .st-tip')
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /\.st-hist\s*\{[^}]*position\s*:\s*relative/)
 })

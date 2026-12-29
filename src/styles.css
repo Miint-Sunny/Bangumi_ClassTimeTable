@@ -2257,6 +2257,7 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
 .app-main:focus-visible, .dq-phone-main:focus-visible { outline-offset: -2px; }
 h3.st-sec-t { margin-top: 0; }
 .panel-slot > .panel-grip:focus-visible::after { background: var(--pink); height: 64px; }
+.st-hist { position: relative; }
 .st-hist .b:focus-visible { background: var(--pink); opacity: 1; }
 .dq-summary:focus-visible { outline-offset: -2px; }
 .friend-add input:focus { border-color: var(--pink); }
