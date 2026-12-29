@@ -36,7 +36,7 @@ function site() {
       state: () => call(at),
       join: (who) => call(`${at}/join`, { v: 2, ...who }),
       oldJoin: (nick) => call(`${at}/join`, { nick }),
-      oldVote: (nick, id, v) => call(`${at}/vote`, { nick, id, v }),
+      oldVote: (nick, id, v, hostKey) => call(`${at}/vote`, { nick, id, v }, hostKey ? { 'X-Host-Key': hostKey } : {}),
       oldCurrent: (id) => call(`${at}/current`, { id }, { 'X-Host-Key': r.hostKey }),
       vote: (me, id, v, seq) => call(`${at}/vote`, { mid: me.mid, token: me.token, id, v, seq }),
       current: (id, seq, order) => call(`${at}/current`, { id, seq, order }, { 'X-Host-Key': r.hostKey }),
@@ -158,14 +158,50 @@ test('没有来源的脚本开不了房;同一网络每小时限 20 间', async 
   assert.equal((await s.call('/api/room', body, { 'CF-Connecting-IP': '203.0.113.10' })).status, 201)
 })
 
-test('改版前打开的页面继续可用:报昵称进房、投票、翻页,重进还是自己', async () => {
+async function preV2Room() {
+  const r = await site().create()
+  const old = { code: r.code, season: '202701', hostKey: r.hostKey, current: 2, order: [1, 2], votes: { 1: { 主持人: 'wish', 小明: 'maybe' } }, members: { 小明: 1, 小红: 2 }, createdAt: 1, updatedAt: 1 }
+  r.raw.kv.set('room', old)
+  return r
+}
+
+for (const [name, create] of [
+  ['建房时未填写昵称', () => site().create({ nick: undefined })],
+  ['房间由旧格式升级', preV2Room],
+]) {
+  test(`${name}，仅凭昵称无法取得主持人身份或密钥`, async () => {
+    const r = await create()
+    r.raw.room.polled.clear()
+    const joined = await r.oldJoin(' 主持人 ')
+    assert.deepEqual([joined.status, joined.free, joined.mid], [409, false, undefined])
+    assert.equal('token' in joined, false)
+    assert.ok(!JSON.stringify(joined).includes(r.hostKey))
+    assert.equal((await r.join({ nick: '主持人', takeover: true })).status, 409)
+  })
+
+  test(`${name}，主持人投票须验证密钥，凭原密钥可以重新进房、翻页和关房`, async () => {
+    const r = await create()
+    assert.equal((await r.oldVote('主持人', 2, 'skip')).status, 409)
+    assert.equal((await r.oldVote('主持人', 2, 'skip', 'invalid')).status, 409)
+    assert.equal((await r.state()).tally[2], undefined)
+    const host = await r.join({ mid: 'host', token: r.hostKey })
+    assert.equal(host.mid, 'host')
+    assert.equal((await r.current(1, 1)).current, 1)
+    assert.deepEqual((await r.vote(host, 2, 'wish', 1)).tally[2].wish, ['主持人'])
+    assert.deepEqual((await r.oldVote('主持人', 2, 'skip', r.hostKey)).tally[2].skip, ['主持人'])
+    assert.equal((await r.close()).ok, true)
+  })
+}
+
+test('旧页面的普通成员可以按昵称加入、投票和改票，重新加入时不会收到密钥', async () => {
   const r = await site().create({ nick: undefined })
   const s = await r.oldJoin('小明')
   assert.deepEqual([s.status, s.members, s.order, s.current], [200, ['主持人', '小明'], [1, 2, 3], null], '回包就是状态')
   await r.oldVote('小明', 1, 'wish')
   assert.deepEqual((await r.oldVote('小明', 1, 'skip')).tally['1'].skip, ['小明'], '能改票')
-  assert.equal((await r.oldJoin('小明')).members.length, 2)
-  assert.deepEqual((await r.oldVote('主持人', 1, 'wish')).tally['1'].wish, ['主持人'])
+  const again = await r.oldJoin('小明')
+  assert.equal(again.members.length, 2)
+  assert.equal('token' in s || 'token' in again, false)
   assert.deepEqual([(await r.oldCurrent(2)).current, (await r.oldCurrent(3)).current], [2, 3])
   assert.equal((await r.oldVote('没报到的', 2, 'wish')).members.length, 3)
 })
@@ -179,12 +215,12 @@ test('旧页面不能冒用新页面的昵称', async () => {
 })
 
 test('改版前开的房间接着用:人、票、主持权都在', async () => {
-  const r = await site().create()
-  const old = { code: r.code, season: '202701', hostKey: r.hostKey, current: 2, order: [1, 2], votes: { 1: { 主持人: 'wish', 小明: 'maybe' } }, members: { 小明: 1, 小红: 2 }, createdAt: 1, updatedAt: 1 }
-  r.raw.kv.set('room', old)
+  const r = await preV2Room()
   const s = await r.state()
   assert.deepEqual([s.current, s.members, s.tally], [2, ['主持人', '小明', '小红'], { 1: { wish: ['主持人'], maybe: ['小明'], skip: [] } }])
   assert.deepEqual((await r.oldVote('小明', 1, 'skip')).tally['1'].skip, ['小明'])
+  const joined = await r.oldJoin('小明')
+  assert.deepEqual([joined.status, 'token' in joined], [200, false])
   assert.equal((await r.current(1, 5)).current, 1)
   assert.ok(!JSON.stringify(await r.state()).includes(r.hostKey))
 })
