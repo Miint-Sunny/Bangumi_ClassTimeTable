@@ -2212,3 +2212,34 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
   box-shadow: inset 0 0 0 1px var(--line);
 }
 :root[data-theme='contrast'] :is(.search, .friend-add input, .cut-sel, .memo-form input:not([type='checkbox']), .memo-form textarea):not(:focus) { border-color: var(--line); }
+
+/* ── fix#8.3:只给读屏的说明文字与窄宽度周课表卡片 ── */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+@container view (max-width: 640px) {
+  /* 卡片的文字不再 display:none,改成只对读屏可见,读屏仍能读出片名和状态 */
+  .week-grid .show-card { position: relative; }
+  .week-grid .show-card .body {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+    display: block;
+  }
+}
