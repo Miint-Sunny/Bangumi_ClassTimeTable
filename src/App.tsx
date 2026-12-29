@@ -923,7 +923,8 @@ export default function App() {
           className="adv-wrap"
           onBlur={(e) => {
             const next = e.relatedTarget
-            if (advOpen && next instanceof Node && next !== document.body && next !== document.documentElement && !e.currentTarget.contains(next)) setAdvOpen(false)
+            // 点击面板空白处时,焦点会落到外层的主要区域,这时不关闭
+            if (advOpen && next instanceof Node && !next.contains(e.currentTarget) && !e.currentTarget.contains(next)) setAdvOpen(false)
           }}
         >
           <button
