@@ -79,7 +79,7 @@ export function useDialogFocus(onClose: () => void, initialFocus?: { current: HT
     return () => {
       document.removeEventListener('keydown', onKey, true)
       for (const el of inerted) el.removeAttribute('inert')
-      if (trigger?.isConnected && !trigger.closest('[inert]')) trigger.focus()
+      if (trigger?.isConnected && !trigger.closest('[inert]')) trigger.focus({ preventScroll: true }) // 课表不能因为归还焦点而跳动
     }
   }, [])
 
