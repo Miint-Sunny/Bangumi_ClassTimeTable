@@ -127,3 +127,19 @@ test('统计图表焦点提示:聚焦定位、失焦关闭、按 Esc 关闭且�
   const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8')
   assert.match(css, /\.st-hist\s*\{[^}]*position\s*:\s*relative/)
 })
+
+test('观看习惯:近一年无记录时不显示也不读出高峰时段 -1:00', async () => {
+  installBrowser()
+  const { RhythmSection } = await fresh('/src/components/StatsExtra.tsx')
+  const now = at('2026-12-24T12:00:00Z')
+  const oldEv = { id: 1, at: now - 405 * DAY, kind: 'done', subject: { id: 1, name: 'old', nameCn: '旧番' } }
+  const emptyHtml = renderToStaticMarkup(h(RhythmSection, { events: [oldEv], loading: false, now }))
+  assert.doesNotMatch(emptyHtml, /-1:00/)
+  assert.doesNotMatch(emptyHtml, /高峰时段/)
+  assert.match(emptyHtml, /aria-label="星期与时段分布"/)
+
+  const recentEv = { id: 2, at: now - 3 * DAY, kind: 'done', subject: { id: 2, name: 'new', nameCn: '新番' } }
+  const recentHtml = renderToStaticMarkup(h(RhythmSection, { events: [recentEv], loading: false, now }))
+  assert.match(recentHtml, /高峰时段 \d{1,2}:00/)
+  assert.doesNotMatch(recentHtml, /-1:00/)
+})

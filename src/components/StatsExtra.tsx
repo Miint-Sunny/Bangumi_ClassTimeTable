@@ -179,8 +179,9 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
   })
   const whMax = Math.max(1, ...r.weekHour.flat())
   const hours = Array.from({ length: 24 }, (_, h) => r.weekHour.reduce((a, row) => a + row[h], 0))
-  const hMax = Math.max(1, ...hours)
-  const peak = hours.indexOf(hMax)
+  const peakMax = Math.max(0, ...hours)
+  const hMax = Math.max(1, peakMax)
+  const peak = peakMax > 0 ? hours.indexOf(peakMax) : -1
   const gapText = r.medianGapH === null ? '–' : r.medianGapH >= 48 ? t('{n} 天', { n: (r.medianGapH / 24).toFixed(1) }) : t('{n} 小时', { n: r.medianGapH.toFixed(1) })
   return (
     <>
@@ -237,7 +238,7 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
             ref={whRef}
             tabIndex={0}
             role="region"
-            aria-label={hMax > 0 ? t('星期与时段分布，高峰时段 {h}:00', { h: peak }) : t('星期与时段分布')}
+            aria-label={peak >= 0 ? t('星期与时段分布，高峰时段 {h}:00', { h: peak }) : t('星期与时段分布')}
             style={{ '--hm': `${whCell}px` } as React.CSSProperties}
           >
             <div className="wh-wrap">
@@ -261,9 +262,9 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
         <div>
           <div className="st-sub">
             {t('时段分布')}
-            {hMax > 0 && <span className="hint">{t('高峰时段 {h}:00', { h: peak })}</span>}
+            {peak >= 0 && <span className="hint">{t('高峰时段 {h}:00', { h: peak })}</span>}
           </div>
-          <Histogram hours max={hMax} bars={hours.map((n, h) => ({ x: h % 6 === 0 ? h : '', n, title: `${h}:00 · ${t('{n} 次', { n })}`, peak: h === peak }))} />
+          <Histogram hours max={hMax} bars={hours.map((n, h) => ({ x: h % 6 === 0 ? h : '', n, title: `${h}:00 · ${t('{n} 次', { n })}`, peak: peak >= 0 && h === peak }))} />
         </div>
       </div>
     </>
