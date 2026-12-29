@@ -6,7 +6,7 @@ import { SyncEngine } from './lib/sync'
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, type OauthConf } from './lib/oauth'
 import { FriendError, fetchFriendWatching } from './lib/friends'
 import { pool } from './lib/pool'
-import { useKeys } from './lib/keys'
+import { useEscape, useKeys } from './lib/keys'
 import { useClickOutside } from './lib/useClickOutside'
 import { withViewTransition } from './lib/anim'
 import { displayName, setLang, t } from './lib/i18n'
@@ -130,6 +130,12 @@ function ChipRow({ label, chips }: { label: string; chips: { key: string; text: 
       </span>
     </div>
   )
+}
+
+/** 筛选面板展开时才注册 Esc,先关面板,不关后面的详情侧栏 */
+function FilterEsc({ close }: { close: () => void }) {
+  useEscape(close, false)
+  return null
 }
 
 /** 多选项:至少留一类,清空没有意义 */
@@ -641,11 +647,6 @@ export default function App() {
   // 键盘快捷键:←/→ 翻页,Home 回到今天/本周/本月,D/W/M 切视图
   useKeys((e) => {
     if (page !== 'timetable') return
-    if (e.key === 'Escape' && advOpen) {
-      setAdvOpen(false)
-      advBtn.current?.focus()
-      return true
-    }
     const pageMonth = (d: number) => {
       const idx = effMonthCursor.y * 12 + (effMonthCursor.mo - 1) + d
       pageMonthTo({ y: Math.floor(idx / 12), mo: (idx % 12) + 1 })
@@ -918,7 +919,13 @@ export default function App() {
           </span>
         )}
 
-        <span className="adv-wrap">
+        <span
+          className="adv-wrap"
+          onBlur={(e) => {
+            const next = e.relatedTarget
+            if (advOpen && next instanceof Node && next !== document.body && next !== document.documentElement && !e.currentTarget.contains(next)) setAdvOpen(false)
+          }}
+        >
           <button
             ref={advBtn}
             className={`chip${advCount > 0 ? ' on' : ''}`}
@@ -933,6 +940,12 @@ export default function App() {
           </button>
           {advOpen && (
             <div className="filter-pop" id={filterId}>
+              <FilterEsc
+                close={() => {
+                  setAdvOpen(false)
+                  advBtn.current?.focus()
+                }}
+              />
               <ChipRow
                 label={t('范围')}
                 chips={CONT_OPTS.map((o) => ({
@@ -1172,7 +1185,7 @@ export default function App() {
       )}
       </main>
 
-      {!wide && page === 'timetable' && openShow && (
+      {!wide && page === 'timetable' && openShow && !showSettings && !showAbout && (
         <DetailModal {...detailProps} show={openShow} hasLocalOverride={openShow.id in overrides} onClose={() => setOpenId(null)} />
       )}
 
