@@ -86,7 +86,7 @@ button.dq-row:hover { background: var(--hover); }
 .dq-invite .who { min-height: 0; max-height: 440px; display: flex; flex-direction: column; overflow: hidden; }
 .dq-invite .dq-voter { overflow: hidden; }
 .dq-invite .ft { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 14px 16px; }
-.dq-table { min-height: 0; overflow-y: auto; border-radius: 0 0 12px 12px; }
+.dq-table { min-height: 0; overflow-y: auto; border-radius: 0 0 12px 12px; --sticky-head-h: 40px; --focus-clearance: 8px; scroll-padding-top: calc(var(--sticky-head-h) + var(--focus-clearance)); }
 .dq-table .tr { width: 100%; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 72px repeat(3, minmax(0, 168px)); border: 0; border-bottom: 1px solid var(--line-soft); background: none; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; text-align: left; }
 .dq-table button.tr:not(:disabled) { cursor: pointer; }
 .dq-table button.tr:not(:disabled):hover { background: var(--hover); }

@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactNode } from 'react'
+import { measureStickyOffset, observeStickyOffset } from '../lib/stickyOffset'
 
 interface Props {
   on: readonly unknown[] // 这几个值一变,行数、行高或列宽就会变
@@ -26,18 +27,25 @@ export default class KeepPlace extends Component<Props> {
   private pin: Place | null = null
   private timer = 0
   private ro?: ResizeObserver
+  private sticky?: ReturnType<typeof observeStickyOffset>
 
   componentDidMount() {
+    this.sticky = observeStickyOffset(this.box.current!)
     this.ro = new ResizeObserver(() => this.pin && this.put(this.pin))
     this.ro.observe(this.box.current!)
   }
   componentWillUnmount() {
+    this.sticky?.disconnect()
     this.ro?.disconnect()
     clearTimeout(this.timer)
   }
 
   private y = (el: Element) => el.getBoundingClientRect().top - this.box.current!.getBoundingClientRect().top
-  private seen = (el: Element) => this.y(el) >= 0 && this.y(el) < this.box.current!.clientHeight
+  private seen = (el: Element) => {
+    const box = this.box.current!
+    const y = this.y(el)
+    return y >= measureStickyOffset(box).top && y < box.clientHeight
+  }
   private rows = () => [...this.box.current!.querySelectorAll<HTMLElement>('[data-m]')]
 
   private put(p: Place) {
@@ -54,11 +62,14 @@ export default class KeepPlace extends Component<Props> {
     const card = id == null ? null : box.querySelector(`[data-id="${id}"]`)
     if (card && this.seen(card)) return { sel: `[data-id="${id}"]`, m: 0, y: this.y(card) }
     if (this.held && Math.abs(box.scrollTop - this.held.top) < 1) return this.held // 上次放好后没再滚动过
-    const row = this.rows().filter(this.seen).sort((a, b) => Number(!!b.dataset.now) - Number(!!a.dataset.now))[0]
+    const visible = this.rows().filter(this.seen)
+    const pool = visible.length ? visible : this.rows().filter((r) => this.y(r) >= 0 && this.y(r) < box.clientHeight)
+    const row = pool.sort((a, b) => Number(!!b.dataset.now) - Number(!!a.dataset.now))[0]
     return row ? { sel: row.dataset.now ? '[data-now]' : `[data-m="${row.dataset.m}"]`, m: Number(row.dataset.m), y: this.y(row) } : null
   }
 
   componentDidUpdate(_prev: Props, _state: unknown, place: Place | null) {
+    this.sticky?.sync()
     if (!place) return
     this.put(place)
     this.pin = place

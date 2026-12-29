@@ -2212,3 +2212,25 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
   box-shadow: inset 0 0 0 1px var(--line);
 }
 :root[data-theme='contrast'] :is(.search, .friend-add input, .cut-sel, .memo-form input:not([type='checkbox']), .memo-form textarea):not(:focus) { border-color: var(--line); }
+
+/* ── 无障碍：固定表头焦点留白、跳转链接与键盘焦点（fix#8.4） ── */
+.view-area {
+  --sticky-head-h: 0px;
+  --focus-clearance: 8px;
+  scroll-padding-top: calc(var(--sticky-head-h) + var(--focus-clearance));
+}
+.view-area:has(> .week-grid) {
+  --sticky-head-h: 44px;
+  scroll-padding-left: calc(var(--sticky-head-l, var(--axis, 56px)) + var(--focus-clearance));
+}
+.view-area:has(.month-grid) { --sticky-head-h: 44px; }
+.view-area:has(> .dt) { --sticky-head-h: 76px; }
+@media (max-width: 720px) {
+  .view-area:has(> .dt) { --sticky-head-h: 48px; }
+}
+@media (max-width: 640px) {
+  .view-area:has(> .week-grid) {
+    --sticky-head-h: 50px;
+    scroll-padding-left: calc(var(--sticky-head-l, 43px) + var(--focus-clearance));
+  }
+}
