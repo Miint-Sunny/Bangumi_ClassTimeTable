@@ -24,39 +24,139 @@ function markV0Down(msg: string) {
   lastV0Error = msg
 }
 
+/** 面向 Bangumi 的全局 GET 并发上限与 429 退避 */
+export const MAX_BGM_CONCURRENT = 3
+const MAX_429_RETRIES = 2
+let inFlight = 0
+let retryPauseUntil = 0
+const waitQueue: (() => void)[] = []
+
+/** 解析 HTTP 429 的 Retry-After(秒数或 HTTP 日期);缺失或无效时回退到默认等待 */
+export function parseRetryAfter(resp: Response, fallback = 1000): number {
+  const raw = resp.headers.get('Retry-After')?.trim()
+  if (!raw) return fallback
+  const sec = Number(raw)
+  if (Number.isFinite(sec) && sec > 0) return Math.min(sec * 1000, 60_000)
+  const dateMs = Date.parse(raw)
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now()
+    if (delta > 0) return Math.min(delta, 60_000)
+  }
+  return fallback
+}
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('aborted'))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal!.reason ?? new Error('aborted'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function acquireSlot(signal?: AbortSignal): Promise<() => void> {
+  while (inFlight >= MAX_BGM_CONCURRENT) {
+    if (signal?.aborted) throw signal.reason ?? new Error('aborted')
+    await new Promise<void>((resolve, reject) => {
+      const wake = () => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve()
+      }
+      const onAbort = () => {
+        const i = waitQueue.indexOf(wake)
+        if (i >= 0) waitQueue.splice(i, 1)
+        reject(signal!.reason ?? new Error('aborted'))
+      }
+      waitQueue.push(wake)
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+    if (signal?.aborted) {
+      if (inFlight < MAX_BGM_CONCURRENT) waitQueue.shift()?.()
+      throw signal.reason ?? new Error('aborted')
+    }
+  }
+  inFlight++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    inFlight--
+    waitQueue.shift()?.()
+  }
+}
+
+/** 限制对 Bangumi 的同时 GET 请求不超过 3 个;遇到 429 时按 Retry-After 等待后重试 */
+export async function bgmGet(run: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    while (Date.now() < retryPauseUntil) {
+      await waitMs(retryPauseUntil - Date.now(), signal)
+    }
+    const release = await acquireSlot(signal)
+    let resp: Response
+    try {
+      if (Date.now() < retryPauseUntil) {
+        release()
+        continue
+      }
+      resp = await run()
+    } finally {
+      release()
+    }
+    if (resp.status !== 429 || attempt >= MAX_429_RETRIES) return resp
+    const delay = parseRetryAfter(resp)
+    retryPauseUntil = Math.max(retryPauseUntil, Date.now() + delay)
+    await waitMs(delay, signal)
+  }
+}
+
+const isGet = (init?: RequestInit) => (init?.method ?? 'GET').toUpperCase() === 'GET'
+
 /** v0 请求。token 为 null 时是公开接口(好友收藏),401/403 不当作令牌失效。 */
 export async function v0(token: string | null, path: string, init?: RequestInit): Promise<Response> {
-  let resp: Response
-  try {
-    resp = await bgmFetch(path, {
-      ...init,
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) },
-    })
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    markV0Down(msg)
-    throw new V0Down(msg)
+  const run = async () => {
+    let resp: Response
+    try {
+      resp = await bgmFetch(path, {
+        ...init,
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) },
+      })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      markV0Down(msg)
+      throw new V0Down(msg)
+    }
+    if (token && (resp.status === 401 || resp.status === 403)) throw new BgmAuthError(`HTTP ${resp.status}`)
+    if (resp.status >= 500) {
+      markV0Down(`HTTP ${resp.status}`)
+      throw new V0Down(`HTTP ${resp.status}`)
+    }
+    return resp
   }
-  if (token && (resp.status === 401 || resp.status === 403)) throw new BgmAuthError(`HTTP ${resp.status}`)
-  if (resp.status >= 500) {
-    markV0Down(`HTTP ${resp.status}`)
-    throw new V0Down(`HTTP ${resp.status}`)
-  }
-  return resp
+  return isGet(init) ? bgmGet(run, init?.signal ?? undefined) : run()
 }
 
 /** p1 请求(经 /api/p1 同源转发)。回包没有 X-Bgm-Proxy 说明不是我们的转发在回话(镜像站的静态 404)。 */
 export async function p1(token: string | null, path: string, init?: RequestInit): Promise<Response> {
-  let resp: Response
-  try {
-    const headers = { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) }
-    resp = await fetch(`${import.meta.env.BASE_URL}api/p1${path}`, timed({ ...init, headers }, 12000))
-  } catch (e) {
-    throw new P1Unavailable(e instanceof Error ? e.message : String(e))
+  const run = async () => {
+    let resp: Response
+    try {
+      const headers = { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init?.headers ?? {}) }
+      resp = await fetch(`${import.meta.env.BASE_URL}api/p1${path}`, timed({ ...init, headers }, 12000))
+    } catch (e) {
+      throw new P1Unavailable(e instanceof Error ? e.message : String(e))
+    }
+    if (!resp.headers.get('X-Bgm-Proxy')) throw new P1Unavailable('no relay')
+    if (token && (resp.status === 401 || resp.status === 403)) throw new BgmAuthError(`HTTP ${resp.status}`)
+    return resp
   }
-  if (!resp.headers.get('X-Bgm-Proxy')) throw new P1Unavailable('no relay')
-  if (token && (resp.status === 401 || resp.status === 403)) throw new BgmAuthError(`HTTP ${resp.status}`)
-  return resp
+  return isGet(init) ? bgmGet(run, init?.signal ?? undefined) : run()
 }
 
 /** 先走 v0(冷却期内跳过),v0 不可用再走 p1;p1 也没有就把 v0 的错误原样抛回。 */

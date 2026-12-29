@@ -4,7 +4,7 @@
  */
 
 import { bgmFetch, loadSubject, readCache, writeCache } from './api'
-import { p1 } from './p1'
+import { bgmGet, p1 } from './p1'
 import type { LibItem } from './bgm'
 
 export interface StaffInfo {
@@ -35,7 +35,7 @@ type Chara = { main: boolean; actors: { id?: number; name: string }[] }
  */
 async function fetchCharas(id: number): Promise<Chara[] | null> {
   try {
-    const r = await bgmFetch(`/v0/subjects/${id}/characters`)
+    const r = await bgmGet(() => bgmFetch(`/v0/subjects/${id}/characters`))
     if (r.ok || r.status === 404) {
       const raw = r.ok ? await r.json() : []
       return (Array.isArray(raw) ? raw : []).map((c: any) => ({
@@ -60,7 +60,7 @@ const cacheKey = (id: number) => `staff2:${id}` // staff2:加了系列构成/人
 const CACHE_TTL = 30 * 86400_000
 
 /** 已缓存的部分不再请求,瞬间完成 */
-const cachedStaff = (id: number) => readCache<StaffInfo>(cacheKey(id), CACHE_TTL)
+export const cachedStaff = (id: number) => readCache<StaffInfo>(cacheKey(id), CACHE_TTL)
 
 /** 读这些条目大约要几分钟;0 = 不到 1 分钟。每部按 0.7 秒估算(两次请求加 120 ms 间隔),接口慢时会更久 */
 export function staffMinutes(ids: number[]): number {
@@ -89,6 +89,94 @@ export async function fetchStaff(id: number, onStaff?: (info: StaffInfo) => void
   if (!charas) return { ...info, noActors: true } // 声优没拿到就不落 30 天缓存,下次再试
   writeCache(cacheKey(id), info)
   return info
+}
+
+export interface StaffBatchOpts {
+  alive: () => boolean
+  initial?: Map<number, StaffInfo>
+  concurrency?: number
+  signal?: AbortSignal
+  onProgress?: (done: number, total: number) => void
+  onBatch?: (got: Map<number, StaffInfo>) => void
+}
+
+export interface StaffBatchResult {
+  got: Map<number, StaffInfo>
+  missed: Set<number>
+}
+
+/**
+ * 批量加载制作与声优信息:已缓存的同步读出、不等待 120 ms;未缓存的按最多 3 路并发请求,
+ * 每一路在相邻两次网络请求间保留 120 ms 间隔。alive() 返回 false 后停止发起后续请求。
+ */
+export async function loadStaffBatch(ids: number[], opts: StaffBatchOpts): Promise<StaffBatchResult> {
+  const { alive, onProgress, onBatch, signal } = opts
+  const got = new Map(opts.initial)
+  const missed = new Set<number>()
+  const uncached: number[] = []
+  const total = ids.length
+  let done = 0
+
+  for (const id of ids) {
+    const hit = cachedStaff(id)
+    if (hit) {
+      got.set(id, hit)
+      done++
+    } else {
+      uncached.push(id)
+    }
+  }
+  if (done > 0 && alive()) {
+    onProgress?.(done, total)
+    onBatch?.(new Map(got))
+  }
+  if (!uncached.length || !alive()) return { got, missed }
+
+  const workers = Math.min(Math.max(1, opts.concurrency ?? 3), 3, uncached.length)
+  let cursor = 0
+  let fetched = 0
+
+  const sleep120 = () =>
+    new Promise<void>((resolve) => {
+      if (signal?.aborted || !alive()) return resolve()
+      const onAbort = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve()
+      }, 120)
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+
+  const worker = async () => {
+    let waited = false
+    while (alive() && !signal?.aborted) {
+      const id = uncached[cursor++]
+      if (id === undefined) return
+      if (waited) {
+        await sleep120()
+        if (!alive() || signal?.aborted) return
+      }
+      waited = true
+      try {
+        const info = await fetchStaff(id)
+        got.set(id, info)
+        if (info.noActors) missed.add(id)
+      } catch {
+        missed.add(id)
+      }
+      done++
+      fetched++
+      if (!alive() || signal?.aborted) return
+      onProgress?.(done, total)
+      if (fetched % 10 === 0) onBatch?.(new Map(got))
+    }
+  }
+
+  await Promise.all(Array.from({ length: workers }, worker))
+  return { got, missed }
 }
 
 export interface StaffRank {
