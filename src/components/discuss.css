@@ -148,7 +148,7 @@ button.dq-row:hover { background: var(--hover); }
 .dq-join { padding: 16px; gap: 12px; }
 .dq-join label { font-size: 13px; color: var(--text-soft); }
 .dq-join input { box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 17px; }
-.dq-join input:focus { outline: none; border-color: var(--pink); }
+.dq-join input:focus { border-color: var(--pink); }
 .dq-join .iconbtn { height: 40px; }
 .dq-join .go { height: 48px; font-size: 16px; font-weight: 600; }
 /* 资料区高度固定:片名长短不同时,投票按钮的位置不变 */
