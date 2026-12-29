@@ -1,6 +1,7 @@
 /** 讨论会的季度和名单:换季一年四次、跨年一次,靠肉眼等不到 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { at, load } from './helper.mjs'
 
 const store = new Map()
@@ -56,4 +57,30 @@ test('倒计时指向名单里下一部开播的番剧,与名单日期一致,不
   const jst = { tzMode: 'jst', lateNightCutoff: 2, weekStart: 1 }
   assert.equal(daysToNext(shows, jst, at('2026-12-24T03:00:00Z')), 3, '12/27')
   assert.equal(daysToNext(shows, jst, at('2026-12-28T03:00:00Z')), 7, '第一部已开播,下一部是 1/4;12/30 的先行放出不计')
+})
+
+test('讨论会切换番剧时保留简介容器并把简介滚动重置回顶部', async () => {
+  const { resetDiscussScroll } = await load('/src/components/DiscussPage.tsx')
+  let scrolledShow = null
+  let intoView = 0
+  const showEl = {
+    scrollTo: (x, y) => (scrolledShow = [x, y]),
+    scrollIntoView: () => intoView++,
+  }
+  const summaryEl = { scrollTop: 60 }
+  resetDiscussScroll(showEl, summaryEl, false)
+  assert.deepEqual(scrolledShow, [0, 0])
+  assert.equal(summaryEl.scrollTop, 0)
+  assert.equal(intoView, 0)
+
+  summaryEl.scrollTop = 40
+  resetDiscussScroll(showEl, summaryEl, true)
+  assert.equal(summaryEl.scrollTop, 0)
+  assert.equal(intoView, 1)
+
+  const src = readFileSync(new URL('../src/components/DiscussPage.tsx', import.meta.url), 'utf8')
+  const tag = src.match(/<div\b[^>]*className="dq-summary"[^>]*>/)?.[0] ?? ''
+  assert.ok(tag, '未找到 .dq-summary 容器')
+  assert.equal(/\bkey=/.test(tag), false, '.dq-summary 不应带 key，否则切换番剧会卸载容器导致焦点丢失')
+  assert.match(tag, /\bref=\{summaryRef\}/)
 })

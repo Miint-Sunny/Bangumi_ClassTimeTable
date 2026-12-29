@@ -3,7 +3,7 @@
  * 追新 vs 补番、冷门指数、口味演变、制作/声优榜、好友重合度。全部纯 HTML/CSS 图表。
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { coverSrc } from '../lib/api'
 import type { CapsuleEvent, LibItem } from '../lib/bgm'
 import { computeRhythm } from '../lib/rhythm'
@@ -62,16 +62,65 @@ export function XAxis({ labels, short = labels, max = 48, every = 1 }: { labels:
   )
 }
 
+export interface BarTipState<K extends string | number = string | number> {
+  key: K
+  left?: number
+  right?: number
+}
+export type BarTipAction<K extends string | number = string | number> =
+  | { type: 'focus'; key: K; left?: number; right?: number }
+  | { type: 'blur'; key: K }
+  | { type: 'escape' }
+
+/** 按柱形在图表中的左右位置贴边定位提示框，避免窄屏或右半区溢出 */
+export function barTipPos(el: { offsetLeft: number; offsetWidth: number; parentElement: { clientWidth: number } | null }): { left?: number; right?: number } {
+  const wrap = el.parentElement
+  if (!wrap) return { left: 0 }
+  if (el.offsetLeft + el.offsetWidth / 2 > wrap.clientWidth / 2)
+    return { right: Math.max(0, wrap.clientWidth - el.offsetLeft - el.offsetWidth) }
+  return { left: el.offsetLeft }
+}
+
+export function barTipReducer<K extends string | number>(state: BarTipState<K> | null, action: BarTipAction<K>): BarTipState<K> | null {
+  if (action.type === 'focus') return { key: action.key, left: action.left, right: action.right }
+  if (action.type === 'blur') return state?.key === action.key ? null : state
+  return null
+}
+
+function useBarTip<K extends string | number>() {
+  const [tip, dispatch] = useReducer(barTipReducer<K>, null)
+  const propsOf = (key: K) => ({
+    onFocus: (e: FocusEvent<HTMLElement>) => dispatch({ type: 'focus', key, ...barTipPos(e.currentTarget) }),
+    onBlur: () => dispatch({ type: 'blur', key }),
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (e.key === 'Escape' && tip) {
+        e.preventDefault()
+        e.stopPropagation()
+        dispatch({ type: 'escape' })
+      }
+    },
+  })
+  const style = tip ? (tip.right !== undefined ? { right: tip.right } : { left: tip.left }) : undefined
+  return { tip, propsOf, style }
+}
+
 /** 直方图和横轴标签。hours:24 小时分布,柱顶不标数 */
 export function Histogram({ bars, max, hours }: { bars: { x: ReactNode; n: number; title: string; peak?: boolean }[]; max: number; hours?: boolean }) {
+  const { tip, propsOf, style } = useBarTip<number>()
+  const active = tip ? bars[tip.key] : null
   return (
     <div className={hours ? 'st-histwrap hours' : 'st-histwrap'}>
       <div className="st-hist">
         {bars.map((b, i) => (
-          <div key={i} className={b.peak ? 'b peak' : 'b'} style={{ height: `${(b.n / max) * 100}%` }} title={b.title} tabIndex={0} role="img" aria-label={b.title}>
+          <div key={i} className={b.peak ? 'b peak' : 'b'} style={{ height: `${(b.n / max) * 100}%` }} title={b.title} tabIndex={0} role="img" aria-label={b.title} {...propsOf(i)}>
             {!hours && b.n > 0 && <span className="v">{b.n}</span>}
           </div>
         ))}
+        {active && (
+          <div className="st-tip" style={style}>
+            <div className="tt">{active.title}</div>
+          </div>
+        )}
       </div>
       <div className="st-hist-x">
         {bars.map((b, i) => (
@@ -130,8 +179,9 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
   })
   const whMax = Math.max(1, ...r.weekHour.flat())
   const hours = Array.from({ length: 24 }, (_, h) => r.weekHour.reduce((a, row) => a + row[h], 0))
-  const hMax = Math.max(1, ...hours)
-  const peak = hours.indexOf(hMax)
+  const peakMax = Math.max(0, ...hours)
+  const hMax = Math.max(1, peakMax)
+  const peak = peakMax > 0 ? hours.indexOf(peakMax) : -1
   const gapText = r.medianGapH === null ? '–' : r.medianGapH >= 48 ? t('{n} 天', { n: (r.medianGapH / 24).toFixed(1) }) : t('{n} 小时', { n: r.medianGapH.toFixed(1) })
   return (
     <>
@@ -188,7 +238,7 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
             ref={whRef}
             tabIndex={0}
             role="region"
-            aria-label={hMax > 0 ? t('星期与时段分布，高峰时段 {h}:00', { h: peak }) : t('星期与时段分布')}
+            aria-label={peak >= 0 ? t('星期与时段分布，高峰时段 {h}:00', { h: peak }) : t('星期与时段分布')}
             style={{ '--hm': `${whCell}px` } as React.CSSProperties}
           >
             <div className="wh-wrap">
@@ -212,9 +262,9 @@ export function RhythmSection({ events, loading, now }: { events: CapsuleEvent[]
         <div>
           <div className="st-sub">
             {t('时段分布')}
-            {hMax > 0 && <span className="hint">{t('高峰时段 {h}:00', { h: peak })}</span>}
+            {peak >= 0 && <span className="hint">{t('高峰时段 {h}:00', { h: peak })}</span>}
           </div>
-          <Histogram hours max={hMax} bars={hours.map((n, h) => ({ x: h % 6 === 0 ? h : '', n, title: `${h}:00 · ${t('{n} 次', { n })}`, peak: h === peak }))} />
+          <Histogram hours max={hMax} bars={hours.map((n, h) => ({ x: h % 6 === 0 ? h : '', n, title: `${h}:00 · ${t('{n} 次', { n })}`, peak: peak >= 0 && h === peak }))} />
         </div>
       </div>
     </>
@@ -291,8 +341,10 @@ export function DropsSection({ d }: { d: Drops }) {
 // ── 追新 vs 补番 ──────────────────────────────────────────────────────
 
 export function CatchupSection({ c }: { c: Catchup }) {
+  const { tip, propsOf, style } = useBarTip<number>()
   if (!c.n) return <div className="st-empty">{t('暂无数据')}</div>
   const max = Math.max(1, ...c.debt.map((d) => d.total))
+  const active = tip ? c.debt.find((d) => d.y === tip.key) : null
   return (
     <>
       <div className="st-kpis">
@@ -307,12 +359,19 @@ export function CatchupSection({ c }: { c: Catchup }) {
               {c.debt.map((d) => {
                 const desc = `${d.y} · ${t('看完 {n} 部，其中往年番剧 {m} 部', { n: d.total, m: d.backlog })}`
                 return (
-                  <div key={d.y} className="st-bar" title={desc} tabIndex={0} role="img" aria-label={desc}>
+                  <div key={d.y} className={tip?.key === d.y ? 'st-bar hov' : 'st-bar'} title={desc} tabIndex={0} role="img" aria-label={desc} {...propsOf(d.y)}>
                     <div className="st-seg" style={{ height: `${((d.total - d.backlog) / max) * 100}%`, background: 'var(--st-done)' }} />
                     {d.backlog > 0 && <div className="st-seg" style={{ height: `${(d.backlog / max) * 100}%`, background: 'var(--st-hold)' }} />}
                   </div>
                 )
               })}
+              {active && (
+                <div className="st-tip" style={style}>
+                  <div className="tt">
+                    {active.y} · {t('看完 {n} 部，其中往年番剧 {m} 部', { n: active.total, m: active.backlog })}
+                  </div>
+                </div>
+              )}
             </div>
             <XAxis labels={c.debt.map((d) => String(d.y))} />
             <div className="st-legend">
@@ -352,19 +411,35 @@ export function ObscureSection({ o }: { o: Obscure }) {
 const TASTE_COLORS = [...TYPE_ORDER.map((ty) => TYPE_VAR[ty]), 'var(--text-subtle)']
 
 export function TasteSection({ ts }: { ts: Taste }) {
+  const { tip, propsOf, style } = useBarTip<number>()
   if (!ts.rows.length) return <div className="st-empty">{t('暂无数据')}</div>
   const names = [...ts.tags, t('其他')]
+  const active = tip ? ts.rows.find((r) => r.y === tip.key) : null
   return (
     <div className="st-chart">
       <div className="st-bars small pct">
         {ts.rows.map((r) => {
           const desc = `${r.y} · ${names.map((n, i) => `${n} ${Math.round((r.counts[i] / r.total) * 100)}%`).join(' · ')}`
           return (
-            <div key={r.y} className="st-bar" title={desc} tabIndex={0} role="img" aria-label={desc}>
+            <div key={r.y} className={tip?.key === r.y ? 'st-bar hov' : 'st-bar'} title={desc} tabIndex={0} role="img" aria-label={desc} {...propsOf(r.y)}>
               {r.counts.map((n, i) => n > 0 && <div key={i} className="st-seg" style={{ height: `${(n / r.total) * 100}%`, background: TASTE_COLORS[i] }} />)}
             </div>
           )
         })}
+        {active && (
+          <div className="st-tip" style={style}>
+            <div className="tt">{active.y}</div>
+            {names.map(
+              (n, i) =>
+                active.counts[i] > 0 && (
+                  <div key={n}>
+                    <i style={{ background: TASTE_COLORS[i] }} />
+                    {n} {Math.round((active.counts[i] / active.total) * 100)}%
+                  </div>
+                ),
+            )}
+          </div>
+        )}
       </div>
       <XAxis labels={ts.rows.map((r) => String(r.y))} max={40} />
       <div className="st-legend">
