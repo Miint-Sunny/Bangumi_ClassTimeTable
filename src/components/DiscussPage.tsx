@@ -55,6 +55,17 @@ const fmtTime = (at: number) => {
 }
 const fmtN = (n: number) => (n >= 10000 ? `${(n / 10000).toFixed(1)}w` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
 
+/** 切换番剧时保留简介容器（不卸载以维持焦点），只把资料区与简介滚动回顶部 */
+export function resetDiscussScroll(
+  showEl: { scrollTo: (x: number, y: number) => void; scrollIntoView?: (arg: ScrollIntoViewOptions) => void } | null,
+  summaryEl: { scrollTop: number } | null,
+  oneColumn: boolean,
+) {
+  showEl?.scrollTo(0, 0)
+  if (summaryEl) summaryEl.scrollTop = 0
+  if (oneColumn) showEl?.scrollIntoView?.({ block: 'start' })
+}
+
 export default function DiscussPage({ discussion, ...rest }: Props) {
   if (discussion) return <Discussion key={discussion.season} season={discussion.season} shows={discussion.shows} {...rest} />
   return (
@@ -82,6 +93,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   const [friendLibs, setFriendLibs] = useState<Record<string, Loaded<Set<number>>>>({}) // 好友 → 想看的条目
   const curRef = useRef<HTMLButtonElement>(null)
   const showRef = useRef<HTMLElement>(null)
+  const summaryRef = useRef<HTMLDivElement>(null)
   // ── 房间(手机投票):主持人本机存房间码 + hostKey ──
   const [room, setRoom] = useState<HostRoom | null>(() => loadHostRoom(season))
   const [opened, setOpened] = useState<RoomState | undefined>(undefined)
@@ -184,13 +196,12 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
     else if (row.bottom > bottom) box.scrollTop += row.bottom - bottom
   }, [idx])
 
-  // 换了一部:资料从头显示,单栏布局中页面也回到这一部的开头。首次打开时不滚动
+  // 换了一部:资料与简介都从头显示,单栏布局中页面也回到这一部的开头。首次打开时不滚动
   const shownId = useRef(cur?.id)
   useEffect(() => {
     if (shownId.current === cur?.id) return
     shownId.current = cur?.id
-    showRef.current?.scrollTo(0, 0)
-    if (window.matchMedia(ONE_COLUMN).matches) showRef.current?.scrollIntoView({ block: 'start' })
+    resetDiscussScroll(showRef.current, summaryRef.current, window.matchMedia(ONE_COLUMN).matches)
   }, [cur?.id])
 
   // ── 当前一部的详情(简介/热门标签)+ 制作声优;顺带预取后两部 ──
@@ -510,7 +521,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
                 {!st && <div className="dq-sub">{t(noStaff.has(cur.id) ? '无法加载制作和声优信息' : '正在加载制作和声优信息…')}</div>}
               </div>
             </div>
-            <div key={cur.id} className="dq-summary" tabIndex={0} role="region" aria-label={t('简介')}>
+            <div ref={summaryRef} className="dq-summary" tabIndex={0} role="region" aria-label={t('简介')}>
               {info === 'loading' ? '…' : info === 'failed' ? (
                 <>
                   {t('无法加载简介')}{' '}
