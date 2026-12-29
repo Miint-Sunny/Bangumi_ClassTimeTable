@@ -4,7 +4,8 @@
  */
 
 import { bgmFetch, loadSubject, readCache, writeCache } from './api'
-import { bgmGet, p1 } from './p1'
+import { p1 } from './p1'
+import { pool } from './pool'
 import type { LibItem } from './bgm'
 
 export interface StaffInfo {
@@ -35,7 +36,7 @@ type Chara = { main: boolean; actors: { id?: number; name: string }[] }
  */
 async function fetchCharas(id: number): Promise<Chara[] | null> {
   try {
-    const r = await bgmGet(() => bgmFetch(`/v0/subjects/${id}/characters`))
+    const r = await bgmFetch(`/v0/subjects/${id}/characters`)
     if (r.ok || r.status === 404) {
       const raw = r.ok ? await r.json() : []
       return (Array.isArray(raw) ? raw : []).map((c: any) => ({
@@ -106,8 +107,8 @@ export interface StaffBatchResult {
 }
 
 /**
- * 批量加载制作与声优信息:已缓存的同步读出、不等待 120 ms;未缓存的按最多 3 路并发请求,
- * 每一路在相邻两次网络请求间保留 120 ms 间隔。alive() 返回 false 后停止发起后续请求。
+ * 批量加载制作与声优信息:已缓存的同步读出、不等待 120 ms;未缓存的按最多 3 部并发请求,
+ * 每一路在相邻两部之间保留 120 ms 间隔。alive() 返回 false 或 signal 取消后不再开始新的一部。
  */
 export async function loadStaffBatch(ids: number[], opts: StaffBatchOpts): Promise<StaffBatchResult> {
   const { alive, onProgress, onBatch, signal } = opts
@@ -130,52 +131,62 @@ export async function loadStaffBatch(ids: number[], opts: StaffBatchOpts): Promi
     onProgress?.(done, total)
     onBatch?.(new Map(got))
   }
-  if (!uncached.length || !alive()) return { got, missed }
+  if (!uncached.length || !alive() || signal?.aborted) return { got, missed }
 
-  const workers = Math.min(Math.max(1, opts.concurrency ?? 3), 3, uncached.length)
-  let cursor = 0
-  let fetched = 0
+  const ac = new AbortController()
+  const onCancel = () => ac.abort()
+  if (signal?.aborted) ac.abort()
+  else signal?.addEventListener('abort', onCancel, { once: true })
 
   const sleep120 = () =>
     new Promise<void>((resolve) => {
-      if (signal?.aborted || !alive()) return resolve()
+      if (ac.signal.aborted || !alive()) return resolve()
       const onAbort = () => {
         clearTimeout(timer)
         resolve()
       }
       const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort)
+        ac.signal.removeEventListener('abort', onAbort)
         resolve()
       }, 120)
-      signal?.addEventListener('abort', onAbort, { once: true })
+      ac.signal.addEventListener('abort', onAbort, { once: true })
     })
 
-  const worker = async () => {
-    let waited = false
-    while (alive() && !signal?.aborted) {
-      const id = uncached[cursor++]
-      if (id === undefined) return
-      if (waited) {
-        await sleep120()
-        if (!alive() || signal?.aborted) return
-      }
-      waited = true
-      try {
-        const info = await fetchStaff(id)
-        got.set(id, info)
-        if (info.noActors) missed.add(id)
-      } catch {
-        missed.add(id)
-      }
-      done++
-      fetched++
-      if (!alive() || signal?.aborted) return
-      onProgress?.(done, total)
-      if (fetched % 10 === 0) onBatch?.(new Map(got))
-    }
+  const limit = Math.min(Math.max(1, opts.concurrency ?? 3), 3)
+  let started = 0
+  let fetched = 0
+  try {
+    await pool(
+      uncached,
+      limit,
+      async (id) => {
+        if (!alive()) {
+          ac.abort()
+          return
+        }
+        started++
+        try {
+          const info = await fetchStaff(id)
+          got.set(id, info)
+          if (info.noActors) missed.add(id)
+        } catch {
+          missed.add(id)
+        }
+        done++
+        fetched++
+        if (!alive() || ac.signal.aborted) {
+          ac.abort()
+          return
+        }
+        onProgress?.(done, total)
+        if (fetched % 10 === 0) onBatch?.(new Map(got))
+        if (started < uncached.length) await sleep120()
+      },
+      ac.signal,
+    )
+  } finally {
+    signal?.removeEventListener('abort', onCancel)
   }
-
-  await Promise.all(Array.from({ length: workers }, worker))
   return { got, missed }
 }
 

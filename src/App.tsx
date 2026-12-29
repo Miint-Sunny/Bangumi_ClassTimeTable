@@ -5,6 +5,7 @@ import { verifyToken } from './lib/bgm'
 import { SyncEngine } from './lib/sync'
 import { beginOauthLogin, completeOauthLogin, fetchOauthConf, type OauthConf } from './lib/oauth'
 import { FriendError, fetchFriendWatching } from './lib/friends'
+import { pool } from './lib/pool'
 import { useKeys } from './lib/keys'
 import { useClickOutside } from './lib/useClickOutside'
 import { withViewTransition } from './lib/anim'
@@ -394,20 +395,23 @@ export default function App() {
 
   // ── 好友进度 ───────────────────────────────────────────────────
   useEffect(() => {
-    let alive = true
     if (settings.friends.length === 0) {
       setFriendsMap(new Map())
       setFriendErrors({})
       return
     }
+    const ac = new AbortController()
     setFriendsMap(new Map())
     setFriendErrors({})
     const map: FriendsMap = new Map()
     const errs: Record<string, FriendError['kind']> = {}
-    for (const user of settings.friends) {
-      fetchFriendWatching(user)
-        .then((cols) => {
-          if (!alive) return
+    void pool(
+      settings.friends,
+      3,
+      async (user) => {
+        try {
+          const cols = await fetchFriendWatching(user)
+          if (ac.signal.aborted) return
           for (const c of cols) {
             let m = map.get(c.subjectId)
             if (!m) {
@@ -417,16 +421,15 @@ export default function App() {
             m.set(user, { ep: c.ep, updatedAt: c.updatedAt })
           }
           setFriendsMap(new Map([...map].map(([k, v]) => [k, new Map(v)])))
-        })
-        .catch((e) => {
-          if (!alive) return
+        } catch (e) {
+          if (ac.signal.aborted) return
           errs[user] = e instanceof FriendError ? e.kind : 'network'
           setFriendErrors({ ...errs })
-        })
-    }
-    return () => {
-      alive = false
-    }
+        }
+      },
+      ac.signal,
+    )
+    return () => ac.abort()
   }, [settings.friends])
 
   // ── 当季实时 / 归档数据包二选一,再叠加本机放送校正 ─────────────
