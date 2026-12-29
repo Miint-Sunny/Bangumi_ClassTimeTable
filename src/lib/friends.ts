@@ -1,7 +1,8 @@
 /**
- * 好友的公开收藏。取数只有 pull 一处(v0 不可用时改走 p1),两种用法各取所需:
+ * 好友的公开收藏。取数只有 pull 一处(v0 不可用时改走 p1),三种用法各取所需:
  *  - 课表的好友进度:只要在看,缓存 1 小时
- *  - 重合度、讨论会:全部状态,缓存 24 小时
+ *  - 讨论会的好友想看:只要想看(已有完整缓存时直接使用),缓存 24 小时
+ *  - 统计页的重合度:全部状态,缓存 24 小时
  */
 
 import { readCache, writeCache } from './api'
@@ -76,6 +77,18 @@ export async function fetchFriendWatching(username: string): Promise<FriendWatch
   if (hit) return hit
   const { rows } = await pull(username, [3])
   const out = rows.map((r) => ({ subjectId: r.id, ep: r.ep, updatedAt: r.at }))
+  writeCache(key, out)
+  return out
+}
+
+export async function fetchFriendWish(username: string): Promise<number[]> {
+  const key = `friendwish:${username}`
+  const hit = readCache<number[]>(key, 86400_000)
+  if (hit) return hit
+  const full = readCache<FriendLib>(`friendlib2:${username}`, 86400_000)
+  if (full) return full.items.filter((it) => it.type === 1).map((it) => it.id)
+  const { rows } = await pull(username, [1])
+  const out = rows.map((r) => r.id)
   writeCache(key, out)
   return out
 }

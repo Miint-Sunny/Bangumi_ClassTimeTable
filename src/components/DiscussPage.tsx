@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Settings, Show, Tracking, WatchStatus } from '../types'
 import { fetchSubject, fillSubjects, type SubjectInfo } from '../lib/api'
-import { fetchFriendLibrary } from '../lib/friends'
+import { fetchFriendWish } from '../lib/friends'
 import { fetchStaff, type StaffInfo } from '../lib/staff'
 import { closeRoom, createRoom, hostSeat, RoomError, VOTE_LABEL, VOTES, type RoomState, type Vote } from '../lib/room'
 import { joinUrl, loadHostRoom, saveHostRoom, type HostRoom } from '../lib/roomStore'
@@ -228,8 +228,8 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   useEffect(() => {
     let alive = true
     for (const u of friends) {
-      fetchFriendLibrary(u)
-        .then((full) => alive && setFriendLibs((m) => ({ ...m, [u]: new Set(full.items.filter((it) => it.type === 1).map((it) => it.id)) })))
+      fetchFriendWish(u)
+        .then((ids) => alive && setFriendLibs((m) => ({ ...m, [u]: new Set(ids) })))
         .catch(() => alive && setFriendLibs((m) => ({ ...m, [u]: 'failed' })))
     }
     return () => {

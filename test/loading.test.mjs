@@ -124,6 +124,51 @@ test('多好友并行加载:快的先完成,单个好友失败不影响其余好
   assert.ok(ls.getItem('btt:cache:friend:fast1'))
 })
 
+test('讨论会好友想看:只请求 type=1,已有完整缓存时零请求复用,报错不写缓存,v0 不通时回退 p1', async () => {
+  const ls = installBrowser()
+  const f = await fresh('/src/lib/friends.ts')
+  const types = []
+  globalThis.fetch = async (url) => {
+    const q = new URL(String(url), 'http://x').searchParams
+    types.push(q.get('type'))
+    return Response.json({ total: 2, data: [{ subject_id: 11 }, { subject_id: 22 }] })
+  }
+  assert.deepEqual(await f.fetchFriendWish('alice'), [11, 22])
+  assert.deepEqual(types, ['1'], '冷缓存只请求 type=1')
+  assert.deepEqual(JSON.parse(ls.getItem('btt:cache:friendwish:alice')).v, [11, 22])
+  // 二次命中 friendwish 缓存
+  assert.deepEqual(await f.fetchFriendWish('alice'), [11, 22])
+  assert.equal(types.length, 1)
+
+  // 已有完整 friendlib2 缓存时直接提取 type===1,不发请求也不重复写 friendwish
+  ls.setItem(
+    'btt:cache:friendlib2:bob',
+    JSON.stringify({ t: Date.now(), v: { items: [{ id: 1, type: 2, rate: 8 }, { id: 2, type: 1, rate: 0 }, { id: 3, type: 1, rate: 0 }], fetchedAt: Date.now() } }),
+  )
+  assert.deepEqual(await f.fetchFriendWish('bob'), [2, 3])
+  assert.equal(types.length, 1)
+  assert.equal(ls.getItem('btt:cache:friendwish:bob'), null)
+
+  // 403 / 404 / 断网均抛 FriendError 且不写缓存
+  globalThis.fetch = async () => new Response('{}', { status: 403 })
+  await assert.rejects(f.fetchFriendWish('priv'), { kind: 'private' })
+  globalThis.fetch = async () => Promise.reject(new TypeError('offline'))
+  await assert.rejects(f.fetchFriendWish('off'), { kind: 'network' })
+  assert.equal(ls.getItem('btt:cache:friendwish:priv'), null)
+  assert.equal(ls.getItem('btt:cache:friendwish:off'), null)
+
+  // v0 502 时走 p1 且只请求 type=1
+  const p1Types = []
+  globalThis.fetch = async (url) => {
+    const s = String(url)
+    if (s.startsWith('https://')) return new Response('{}', { status: 502 })
+    p1Types.push(new URL(s, 'http://x').searchParams.get('type'))
+    return Response.json({ total: 1, data: [{ id: 77, interest: {} }] }, { headers: { 'X-Bgm-Proxy': '1' } })
+  }
+  assert.deepEqual(await f.fetchFriendWish('p1user'), [77])
+  assert.deepEqual(p1Types, ['1'])
+})
+
 test('制作名单:限流不当成「没有资料」,也不缓存', async () => {
   const ls = installBrowser()
   const { fetchStaff } = await fresh('/src/lib/staff.ts')
