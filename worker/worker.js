@@ -179,7 +179,7 @@ async function timelineProxy(url) {
 //   POST /api/room/{code}/close   X-Host-Key                              → 立即销毁
 //
 // 身份是进房时发的 mid + token,昵称只用来显示,房间内不重复。主持人也是一名成员(mid = host,凭据即 hostKey)。
-// 改版前打开、还没刷新的页面只会报昵称、不带 v 和 seq:这样的成员标 legacy,仍按昵称认人,只限他们自己之间。
+// 旧页面的普通成员仍可按昵称加入和投票。主持人按昵称投票时还须提供 X-Host-Key。
 // seq 由各端递增:网络差时先发的请求可能后到,序号不比上一次大的一律不生效。
 // 推送用休眠模式(acceptWebSocket):没有消息时对象休眠,连接不断,也不计时长。
 // 限制:昵称 1~16 字、同时在线 ≤ 60 人、作品 ≤ 300 部、每个网络每小时最多开 20 间;24 小时无活动自动销毁。
@@ -397,9 +397,10 @@ export class Room {
     if (path === '/shows') return roomJson({ shows: (await this.state.storage.get('shows')) ?? [] })
     if (path === '/ws') return this.connect(room)
     if (path === '/join') return this.join(room, body)
-    if (path === '/vote') return this.vote(room, body)
+    const isHost = req.headers.get('X-Host-Key') === room.members[HOST].token
+    if (path === '/vote') return this.vote(room, body, isHost)
 
-    if (req.headers.get('X-Host-Key') !== room.members[HOST].token) return roomJson({ error: 'host only' }, 403)
+    if (!isHost) return roomJson({ error: 'host only' }, 403)
     if (path === '/current') return this.setCurrent(room, body)
     if (path === '/close') {
       await this.destroy()
@@ -447,17 +448,18 @@ export class Room {
   }
 
   async join(room, body) {
-    const entered = await this.enter(room, body)
-    return typeof entered === 'string' ? this.welcome(room, entered) : entered
+    if (this.member(room, body)) {
+      this.seen(room, body.mid)
+      return this.welcome(room, body.mid)
+    }
+    const mid = await this.enter(room, body)
+    if (typeof mid !== 'string') return mid
+    // 旧页面按昵称加入，只需要房间状态，不返回成员凭据。
+    return body.v === undefined ? roomJson(this.view(room)) : this.welcome(room, mid)
   }
 
-  /** 进房或重进,返回 mid;进不去时返回错误应答 */
-  async enter(room, body) {
-    const me = this.member(room, body)
-    if (me) {
-      this.seen(room, body.mid)
-      return body.mid
-    }
+  /** 按昵称进房，返回 mid 或错误应答。 */
+  async enter(room, body, isHost = false) {
     const nick = cleanNick(body.nick)
     if (!nick) return roomJson({ error: 'nick' }, 400)
     const online = this.online()
@@ -466,7 +468,7 @@ export class Room {
       // 换了设备或清过浏览器数据的本人:原来那台不在线、且本人确认过,才接着用原来的名字和票
       const [mid, m] = taken
       const old = body.v === undefined
-      if (old && m.legacy) return mid
+      if (old && m.legacy && (mid !== HOST || isHost)) return mid
       const free = mid !== HOST && !online.has(mid)
       if (!free || body.takeover !== true) return roomJson({ error: 'nick taken', free }, 409)
       m.token = randomCode(24)
@@ -491,20 +493,18 @@ export class Room {
     return mid
   }
 
-  /** 状态平铺在外层:旧页面把整个回包当状态用 */
   welcome(room, mid) {
     const { token, nick } = room.members[mid]
     return roomJson({ ...this.view(room), mid, token, nick })
   }
 
-  async vote(room, body) {
+  async vote(room, body, isHost) {
     if (body.mid === undefined && body.nick) {
       // 旧页面:按昵称找到自己(没有就补报到),再当作最新的一票
-      const mid = await this.enter(room, { nick: body.nick })
+      const mid = await this.enter(room, { nick: body.nick }, isHost)
       if (typeof mid !== 'string') return mid
-      body = { ...body, mid, token: room.members[mid].token, seq: (room.votes[body.id]?.[mid]?.seq ?? 0) + 1 }
-    }
-    if (!this.member(room, body)) return roomJson({ error: 'not a member' }, 403)
+      body = { ...body, mid, seq: (room.votes[body.id]?.[mid]?.seq ?? 0) + 1 }
+    } else if (!this.member(room, body)) return roomJson({ error: 'not a member' }, 403)
     const { mid, id, v } = body
     if (!Number.isInteger(id) || id <= 0 || !(v === null || VOTE_VALUES.has(v)) || !isSeq(body.seq)) return roomJson({ error: 'bad vote' }, 400)
     if (!(id in room.votes) && Object.keys(room.votes).length >= MAX_SHOWS) return roomJson({ error: 'too many subjects' }, 429)
