@@ -1,5 +1,6 @@
+import { useId } from 'react'
 import { getLang, t, type Lang } from '../lib/i18n'
-import { useEscape } from '../lib/keys'
+import { useDialogFocus } from '../lib/useDialogFocus'
 
 const REPO = 'https://github.com/Miint-Sunny/Bangumi_ClassTimeTable'
 
@@ -338,19 +339,20 @@ const CHANGELOG: LogEntry[] = [
 declare const __APP_VERSION__: string
 
 export default function AboutModal({ onClose }: { onClose: () => void }) {
-  useEscape(onClose)
+  const dialogRef = useDialogFocus(onClose)
+  const titleId = useId()
 
   const lang = getLang()
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal about">
+    <div className="overlay" ref={dialogRef} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal about" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <button className="close" onClick={onClose} aria-label={t('关闭')}>
           ×
         </button>
 
         <div className="about-head">
-          <h2>{t('番组课表')}</h2>
+          <h2 id={titleId}>{t('番组课表')}</h2>
           <div className="tagline">{t('番剧放送课表与追番记录')}</div>
           <div className="ver">
             {t('版本 {v}', { v: __APP_VERSION__ })} · bgmtimetable.com · {t('基于 MIT 许可证开源')}

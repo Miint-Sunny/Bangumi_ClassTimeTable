@@ -1,12 +1,12 @@
 import Icon from './Icon'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Dropdown from './Dropdown'
 import type { BgmAccount, Settings } from '../types'
 import { clearApiCache } from '../lib/api'
 import { downloadBackup, readBackup, restoreBackup } from '../lib/backup'
 import { friendErrorText, type FriendError } from '../lib/friends'
 import { LANGS, t, wdFull } from '../lib/i18n'
-import { useEscape } from '../lib/keys'
+import { useDialogFocus } from '../lib/useDialogFocus'
 import { THEMES, type Persisted } from '../lib/store'
 import type { SyncState } from '../lib/sync'
 import type { Conflict } from '../lib/reconcile'
@@ -57,8 +57,9 @@ export default function SettingsPanel({
   onAbout,
   onClose,
 }: Props) {
-  useEscape(onClose)
   const accountRef = useRef<HTMLHeadingElement>(null)
+  const dialogRef = useDialogFocus(onClose, focusAccount ? accountRef : undefined)
+  const titleId = useId()
   useEffect(() => {
     if (!focusAccount) return
     accountRef.current?.scrollIntoView({ block: 'start' })
@@ -126,12 +127,12 @@ export default function SettingsPanel({
   }
 
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
+    <div className="overlay" ref={dialogRef} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <button className="close" onClick={onClose} aria-label={t('关闭')}>
           <Icon name="close" />
         </button>
-        <h2 className="modal-t">
+        <h2 className="modal-t" id={titleId}>
           {t('设置')}
         </h2>
 

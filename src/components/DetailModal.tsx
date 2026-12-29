@@ -10,6 +10,7 @@ import { displayTz, isoWeekday, pad, partsInZone, relTime, slotFor } from '../li
 import { continuity } from '../lib/progress'
 import { paren, displayName, everyWd, fmtMDW, subName, t } from '../lib/i18n'
 import { useEscape } from '../lib/keys'
+import { useDialogFocus } from '../lib/useDialogFocus'
 import { MAX_TAGS } from '../lib/reconcile'
 
 /** YYYY-MM-DD → 本地化的"10月3日(周六)" */
@@ -499,9 +500,10 @@ function MemoForm({
 
 /** 窄屏弹窗外壳(宽屏时 App 直接把 DetailBody 装进 SidePanel) */
 export default function DetailModal(props: Props) {
+  const dialogRef = useDialogFocus(props.onClose)
   return (
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div className="modal">
+    <div className="overlay" ref={dialogRef} onClick={(e) => e.target === e.currentTarget && props.onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={displayName(props.show)}>
         <DetailBody {...props} />
       </div>
     </div>

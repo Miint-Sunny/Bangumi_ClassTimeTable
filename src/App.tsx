@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import type { AirFix, FriendsMap, Settings, Show } from './types'
 import { fetchCalendar, fillSubjects, type CalItem, type SubjectInfo } from './lib/api'
 import { verifyToken } from './lib/bgm'
@@ -159,6 +159,8 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false) // 手机上搜索框平时收起
   // 筛选面板(搜索框左侧):范围多选 / 产地 / 口碑加权分下限 / 来源 / 题材,选择持久化
   const [advOpen, setAdvOpen] = useState(false)
+  const advBtn = useRef<HTMLButtonElement>(null)
+  const filterId = useId()
   const { cont: contSel, reg: regSel, repMin, src: srcSel, tag: tagSel } = filters
   const [openId, setOpenId] = useState<number | null>(null)
   // 翻页位置提升到 App:工具条、月历、月课表和键盘都要改它
@@ -625,6 +627,11 @@ export default function App() {
   // 键盘快捷键:←/→ 翻页,Home 回到今天/本周/本月,D/W/M 切视图
   useKeys((e) => {
     if (page !== 'timetable') return
+    if (e.key === 'Escape' && advOpen) {
+      setAdvOpen(false)
+      advBtn.current?.focus()
+      return true
+    }
     const pageMonth = (d: number) => {
       const idx = effMonthCursor.y * 12 + (effMonthCursor.mo - 1) + d
       pageMonthTo({ y: Math.floor(idx / 12), mo: (idx % 12) + 1 })
@@ -850,8 +857,11 @@ export default function App() {
 
         <span className="adv-wrap">
           <button
+            ref={advBtn}
             className={`chip${advCount > 0 ? ' on' : ''}`}
             title={t('按范围、产地、评分、来源或题材筛选')}
+            aria-expanded={advOpen}
+            aria-controls={filterId}
             onClick={() => setAdvOpen((v) => !v)}
           >
             <Icon name="sliders" />
@@ -859,7 +869,7 @@ export default function App() {
             {advCount > 0 ? <b className="cnt">{advCount}</b> : null}
           </button>
           {advOpen && (
-            <div className="filter-pop">
+            <div className="filter-pop" id={filterId}>
               <ChipRow
                 label={t('范围')}
                 chips={CONT_OPTS.map((o) => ({

@@ -15,6 +15,7 @@ const typing = (el: EventTarget | null) =>
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return // 下拉菜单等控件已经处理过
+  if (e.isComposing || e.keyCode === 229) return // 输入法正在选词,Esc 先取消候选词
   if (typing(e.target) && e.key !== 'Escape') return
   for (let i = layers.length - 1; i >= 0; i--) if (layers[i].fn(e) || layers[i].modal) return
 }
