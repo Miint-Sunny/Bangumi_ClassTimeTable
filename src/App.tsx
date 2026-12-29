@@ -398,12 +398,14 @@ export default function App() {
       setFriendErrors({})
       return
     }
-    ;(async () => {
-      const map: FriendsMap = new Map()
-      const errs: Record<string, FriendError['kind']> = {}
-      for (const user of settings.friends) {
-        try {
-          const cols = await fetchFriendWatching(user)
+    setFriendsMap(new Map())
+    setFriendErrors({})
+    const map: FriendsMap = new Map()
+    const errs: Record<string, FriendError['kind']> = {}
+    for (const user of settings.friends) {
+      fetchFriendWatching(user)
+        .then((cols) => {
+          if (!alive) return
           for (const c of cols) {
             let m = map.get(c.subjectId)
             if (!m) {
@@ -412,16 +414,14 @@ export default function App() {
             }
             m.set(user, { ep: c.ep, updatedAt: c.updatedAt })
           }
-        } catch (e) {
+          setFriendsMap(new Map([...map].map(([k, v]) => [k, new Map(v)])))
+        })
+        .catch((e) => {
+          if (!alive) return
           errs[user] = e instanceof FriendError ? e.kind : 'network'
-        }
-        if (!alive) return
-      }
-      if (alive) {
-        setFriendsMap(map)
-        setFriendErrors(errs)
-      }
-    })()
+          setFriendErrors({ ...errs })
+        })
+    }
     return () => {
       alive = false
     }

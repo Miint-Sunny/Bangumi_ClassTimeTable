@@ -227,16 +227,11 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
   // ── 好友的想看(bgm 公开收藏,24h 缓存) ──
   useEffect(() => {
     let alive = true
-    ;(async () => {
-      for (const u of friends) {
-        let lib: Loaded<Set<number>> = 'failed'
-        try {
-          lib = new Set((await fetchFriendLibrary(u)).items.filter((it) => it.type === 1).map((it) => it.id))
-        } catch {}
-        if (!alive) return
-        setFriendLibs((m) => ({ ...m, [u]: lib }))
-      }
-    })()
+    for (const u of friends) {
+      fetchFriendLibrary(u)
+        .then((full) => alive && setFriendLibs((m) => ({ ...m, [u]: new Set(full.items.filter((it) => it.type === 1).map((it) => it.id)) })))
+        .catch(() => alive && setFriendLibs((m) => ({ ...m, [u]: 'failed' })))
+    }
     return () => {
       alive = false
     }
