@@ -456,7 +456,7 @@ function Discussion({ season, shows: lineup, tracking, settings, friends, hostNi
 
       {cur && (
         <div className="dq-main">
-          <aside className="dq-box dq-agenda">
+          <aside className="dq-box dq-agenda" aria-label={t('讨论议程')}>
             <div className="dq-hd">
               <span className="dq-pos">
                 {idx + 1} / {list.length}

@@ -92,6 +92,7 @@ export default function SidePanel(props: Props) {
     <aside
       ref={ref}
       className={`side-panel${openShow ? ' has-detail' : ''}${willCollapse ? ' will-collapse' : ''}`}
+      aria-label={openShow ? t('番剧详情') : t('追番速览')}
       style={{ width: dragW ?? (width || AUTO) }} // width 为 0 = 没拖动过
     >
       {openShow ? (

@@ -215,7 +215,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
             <div className="st-two">
               {/* ── 时间胶囊 ── */}
               <div className="st-sec">
-                <div className="st-sec-t">{t('时间胶囊')}</div>
+                <h3 className="st-sec-t">{t('时间胶囊')}</h3>
                 {!live && demo ? (
                   <Capsule events={demo.events} />
                 ) : account?.username ? ( // 时间线是公开数据,令牌过期也照样能看
@@ -228,7 +228,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
               {/* ── 换季对比 ── */}
               {!unread && (
                 <div className="st-sec">
-                  <div className="st-sec-t">{t('季度对比')}</div>
+                  <h3 className="st-sec-t">{t('季度对比')}</h3>
                   <div className="st-cmp">
                     {(
                       [
@@ -268,10 +268,10 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
 
             {/* ── 观看节奏 ── */}
             <div className="st-sec">
-              <div className="st-sec-t">
+              <h3 className="st-sec-t">
                 {t('观看习惯')}
                 <span className="hint">{t('最近一年，每格代表一天')}</span>
-              </div>
+              </h3>
               {tlFailed && !tl ? (
                 <div className="st-empty">{t(timelineError(tlFailed))}</div>
               ) : (
@@ -284,10 +284,10 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
 
                 {/* ── 时间轴 ── */}
                 <div className="st-sec">
-                  <div className="st-sec-t">
+                  <h3 className="st-sec-t">
                     {t(st.timelineUnit === 'season' ? '每季追番数量' : '每年追番数量')}
                     {st.timelineUnit === 'season' && <span className="hint">{t('点击柱形可查看该季课表（2014 年起）')}</span>}
-                  </div>
+                  </h3>
                   {st.timeline.length ? (
                     <Timeline buckets={st.timeline} unit={st.timelineUnit} seasonList={seasonList} onOpenSeason={onOpenSeason} />
                   ) : (
@@ -298,7 +298,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
                 <div className="st-two">
                   {/* ── 题材偏好 ── */}
                   <div className="st-sec">
-                    <div className="st-sec-t">{t('题材偏好')}</div>
+                    <h3 className="st-sec-t">{t('题材偏好')}</h3>
                     {st.tags.length ? (
                       <div className="st-tags">
                         {st.tags.map((tg) => (
@@ -318,7 +318,7 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
 
                   {/* ── 年度足迹 ── */}
                   <div className="st-sec">
-                    <div className="st-sec-t">{t('年度统计')}</div>
+                    <h3 className="st-sec-t">{t('年度统计')}</h3>
                     {st.years.length ? (
                       <table className="st-table">
                         <thead>
@@ -357,48 +357,48 @@ export default function StatsPage({ account, tracking, find, seasonList, friends
 
                 <div className="st-two">
                   <div className="st-sec">
-                    <div className="st-sec-t">{t('与全站评分对比')}</div>
+                    <h3 className="st-sec-t">{t('与全站评分对比')}</h3>
                     <DeviationSection d={st.deviation} />
                   </div>
                   <div className="st-sec">
-                    <div className="st-sec-t">{t('抛弃统计')}</div>
+                    <h3 className="st-sec-t">{t('抛弃统计')}</h3>
                     <DropsSection d={st.drops} />
                   </div>
                 </div>
 
                 <div className="st-two">
                   <div className="st-sec">
-                    <div className="st-sec-t">{t('当季观看与补看')}</div>
+                    <h3 className="st-sec-t">{t('当季观看与补看')}</h3>
                     <CatchupSection c={st.catchup} />
                   </div>
                   <div className="st-sec">
-                    <div className="st-sec-t">{t('冷门程度')}</div>
+                    <h3 className="st-sec-t">{t('冷门程度')}</h3>
                     <ObscureSection o={st.obscure} />
                   </div>
                 </div>
 
                 <div className="st-sec">
-                  <div className="st-sec-t">
+                  <h3 className="st-sec-t">
                     {t('题材变化')}
                     <span className="hint">{t('按首播年份统计看过和在看番剧的题材占比')}</span>
-                  </div>
+                  </h3>
                   <TasteSection ts={st.taste} />
                 </div>
 
                 <div className="st-sec">
-                  <div className="st-sec-t">{t('制作公司、导演和声优排行')}</div>
+                  <h3 className="st-sec-t">{t('制作公司、导演和声优排行')}</h3>
                   <StaffSection items={items} />
                 </div>
 
                 <div className="st-sec">
-                  <div className="st-sec-t">{t('好友对比')}</div>
+                  <h3 className="st-sec-t">{t('好友对比')}</h3>
                   <FriendsSection items={items} friends={friends} />
                 </div>
 
                 {/* ── 9 分神作 ── */}
                 {st.best.length > 0 && (
                   <div className="st-sec">
-                    <div className="st-sec-t">{t('高分番剧（9 分及以上）')}</div>
+                    <h3 className="st-sec-t">{t('高分番剧（9 分及以上）')}</h3>
                     <CoverGrid items={st.best} badge={(it) => String(it.rate)} />
                   </div>
                 )}

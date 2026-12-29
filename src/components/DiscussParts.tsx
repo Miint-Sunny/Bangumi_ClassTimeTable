@@ -29,7 +29,7 @@ export function VotePanel({ voters, mine, onVote, friends, note, children }: {
 }) {
   const v = voters && arrangeVoters(voters)
   return (
-    <aside className="dq-box dq-votes">
+    <aside className="dq-box dq-votes" aria-label={t('投票')}>
       <div className="dq-hd">
         <span>{t('投票')}</span>
         {v && (

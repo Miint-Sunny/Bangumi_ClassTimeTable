@@ -2234,3 +2234,32 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
     scroll-padding-left: calc(var(--sticky-head-l, 43px) + var(--focus-clearance));
   }
 }
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--raise);
+  color: var(--text);
+  border: 1px solid var(--pink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .28);
+}
+.skip-link:not(:focus-visible) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.site-brand { display: flex; align-items: center; }
+.app-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.app-main:focus-visible, .dq-phone-main:focus-visible { outline-offset: -2px; }
+h3.st-sec-t { margin-top: 0; }

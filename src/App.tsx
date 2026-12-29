@@ -677,6 +677,24 @@ export default function App() {
   }
 
 
+  useEffect(() => {
+    if (page === 'join') return
+    const site = t('番组课表')
+    const part =
+      page === 'stats'
+        ? t('追番统计')
+        : page === 'discuss'
+          ? discussion
+            ? t('{s} 新番讨论会', { s: fmtSeason(discussion.season) })
+            : t('讨论会')
+          : upcomingSel
+            ? `${t('前瞻')} ${fmtSeason(seasonSel)}`
+            : archive
+              ? fmtSeason(seasonSel)
+              : season.label
+    document.title = `${part} · ${site}`
+  }, [page, seasonSel, upcomingSel, archive, season.label, discussion?.season, settings.lang])
+
   const subPage = (el: ReactNode) => (
     <ErrorBoundary key={page} onBack={() => gotoPage('timetable')}>
       <Suspense fallback={<div className="loading">{t('正在加载…')}</div>}>{el}</Suspense>
@@ -733,9 +751,19 @@ export default function App() {
 
   return (
     <div className="container">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main-content')?.focus()
+        }}
+      >
+        {t('跳至正文')}
+      </a>
       <header className="site-header">
-        <h1>
-          {t('番组课表')}
+        <div className="site-brand">
+          <h1>{t('番组课表')}</h1>
           <Dropdown
             className="season-sel"
             title={t('切换季度')}
@@ -764,7 +792,7 @@ export default function App() {
                 })),
             ]}
           />
-        </h1>
+        </div>
         <PageNav items={navItems} current={navCurrent} onGo={goNav} />
         <span className="spacer" />
         {!phone && page === 'timetable' && (
@@ -779,6 +807,7 @@ export default function App() {
         </button>
       </header>
 
+      <main id="main-content" className="app-main" tabIndex={-1}>
       {page === 'timetable' && (
       <div className="toolbar">
         <span className="seg">
@@ -1098,6 +1127,7 @@ export default function App() {
           )}
         </div>
       )}
+      </main>
 
       {!wide && page === 'timetable' && openShow && (
         <DetailModal {...detailProps} show={openShow} hasLocalOverride={openShow.id in overrides} onClose={() => setOpenId(null)} />
