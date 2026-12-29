@@ -180,11 +180,24 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
   }, [view])
 
   const result = final && resultBoard(final, (x) => shows.get(x))
+  useEffect(() => {
+    document.title = `${result ? t('投票结果') : t('房间 {code}', { code })} · ${t('番组课表')}`
+  }, [code, result])
 
   return (
     <div className="dq-phone">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main-content')?.focus()
+        }}
+      >
+        {t('跳至正文')}
+      </a>
       <header>
-        <b>{result ? t('投票结果') : t('房间 {code}', { code })}</b>
+        <h1>{result ? t('投票结果') : t('房间 {code}', { code })}</h1>
         <span className="dq-sub">{result ? t('房间已关闭') : rs ? (room.status === 'off' ? t('未连接') : t('{n} 人在线', { n: rs.online.length })) : ''}</span>
         <span className="dq-sp" />
         {conn && now !== null && (
@@ -199,6 +212,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
         )}
       </header>
 
+      <main id="main-content" className="dq-phone-main" tabIndex={-1}>
       {result && result.rows.length > 0 ? (
         <div className="dq-box dq-plist">
           {TIERS.map((tier) => {
@@ -302,7 +316,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
               <Cover src={cover} name={title} width="150px" />
               <div>
                 <div className="dq-pos">{posOf(id) > 0 ? t('第 {i} 部，共 {n} 部', { i: posOf(id), n: order.length }) : ''}</div>
-                <h3 className="dq-title">{title || '…'}</h3>
+                <h2 className="dq-title">{title || '…'}</h2>
                 {title && subName(cur) && <div className="dq-sub jp">{subName(cur)}</div>}
                 {title && (
                   <div className="dq-sub">
@@ -343,6 +357,7 @@ function JoinRoom({ code, onClose }: { code: string; onClose: () => void }) {
           </div>
         </>
       )}
+      </main>
     </div>
   )
 }

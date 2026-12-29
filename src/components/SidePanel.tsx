@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AirFix, CollectMemo, FriendsMap, Settings, Show, Tracking, WatchStatus } from '../types'
 import type { SubjectInfo } from '../lib/api'
 import { airedEps, behindCount, continuity, isTracked } from '../lib/progress'
@@ -56,6 +56,38 @@ export default function SidePanel(props: Props) {
   }, [open])
   const ref = useRef<HTMLElement>(null)
   const [dragW, setDragW] = useState<number | null>(null)
+  const [liveW, setLiveW] = useState<number>(() => width || 300)
+
+  useEffect(() => {
+    if (!open || !ref.current) return
+    const sync = () => {
+      const w = Math.round(ref.current?.getBoundingClientRect().width ?? 0)
+      if (w > 0) setLiveW(w)
+    }
+    sync()
+    if (typeof ResizeObserver !== 'function') return
+    const ro = new ResizeObserver(sync)
+    ro.observe(ref.current)
+    return () => ro.disconnect()
+  }, [open, width])
+
+  const onGripKeyDown = (e: ReactKeyboardEvent) => {
+    const cur = Math.round(ref.current?.getBoundingClientRect().width || width || liveW)
+    const step = e.shiftKey ? 80 : 24
+    let next: number | null = null
+    if (e.key === 'ArrowLeft') next = Math.min(MAX_WIDTH, cur + step)
+    else if (e.key === 'ArrowRight') next = Math.max(MIN_WIDTH, cur - step)
+    else if (e.key === 'Home') next = MIN_WIDTH
+    else if (e.key === 'End') next = MAX_WIDTH
+    else if (e.key === 'Enter' || e.key === ' ') {
+      const presets = [320, 560, 720]
+      next = presets.find((p) => p > cur + 16) ?? presets[0]
+    }
+    if (next === null) return
+    e.preventDefault()
+    e.stopPropagation()
+    onResizeEnd(next)
+  }
 
   const onGripDown = (e: ReactPointerEvent) => {
     e.preventDefault()
@@ -86,12 +118,28 @@ export default function SidePanel(props: Props) {
   }, [openShow?.id])
 
   const willCollapse = dragW !== null && dragW < MIN_WIDTH
+  const nowWidth = Math.round(dragW ?? (width || liveW))
 
-  const grip = <div className="panel-grip" onPointerDown={onGripDown} title={t('拖动可调整宽度，拖至最窄时收起')} />
+  const grip = (
+    <div
+      className="panel-grip"
+      tabIndex={0}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t('调整侧栏宽度')}
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={MAX_WIDTH}
+      aria-valuenow={Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, nowWidth))}
+      onPointerDown={onGripDown}
+      onKeyDown={onGripKeyDown}
+      title={t('拖动可调整宽度，拖至最窄时收起')}
+    />
+  )
   const body = (
     <aside
       ref={ref}
       className={`side-panel${openShow ? ' has-detail' : ''}${willCollapse ? ' will-collapse' : ''}`}
+      aria-label={openShow ? t('番剧详情') : t('追番速览')}
       style={{ width: dragW ?? (width || AUTO) }} // width 为 0 = 没拖动过
     >
       {openShow ? (

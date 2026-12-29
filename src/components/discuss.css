@@ -86,7 +86,7 @@ button.dq-row:hover { background: var(--hover); }
 .dq-invite .who { min-height: 0; max-height: 440px; display: flex; flex-direction: column; overflow: hidden; }
 .dq-invite .dq-voter { overflow: hidden; }
 .dq-invite .ft { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 14px 16px; }
-.dq-table { min-height: 0; overflow-y: auto; border-radius: 0 0 12px 12px; }
+.dq-table { min-height: 0; overflow-y: auto; border-radius: 0 0 12px 12px; --sticky-head-h: 40px; --focus-clearance: 8px; scroll-padding-top: calc(var(--sticky-head-h) + var(--focus-clearance)); }
 .dq-table .tr { width: 100%; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 72px repeat(3, minmax(0, 168px)); border: 0; border-bottom: 1px solid var(--line-soft); background: none; color: var(--text); font: inherit; font-size: 14px; line-height: 20px; text-align: left; }
 .dq-table button.tr:not(:disabled) { cursor: pointer; }
 .dq-table button.tr:not(:disabled):hover { background: var(--hover); }
@@ -142,12 +142,13 @@ button.dq-row:hover { background: var(--hover); }
 /* 手机投票页 */
 .dq-phone { box-sizing: border-box; max-width: 480px; min-height: 100dvh; margin: 0 auto; padding: 0 16px max(16px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
 .dq-phone header { display: flex; align-items: center; gap: 8px; height: 52px; font-size: 15px; }
-.dq-phone header b { font-weight: 600; letter-spacing: .02em; }
+.dq-phone header h1 { margin: 0; font-size: inherit; font-weight: 600; letter-spacing: .02em; }
 .dq-phone header .iconbtn { height: 36px; }
+.dq-phone-main { display: flex; flex-direction: column; gap: 12px; }
 .dq-join { padding: 16px; gap: 12px; }
 .dq-join label { font-size: 13px; color: var(--text-soft); }
 .dq-join input { box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 17px; }
-.dq-join input:focus { outline: none; border-color: var(--pink); }
+.dq-join input:focus { border-color: var(--pink); }
 .dq-join .iconbtn { height: 40px; }
 .dq-join .go { height: 48px; font-size: 16px; font-weight: 600; }
 /* 资料区高度固定:片名长短不同时,投票按钮的位置不变 */

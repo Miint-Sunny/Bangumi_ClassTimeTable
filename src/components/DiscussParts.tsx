@@ -1,9 +1,10 @@
 /** 讨论会页的三块:右侧投票栏、邀请窗口、投票结果。只负责显示,数据和操作都由 DiscussPage 传入 */
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { KIND_LABEL, TIER_LABEL, TIERS, type Board } from '../lib/consensus'
 import { displayName, t } from '../lib/i18n'
 import { QrSvg } from '../lib/qr'
 import { VOTE_LABEL, VOTES, type Vote } from '../lib/room'
+import { observeStickyOffset } from '../lib/stickyOffset'
 import { md } from '../lib/time'
 import { useDialogFocus } from '../lib/useDialogFocus'
 
@@ -29,7 +30,7 @@ export function VotePanel({ voters, mine, onVote, friends, note, children }: {
 }) {
   const v = voters && arrangeVoters(voters)
   return (
-    <aside className="dq-box dq-votes">
+    <aside className="dq-box dq-votes" aria-label={t('投票')}>
       <div className="dq-hd">
         <span>{t('投票')}</span>
         {v && (
@@ -131,9 +132,16 @@ export function InviteDialog({ code, url, online, copied, fresh, onCopy, onClose
 
 /** 每档一列、一部一行。全员想看的只写人数,名字都一样 */
 export function ResultTable({ board, onPick }: { board: Board; onPick?: (id: number) => void }) {
+  const tableRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = tableRef.current
+    if (!el) return
+    const obs = observeStickyOffset(el)
+    return () => obs.disconnect()
+  }, [board.rows.length])
   if (!board.rows.length) return <div className="dq-empty">{t('暂无投票')}</div>
   return (
-    <div className="dq-table">
+    <div className="dq-table" ref={tableRef}>
       <div className="tr th">
         <span>{t('番剧')}</span>
         <span>{t('首播')}</span>

@@ -416,7 +416,6 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 .site-header { display: flex; align-items: center; flex: none; border: 0; margin: 0; padding: 0; flex-wrap: nowrap; height: 60px; gap: 8px; }
 .site-header h1 { margin: 0; color: var(--pink); font-size: 18px; font-weight: 600; letter-spacing: .01em; display: flex; align-items: center; }
 .season-sel {
-  outline: none;
   vertical-align: middle;
   cursor: pointer;
   background: none;
@@ -482,7 +481,6 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 .chip.on { background: var(--pink); border-color: var(--pink); color: var(--accent-ink); }
 .search {
   color: var(--text);
-  outline: none;
   width: 248px;
   height: 32px;
   padding: 0 10px 0 34px;
@@ -888,7 +886,6 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   border-radius: 5px;
   color: var(--text);
   padding: 5px 8px;
-  outline: none;
   font: inherit;
   resize: vertical;
 }
@@ -1006,7 +1003,6 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
   border-radius: 5px;
   color: var(--text);
   padding: 3px 6px;
-  outline: none;
   font: inherit;
 }
 .fix-row input:focus { border-color: var(--pink); }
@@ -1036,7 +1032,6 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 .friend-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .friend-add input {
   color: var(--text);
-  outline: none;
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
@@ -1103,7 +1098,6 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 .changelog .cl-row:first-child .cl-text { color: var(--text); }
 .cut-sel {
   color: var(--text);
-  outline: none;
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
@@ -1114,7 +1108,6 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 }
 .set-sub { font-size: 12px; line-height: 19px; margin: 0 0 8px 96px; color: var(--text-soft); }
 .set-sub.err { color: var(--red); }
-.set-h:focus { outline: none; } /* 从提示跳过来时把焦点放在标题上,供读屏软件定位 */
 .set-sub details { color: var(--text-soft); overflow-wrap: anywhere; }
 .set-sub summary { cursor: pointer; }
 /* 需要选择的记录:文字在上,两个按钮在下 */
@@ -1882,7 +1875,7 @@ button.mg-day:hover { background: var(--pink-soft); color: var(--pink-strong); }
 }
 .ico { display: block; flex: none; }
 input { -webkit-tap-highlight-color: transparent; }
-:where(button, a, input, textarea):focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+:where(button, a, input, textarea, select, summary, [tabindex]):focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 .season-sel.open { background: var(--fill); color: var(--text); }
 .searchbox { position: relative; display: block; color: var(--text-subtle); }
 .searchbox .ico { position: absolute; left: 10px; top: 8px; pointer-events: none; }
@@ -2243,3 +2236,58 @@ button.m-title:hover, button.m-title[aria-expanded='true'] { background: var(--h
     display: block;
   }
 }
+
+/* ── 无障碍：固定表头焦点留白、跳转链接与键盘焦点（fix#8.4） ── */
+.view-area {
+  --sticky-head-h: 0px;
+  --focus-clearance: 8px;
+  scroll-padding-top: calc(var(--sticky-head-h) + var(--focus-clearance));
+}
+.view-area:has(> .week-grid) {
+  --sticky-head-h: 44px;
+  scroll-padding-left: calc(var(--sticky-head-l, var(--axis, 56px)) + var(--focus-clearance));
+}
+.view-area:has(.month-grid) { --sticky-head-h: 44px; }
+.view-area:has(> .dt) { --sticky-head-h: 76px; }
+@media (max-width: 720px) {
+  .view-area:has(> .dt) { --sticky-head-h: 48px; }
+}
+@media (max-width: 640px) {
+  .view-area:has(> .week-grid) {
+    --sticky-head-h: 50px;
+    scroll-padding-left: calc(var(--sticky-head-l, 43px) + var(--focus-clearance));
+  }
+}
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--raise);
+  color: var(--text);
+  border: 1px solid var(--pink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .28);
+}
+.skip-link:not(:focus-visible) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.site-brand { display: flex; align-items: center; }
+.app-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.app-main:focus-visible, .dq-phone-main:focus-visible { outline-offset: -2px; }
+h3.st-sec-t { margin-top: 0; }
+.panel-slot > .panel-grip:focus-visible::after { background: var(--pink); height: 64px; }
+.st-hist .b:focus-visible { background: var(--pink); opacity: 1; }
+.dq-summary:focus-visible { outline-offset: -2px; }
+.friend-add input:focus { border-color: var(--pink); }
