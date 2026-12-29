@@ -12,6 +12,51 @@ interface LogEntry {
 
 const CHANGELOG: LogEntry[] = [
   {
+    d: '2026-12-30',
+    x: {
+      'zh-Hans': [
+        'v1.9.1',
+        '改变',
+        '· 统计页的制作公司、导演和声优排行有缓存时立即显示；收藏和好友数据加载更快',
+        '· 弹窗、筛选面板、侧栏和统计图表可以用键盘操作',
+        '修复',
+        '· 投票房间的参与者可能取得主持人的操作权限',
+        '· 清晨打开课表时看不到当前时间线',
+        '· 用输入法选词时按 Esc，弹窗被关闭',
+      ].join('\n'),
+      'zh-Hant': [
+        'v1.9.1',
+        '變更',
+        '· 統計頁的製作公司、導演和聲優排行有快取時立即顯示；收藏和好友資料載入更快',
+        '· 彈出視窗、篩選面板、側欄和統計圖表可以用鍵盤操作',
+        '修正',
+        '· 投票房間的參與者可能取得主持人的操作權限',
+        '· 清晨開啟課表時看不到目前時間線',
+        '· 用輸入法選字時按 Esc，彈出視窗被關閉',
+      ].join('\n'),
+      ja: [
+        'v1.9.1',
+        '変更',
+        '· 統計ページの制作会社・監督・声優ランキングは、キャッシュがあればすぐに表示。収蔵とフレンドの読み込みを高速化',
+        '· ダイアログ、絞り込みパネル、サイドパネル、統計グラフをキーボードで操作可能に',
+        '修正',
+        '· 投票ルームの参加者が司会の権限で操作できる場合がある',
+        '· 早朝に時間割を開くと、現在時刻の線が見えない',
+        '· 変換中に Esc を押すと、ダイアログが閉じる',
+      ].join('\n'),
+      en: [
+        'v1.9.1',
+        'Changed',
+        '· Studio, director and voice actor rankings appear at once when cached; your collection and friends load faster',
+        '· Dialogs, the filter panel, the side panel and charts work with the keyboard',
+        'Fixed',
+        '· Participants in a voting room being able to gain host controls',
+        '· The current-time line being hidden in the early morning',
+        '· Esc closing a dialog while composing with an input method',
+      ].join('\n'),
+    },
+  },
+  {
     d: '2026-12-25',
     x: {
       'zh-Hans': [
