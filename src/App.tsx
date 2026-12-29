@@ -262,10 +262,21 @@ export default function App() {
     if (oauthConf) beginOauthLogin(oauthConf)
   }, [oauthConf])
 
+  // 只有课表和讨论会显示放送倒计时,统计页和投票页停掉定时器,避免每 30 秒触发无关重绘
+  const needClock = page === 'timetable' || page === 'discuss'
+  const clockPaused = useRef(false)
   useEffect(() => {
+    if (!needClock) {
+      clockPaused.current = true
+      return
+    }
+    if (clockPaused.current) {
+      clockPaused.current = false
+      setNow(Date.now())
+    }
     const id = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(id)
-  }, [])
+  }, [needClock])
 
   // ── 数据加载:calendar × bangumi-data × yuc 增强 ────────────────
   // 先用随站点发布的放送表快照出图,实时的到了再换上:首屏不等 bgm,bgm 接口挂了课表也照常。
@@ -387,12 +398,14 @@ export default function App() {
       setFriendErrors({})
       return
     }
-    ;(async () => {
-      const map: FriendsMap = new Map()
-      const errs: Record<string, FriendError['kind']> = {}
-      for (const user of settings.friends) {
-        try {
-          const cols = await fetchFriendWatching(user)
+    setFriendsMap(new Map())
+    setFriendErrors({})
+    const map: FriendsMap = new Map()
+    const errs: Record<string, FriendError['kind']> = {}
+    for (const user of settings.friends) {
+      fetchFriendWatching(user)
+        .then((cols) => {
+          if (!alive) return
           for (const c of cols) {
             let m = map.get(c.subjectId)
             if (!m) {
@@ -401,16 +414,14 @@ export default function App() {
             }
             m.set(user, { ep: c.ep, updatedAt: c.updatedAt })
           }
-        } catch (e) {
+          setFriendsMap(new Map([...map].map(([k, v]) => [k, new Map(v)])))
+        })
+        .catch((e) => {
+          if (!alive) return
           errs[user] = e instanceof FriendError ? e.kind : 'network'
-        }
-        if (!alive) return
-      }
-      if (alive) {
-        setFriendsMap(map)
-        setFriendErrors(errs)
-      }
-    })()
+          setFriendErrors({ ...errs })
+        })
+    }
     return () => {
       alive = false
     }
@@ -665,12 +676,24 @@ export default function App() {
   const viewProps = { tracking, settings, now, seasonStart, archive, friendsMap, onOpen: openDetail }
 
   const loadError = errors[seasonSel]
-  findShow.current = (id) => {
-    for (const list of [shows, nextUp?.shows, ...Object.values(packs)]) {
-      const s = list?.find((x) => x.id === id)
-      if (s) return withOverride(s, overrides[id])
-    }
-  }
+  const find = useCallback(
+    (id: number): Show | undefined => {
+      for (const list of [shows, nextUp?.shows, ...Object.values(packs)]) {
+        const s = list?.find((x) => x.id === id)
+        if (s) return withOverride(s, overrides[id])
+      }
+    },
+    [shows, nextUp?.shows, packs, overrides],
+  )
+  findShow.current = find
+  const openSeason = useCallback(
+    (s: string) => {
+      gotoPage('timetable')
+      withViewTransition(() => setSeasonSel(s))
+    },
+    [gotoPage],
+  )
+  const closePage = useCallback(() => gotoPage('timetable'), [gotoPage])
   const nameOf = (id: number) => {
     const s = findShow.current(id)
     return s ? displayName(s) : `#${id}`
@@ -1005,14 +1028,11 @@ export default function App() {
                 key={account?.username ?? ''} // 换账号从头来,不留上一个人的内容
                 account={account}
                 tracking={tracking}
-                find={findShow.current}
+                find={find}
                 seasonList={seasonList}
                 friends={settings.friends}
-                onOpenSeason={(s) => {
-                  gotoPage('timetable')
-                  withViewTransition(() => setSeasonSel(s))
-                }}
-                onClose={() => gotoPage('timetable')}
+                onOpenSeason={openSeason}
+                onClose={closePage}
               />,
             )}
           </div>

@@ -1,12 +1,13 @@
 /**
- * 好友的公开收藏。取数只有 pull 一处(v0 不可用时改走 p1),两种用法各取所需:
+ * 好友的公开收藏。取数只有 pull 一处(v0 不可用时改走 p1),三种用法各取所需:
  *  - 课表的好友进度:只要在看,缓存 1 小时
- *  - 重合度、讨论会:全部状态,缓存 24 小时
+ *  - 讨论会的好友想看:只要想看(已有完整缓存时直接使用),缓存 24 小时
+ *  - 统计页的重合度:全部状态,缓存 24 小时
  */
 
 import { readCache, writeCache } from './api'
 import type { LibItem } from './bgm'
-import { p1, v0, withP1Fallback } from './p1'
+import { collectPages, p1, v0, withP1Fallback } from './p1'
 import { pearson } from './stats'
 
 /** 每种状态最多读这么多部 */
@@ -35,11 +36,11 @@ async function pull(username: string, types: number[]): Promise<{ rows: Row[]; p
   try {
     return await withP1Fallback(
       () =>
-        collect(types, (type, offset) => v0(null, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`), 50, (c) => ({
+        collect(types, (type, offset, signal) => v0(null, `/v0/users/${u}/collections?subject_type=2&type=${type}&limit=50&offset=${offset}`, { signal }), 50, (c) => ({
           id: c.subject_id, rate: c.rate ?? 0, ep: c.ep_status ?? 0, at: c.updated_at,
         })),
       () =>
-        collect(types, (type, offset) => p1(null, `/users/${u}/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`), 100, (s) => ({
+        collect(types, (type, offset, signal) => p1(null, `/users/${u}/collections/subjects?subjectType=2&type=${type}&limit=100&offset=${offset}`, { signal }), 100, (s) => ({
           id: s.id, rate: s.interest?.rate ?? 0, ep: s.interest?.epStatus ?? 0,
           at: s.interest?.updatedAt ? new Date(s.interest.updatedAt * 1000).toISOString() : undefined,
         })),
@@ -49,27 +50,19 @@ async function pull(username: string, types: number[]): Promise<{ rows: Row[]; p
   }
 }
 
-type Pager = (type: number, offset: number) => Promise<Response>
+type Pager = (type: number, offset: number, signal: AbortSignal) => Promise<Response>
 
 async function collect(types: number[], page: Pager, size: number, row: (raw: any) => Omit<Row, 'type'>) {
-  const rows: Row[] = []
-  let partial = false
-  for (const type of types) {
-    for (let offset = 0; ; offset += size) {
-      if (offset >= MAX_ROWS) {
-        partial = true
-        break
-      }
-      const r = await page(type, offset)
+  return collectPages({
+    types,
+    size,
+    maxRows: MAX_ROWS,
+    page,
+    map: (raw, type) => ({ ...row(raw), type }),
+    onResponse: (r) => {
       if (r.status === 404 || r.status === 403) throw new FriendError('private')
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
-      const d = await r.json()
-      const data: any[] = d.data ?? []
-      for (const raw of data) rows.push({ ...row(raw), type })
-      if (!data.length || offset + size >= (d.total ?? 0)) break
-    }
-  }
-  return { rows, partial }
+    },
+  })
 }
 
 export interface FriendWatching {
@@ -84,6 +77,18 @@ export async function fetchFriendWatching(username: string): Promise<FriendWatch
   if (hit) return hit
   const { rows } = await pull(username, [3])
   const out = rows.map((r) => ({ subjectId: r.id, ep: r.ep, updatedAt: r.at }))
+  writeCache(key, out)
+  return out
+}
+
+export async function fetchFriendWish(username: string): Promise<number[]> {
+  const key = `friendwish:${username}`
+  const hit = readCache<number[]>(key, 86400_000)
+  if (hit) return hit
+  const full = readCache<FriendLib>(`friendlib2:${username}`, 86400_000)
+  if (full) return full.items.filter((it) => it.type === 1).map((it) => it.id)
+  const { rows } = await pull(username, [1])
+  const out = rows.map((r) => r.id)
   writeCache(key, out)
   return out
 }
@@ -114,8 +119,8 @@ export interface Overlap {
   partial: boolean
 }
 
-export function overlap(mine: LibItem[], theirs: FriendLib, username: string): Overlap {
-  const my = new Map(mine.map((i) => [i.id, i]))
+export function overlap(mine: LibItem[] | ReadonlyMap<number, LibItem>, theirs: FriendLib, username: string): Overlap {
+  const my = mine instanceof Map ? mine : new Map((mine as LibItem[]).map((i) => [i.id, i]))
   let common = 0
   let commonDone = 0
   const xs: number[] = []

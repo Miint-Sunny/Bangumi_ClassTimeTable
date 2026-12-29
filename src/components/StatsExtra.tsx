@@ -8,7 +8,7 @@ import { coverSrc } from '../lib/api'
 import type { CapsuleEvent, LibItem } from '../lib/bgm'
 import { computeRhythm } from '../lib/rhythm'
 import { TYPE_ORDER, TYPE_VAR, type Catchup, type Deviation, type Drops, type Obscure, type Taste } from '../lib/stats'
-import { aggregateStaff, fetchStaff, staffMinutes, type StaffInfo, type StaffRanks } from '../lib/staff'
+import { aggregateStaff, cachedStaff, loadStaffBatch, staffMinutes, type StaffInfo, type StaffRanks } from '../lib/staff'
 import { FriendError, fetchFriendLibrary, friendErrorText, overlap, type FriendLib, type Overlap } from '../lib/friends'
 import { t, wdFull, wdShort } from '../lib/i18n'
 
@@ -367,41 +367,57 @@ export function StaffSection({ items }: { items: LibItem[] }) {
     [items],
   )
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const [got, setGot] = useState<Map<number, StaffInfo>>(new Map())
-  const [failed, setFailed] = useState<Set<number>>(new Set())
+  const [fetched, setFetched] = useState<Map<number, StaffInfo>>(() => new Map())
+  const [failed, setFailed] = useState<Set<number>>(() => new Set())
+  const cached = useMemo(() => {
+    const m = new Map<number, StaffInfo>()
+    for (const it of targets) {
+      const hit = cachedStaff(it.id)
+      if (hit) m.set(it.id, hit)
+    }
+    return m
+  }, [targets])
+  const got = useMemo(() => {
+    if (!fetched.size) return cached
+    if (!cached.size) return fetched
+    const m = new Map(cached)
+    for (const [id, info] of fetched) m.set(id, info)
+    return m
+  }, [cached, fetched])
   const ranks = useMemo(() => (got.size ? aggregateStaff(items, got) : null), [items, got]) // 收藏刷新后按新的算
-  const todo = targets.filter((it) => !got.has(it.id) || failed.has(it.id))
+  const todo = useMemo(() => targets.filter((it) => !got.has(it.id) || failed.has(it.id)), [targets, got, failed])
+  const minutes = useMemo(() => (!progress && todo.length ? staffMinutes(todo.map((it) => it.id)) : 0), [progress, todo])
   const alive = useRef(true)
+  const abortRef = useRef<AbortController | null>(null)
   useEffect(() => {
     alive.current = true
     return () => {
       alive.current = false
+      abortRef.current?.abort()
     }
   }, [])
   const run = async (list: LibItem[]) => {
-    const all = new Map(got)
-    const missed = new Set<number>()
+    abortRef.current?.abort()
+    const ac = new AbortController()
+    abortRef.current = ac
     setFailed(new Set())
     setProgress({ done: 0, total: list.length })
-    for (const [i, it] of list.entries()) {
-      if (!alive.current) return
-      try {
-        const info = await fetchStaff(it.id)
-        all.set(it.id, info)
-        if (info.noActors) missed.add(it.id)
-      } catch {
-        missed.add(it.id)
-      }
-      setProgress({ done: i + 1, total: list.length })
-      if (i % 10 === 9) setGot(new Map(all)) // 边拉边出结果
-      await new Promise((r) => setTimeout(r, 120))
-    }
-    setFailed(missed)
-    setGot(all)
+    const res = await loadStaffBatch(
+      list.map((it) => it.id),
+      {
+        alive: () => alive.current && !ac.signal.aborted,
+        initial: got,
+        signal: ac.signal,
+        onProgress: (done, total) => setProgress({ done, total }),
+        onBatch: (all) => setFetched(all),
+      },
+    )
+    if (!alive.current || ac.signal.aborted) return
+    setFailed(res.missed)
+    setFetched(res.got)
     setProgress(null)
   }
   if (!targets.length) return <div className="st-empty">{t('暂无数据')}</div>
-  const minutes = !progress && todo.length ? staffMinutes(todo.map((it) => it.id)) : 0
   const col = (title: string, rows: StaffRanks['studios'], link?: (id?: number) => string | undefined) => (
     <div className="st-rank">
       <div className="st-sub">{title}</div>
@@ -464,6 +480,26 @@ export function StaffSection({ items }: { items: LibItem[] }) {
 
 export function FriendsSection({ items, friends }: { items: LibItem[]; friends: string[] }) {
   const [res, setRes] = useState<Record<string, FriendLib | 'loading' | FriendError['kind']>>({}) // 存原始收藏,重合度按我当前的收藏现算
+  const myIndex = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
+  const cacheRef = useRef<{ index: Map<number, LibItem>; map: Map<string, { lib: FriendLib; out: Overlap }> }>({ index: myIndex, map: new Map() })
+  const overlaps = useMemo(() => {
+    if (cacheRef.current.index !== myIndex) cacheRef.current = { index: myIndex, map: new Map() }
+    const cache = cacheRef.current.map
+    const next: Record<string, Overlap> = {}
+    for (const u of friends) {
+      const r = res[u]
+      if (!r || typeof r !== 'object') continue
+      const hit = cache.get(u)
+      if (hit && hit.lib === r) {
+        next[u] = hit.out
+      } else {
+        const out = overlap(myIndex, r, u)
+        cache.set(u, { lib: r, out })
+        next[u] = out
+      }
+    }
+    return next
+  }, [myIndex, friends, res])
   if (!friends.length) return <div className="st-empty">{t('在“设置 > 好友”中添加好友后，可计算评分相似度')}</div>
   const calc = async (u: string) => {
     setRes((r) => ({ ...r, [u]: 'loading' }))
@@ -488,7 +524,7 @@ export function FriendsSection({ items, friends }: { items: LibItem[]; friends: 
       <tbody>
         {friends.map((u) => {
           const r = res[u]
-          const o: Overlap | null = r && typeof r === 'object' ? overlap(items, r, u) : null
+          const o: Overlap | null = overlaps[u] ?? null
           return (
             <tr key={u}>
               <td>

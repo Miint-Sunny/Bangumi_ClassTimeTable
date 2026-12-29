@@ -91,3 +91,66 @@ test('未登录:首播日按日本时间归季,总集数用校正后的,历史�
   assert.doesNotMatch(html, /#2/)
   assert.match(html, /本季 · [^<]*<\/h4>.*?看过<\/span><b>1</s)
 })
+
+test('统计页缓存稳定性:按本地日期对齐零点不影响节奏结果;共享索引计算好友重合度结果一致', async () => {
+  installBrowser()
+  const { dayStart } = await fresh('/src/components/StatsPage.tsx')
+  const { computeRhythm } = await load('/src/lib/rhythm.ts')
+  const { overlap } = await load('/src/lib/friends.ts')
+  const morning = new Date(2026, 11, 24, 8, 15, 30, 123).getTime()
+  const night = new Date(2026, 11, 24, 23, 59, 59, 999).getTime()
+  const nextDay = new Date(2026, 11, 25, 0, 0, 0, 0).getTime()
+  assert.equal(dayStart(morning), dayStart(night))
+  assert.notEqual(dayStart(night), dayStart(nextDay))
+
+  const ev = (daysAgo, ep, id = 1) => ({ id: daysAgo, at: night - daysAgo * DAY, kind: 'progress', ep, subject: { id, name: 'a', nameCn: 'a' } })
+  const events = [ev(395, 1), ev(10, 1), ev(8, 2), ev(4, 3)]
+  assert.deepEqual(computeRhythm(events, dayStart(night)), computeRhythm(events, night))
+
+  const mine = [1, 2, 3, 4, 5, 6].map((id) => item({ id, type: id <= 5 ? 2 : 3, rate: id <= 5 ? id + 4 : 0 }))
+  const theirs = { items: [1, 2, 3, 4, 5, 6, 99].map((id) => ({ id, type: id <= 4 ? 2 : 3, rate: id <= 5 ? 11 - id : 8 })), fetchedAt: night, partial: true }
+  const idx = new Map(mine.map((i) => [i.id, i]))
+  assert.deepEqual(overlap(idx, theirs, 'alice'), overlap(mine, theirs, 'alice'))
+})
+
+test('统计收藏并行翻页:顺序和内容与串行一致,并发不超过 3,中间页失败不写缓存', async () => {
+  const ls = installBrowser()
+  const bgm = new MockBgm().addUser('t', 'u').install()
+  const { pullLibrary } = await fresh('/src/lib/bgm.ts')
+  const acc = { token: 't', username: 'u', nickname: 'u' }
+  const base = at('2026-01-01T00:00:00Z')
+  let nextId = 1
+  for (const [type, n] of [[2, 120], [3, 60], [1, 55], [4, 10], [5, 5]]) {
+    for (let i = 0; i < n; i++) bgm.put('t', nextId++, { type, rate: (i % 10) + 1, at: base - i })
+  }
+  let cur = 0
+  let peak = 0
+  bgm.gate = async () => {
+    cur++
+    if (cur > peak) peak = cur
+    await new Promise((r) => setTimeout(r, 10))
+    cur--
+  }
+  const lib = await pullLibrary(acc, true)
+  assert.ok(peak >= 2 && peak <= 3, `并发请求数应在 2..3 之间,实际 ${peak}`)
+  assert.equal(lib.items.length, 250)
+  // 类型顺序严格按 [2, 3, 1, 4, 5] 排列,且同类型按 offset 升序
+  const types = lib.items.map((x) => x.type)
+  assert.deepEqual(
+    [types.indexOf(2), types.lastIndexOf(2), types.indexOf(3), types.lastIndexOf(3), types.indexOf(1), types.indexOf(4), types.indexOf(5)],
+    [0, 119, 120, 179, 180, 235, 245],
+  )
+  assert.deepEqual(lib.items.slice(0, 120).map((x) => x.id), Array.from({ length: 120 }, (_, i) => i + 1))
+
+  // 中间页失败时抛错且不覆盖缓存
+  bgm.gate = null
+  const saved = ls.getItem('btt:cache:bgm:lib2:u')
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const q = new URL(String(url), 'http://x').searchParams
+    if (q.get('type') === '2' && q.get('offset') === '50') return new Response('{}', { status: 400 })
+    return realFetch(url, init)
+  }
+  await assert.rejects(pullLibrary(acc, true), /HTTP 400/)
+  assert.equal(ls.getItem('btt:cache:bgm:lib2:u'), saved)
+})

@@ -673,3 +673,98 @@ test('评价表单:bgm 上已有的标签可以超过 10 个,只改吐槽时不�
   assert.equal(memoEdits({ tags }, { ...form, tags: tags.slice(1) }).overTags, true, '改过标签的仍按上限检查')
   assert.deepEqual(memoEdits({ tags }, form).patch, {})
 })
+
+test('收藏并行翻页:并发上限为 3、结果完整,遇到 429 按 Retry-After 等待后重试', async () => {
+  const { bgm, e, rec } = await open()
+  const base = at('2026-01-01T00:00:00Z')
+  for (let i = 0; i < 250; i++) bgm.put('t', 1000 + i, { type: 2, rate: (i % 10) + 1, at: base - i })
+  for (let i = 0; i < 120; i++) bgm.put('t', 2000 + i, { type: 3, at: base - i })
+  for (let i = 0; i < 80; i++) bgm.put('t', 3000 + i, { type: 1, at: base - i })
+  let cur = 0
+  let peak = 0
+  bgm.gate = async () => {
+    cur++
+    if (cur > peak) peak = cur
+    await sleep(15)
+    cur--
+  }
+  await e.sync(true)
+  assert.ok(peak >= 2 && peak <= 3, `并发请求数应在 2..3 之间,实际 ${peak}`)
+  assert.equal(Object.keys(rec().status).length, 450)
+  // 5(type=2) + 3(type=3) + 2(type=1) + 1(type=5) + 1(type=4) = 12 页
+  assert.equal(bgm.log.filter(isList).length, 12, '请求总数与串行时相同')
+
+  // 中间一页遇到一次 429:按 Retry-After 等待后重试成功
+  bgm.gate = null
+  const realFetch = globalThis.fetch
+  const hit429 = []
+  globalThis.fetch = async (url, init) => {
+    const q = new URL(String(url), 'http://x').searchParams
+    if (q.get('type') === '2' && q.get('offset') === '100') {
+      hit429.push(Date.now())
+      if (hit429.length === 1) return new Response('{}', { status: 429, headers: { 'Retry-After': '0.1' } })
+    }
+    return realFetch(url, init)
+  }
+  await e.sync(true)
+  assert.equal(e.get().error, undefined)
+  assert.equal(hit429.length, 2)
+  assert.ok(hit429[1] - hit429[0] >= 80, `429 重试应等待 Retry-After,实际 ${hit429[1] - hit429[0]} ms`)
+  assert.equal(Object.keys(rec().status).length, 450)
+})
+
+test('收藏并行翻页:中间一页失败时不返回残缺结果,也不覆盖已有追番记录与缓存;v0 5xx 失败时改走 p1 取全', async () => {
+  const { ls, bgm, e, rec } = await open()
+  const base = at('2026-01-01T00:00:00Z')
+  for (let i = 0; i < 250; i++) bgm.put('t', 1000 + i, { type: 2, rate: 8, at: base - i })
+  await e.sync(true)
+  const beforeStatus = { ...rec().status }
+  const beforeCache = ls.getItem('btt:cache:bgm:pull:u')
+  assert.equal(Object.keys(beforeStatus).length, 250)
+
+  // 中间一页(offset=100)返回 400:整次拉取必须报错,绝不返回残缺结果或改写缓存/追番记录
+  const realFetch = globalThis.fetch
+  const seenOffsets = []
+  globalThis.fetch = async (url, init) => {
+    const q = new URL(String(url), 'http://x').searchParams
+    if (q.get('type') === '2') {
+      const off = q.get('offset')
+      seenOffsets.push(off)
+      if (off === '100') return new Response('{}', { status: 400 })
+      if (off === '50' || off === '150') await sleep(20)
+    }
+    return realFetch(url, init)
+  }
+  await e.sync(true)
+  assert.equal(e.get().error?.kind, 'sync', '中间一页 400 必须使同步报错')
+  assert.deepEqual(rec().status, beforeStatus, '本机追番记录不能因中间页失败而丢失')
+  assert.equal(ls.getItem('btt:cache:bgm:pull:u'), beforeCache, '拉取缓存不能被残缺结果覆盖')
+  assert.ok(!seenOffsets.includes('200'), `出错后应停止调度后续页,实际请求了 ${seenOffsets.join(',')}`)
+
+  // v0 中间一页返回 502:触发 V0Down 后改走 p1 完整拉回全部 250 条
+  bgm.put('t', 9999, { type: 3, ep: 2, at: base + 1000 })
+  globalThis.fetch = async (url, init) => {
+    const s = String(url)
+    const q = new URL(s, 'http://x').searchParams
+    if (s.startsWith('https://api.bgm.tv') && q.get('type') === '2' && q.get('offset') === '100') return new Response('{}', { status: 502 })
+    return realFetch(url, init)
+  }
+  await e.sync(true)
+  assert.equal(e.get().error, undefined)
+  assert.equal(Object.keys(rec().status).length, 251, '回退 p1 后完整拉回全部收藏')
+  assert.equal(rec().status[9999], 'watching')
+
+  // p1 中间一页也失败时:同样报错,绝不返回残缺结果
+  const afterStatus = { ...rec().status }
+  const afterCache = ls.getItem('btt:cache:bgm:pull:u')
+  globalThis.fetch = async (url, init) => {
+    const s = String(url)
+    const q = new URL(s, 'http://x').searchParams
+    if (s.includes('/api/p1/') && q.get('type') === '2' && q.get('offset') === '100') return new Response('{}', { status: 502, headers: { 'X-Bgm-Proxy': '1' } })
+    return realFetch(url, init)
+  }
+  await e.sync(true)
+  assert.equal(e.get().error?.kind, 'sync', 'p1 中间页失败同样必须报错')
+  assert.deepEqual(rec().status, afterStatus)
+  assert.equal(ls.getItem('btt:cache:bgm:pull:u'), afterCache)
+})

@@ -61,6 +61,114 @@ test('好友:用户不存在或不公开、网络不通分得清,都不写成空
   assert.deepEqual((await f.fetchFriendWatching('a')).map((x) => [x.subjectId, x.ep]), [[7, 3]])
 })
 
+test('多好友并行加载:快的先完成,单个好友失败不影响其余好友,总并发不超过 3,中间页失败不写残缺缓存', async () => {
+  const ls = installBrowser()
+  const f = await fresh('/src/lib/friends.ts')
+  let cur = 0
+  let peak = 0
+  let releaseSlow
+  const slowEntered = new Promise((r) => {
+    globalThis.fetch = async (url) => {
+      cur++
+      if (cur > peak) peak = cur
+      const s = String(url)
+      try {
+        if (s.includes('/users/bad/')) return new Response('{}', { status: 404 })
+        if (s.includes('/users/half/')) {
+          const off = Number(new URL(s, 'http://x').searchParams.get('offset') ?? 0)
+          if (off === 50) return new Response('{}', { status: 400 })
+          return Response.json({ total: 100, data: Array.from({ length: 50 }, (_, i) => ({ subject_id: i + 1, ep_status: 1 })) })
+        }
+        if (s.includes('/users/slow/')) {
+          r()
+          await new Promise((ok) => (releaseSlow = ok))
+          return Response.json({ total: 1, data: [{ subject_id: 9, ep_status: 2 }] })
+        }
+        await new Promise((ok) => setTimeout(ok, 10))
+        const off = Number(new URL(s, 'http://x').searchParams.get('offset') ?? 0)
+        return Response.json({ total: 100, data: Array.from({ length: 50 }, (_, i) => ({ subject_id: off + i + 1, ep_status: 3 })) })
+      } finally {
+        cur--
+      }
+    }
+  })
+
+  const settled = []
+  const tasks = ['slow', 'bad', 'fast1', 'fast2', 'half'].map((u) =>
+    f
+      .fetchFriendWatching(u)
+      .then((rows) => {
+        settled.push([u, rows.length])
+        return { status: 'fulfilled', value: rows }
+      })
+      .catch((e) => {
+        settled.push([u, e.kind])
+        return { status: 'rejected', kind: e.kind }
+      }),
+  )
+  await slowEntered
+  // slow 还没返回时,bad 和 fast1/fast2 已经可以先完成
+  for (let i = 0; i < 60 && !settled.some(([u]) => u === 'fast1'); i++) await new Promise((ok) => setTimeout(ok, 5))
+  assert.ok(settled.some(([u, v]) => u === 'fast1' && v === 100), '快的好友应先完成')
+  assert.ok(settled.some(([u, v]) => u === 'bad' && v === 'private'), '失败好友单独报错')
+  assert.ok(!settled.some(([u]) => u === 'slow'), '慢的好友此时尚未完成')
+  releaseSlow()
+  const results = await Promise.all(tasks)
+  assert.deepEqual(
+    results.map((x) => x.status),
+    ['fulfilled', 'rejected', 'fulfilled', 'fulfilled', 'rejected'],
+  )
+  assert.ok(peak <= 3, `并发请求数 ${peak} 不应超过 3`)
+  assert.equal(ls.getItem('btt:cache:friend:half'), null, '中间页失败的好友不能写残缺缓存')
+  assert.equal(ls.getItem('btt:cache:friend:bad'), null)
+  assert.ok(ls.getItem('btt:cache:friend:fast1'))
+})
+
+test('讨论会好友想看:只请求 type=1,已有完整缓存时零请求复用,报错不写缓存,v0 不通时回退 p1', async () => {
+  const ls = installBrowser()
+  const f = await fresh('/src/lib/friends.ts')
+  const types = []
+  globalThis.fetch = async (url) => {
+    const q = new URL(String(url), 'http://x').searchParams
+    types.push(q.get('type'))
+    return Response.json({ total: 2, data: [{ subject_id: 11 }, { subject_id: 22 }] })
+  }
+  assert.deepEqual(await f.fetchFriendWish('alice'), [11, 22])
+  assert.deepEqual(types, ['1'], '冷缓存只请求 type=1')
+  assert.deepEqual(JSON.parse(ls.getItem('btt:cache:friendwish:alice')).v, [11, 22])
+  // 二次命中 friendwish 缓存
+  assert.deepEqual(await f.fetchFriendWish('alice'), [11, 22])
+  assert.equal(types.length, 1)
+
+  // 已有完整 friendlib2 缓存时直接提取 type===1,不发请求也不重复写 friendwish
+  ls.setItem(
+    'btt:cache:friendlib2:bob',
+    JSON.stringify({ t: Date.now(), v: { items: [{ id: 1, type: 2, rate: 8 }, { id: 2, type: 1, rate: 0 }, { id: 3, type: 1, rate: 0 }], fetchedAt: Date.now() } }),
+  )
+  assert.deepEqual(await f.fetchFriendWish('bob'), [2, 3])
+  assert.equal(types.length, 1)
+  assert.equal(ls.getItem('btt:cache:friendwish:bob'), null)
+
+  // 403 / 404 / 断网均抛 FriendError 且不写缓存
+  globalThis.fetch = async () => new Response('{}', { status: 403 })
+  await assert.rejects(f.fetchFriendWish('priv'), { kind: 'private' })
+  globalThis.fetch = async () => Promise.reject(new TypeError('offline'))
+  await assert.rejects(f.fetchFriendWish('off'), { kind: 'network' })
+  assert.equal(ls.getItem('btt:cache:friendwish:priv'), null)
+  assert.equal(ls.getItem('btt:cache:friendwish:off'), null)
+
+  // v0 502 时走 p1 且只请求 type=1
+  const p1Types = []
+  globalThis.fetch = async (url) => {
+    const s = String(url)
+    if (s.startsWith('https://')) return new Response('{}', { status: 502 })
+    p1Types.push(new URL(s, 'http://x').searchParams.get('type'))
+    return Response.json({ total: 1, data: [{ id: 77, interest: {} }] }, { headers: { 'X-Bgm-Proxy': '1' } })
+  }
+  assert.deepEqual(await f.fetchFriendWish('p1user'), [77])
+  assert.deepEqual(p1Types, ['1'])
+})
+
 test('制作名单:限流不当成「没有资料」,也不缓存', async () => {
   const ls = installBrowser()
   const { fetchStaff } = await fresh('/src/lib/staff.ts')
