@@ -120,9 +120,9 @@ function ChipRow({ label, chips }: { label: string; chips: { key: string; text: 
   return (
     <div className="fp-row">
       <span className="fp-t">{label}</span>
-      <span className="fp-chips">
+      <span className="fp-chips" role="group" aria-label={label}>
         {chips.map((c) => (
-          <button key={c.key} className={`chip${c.on ? ' on' : ''}`} title={c.title} onClick={c.onClick}>
+          <button key={c.key} className={`chip${c.on ? ' on' : ''}`} title={c.title} aria-pressed={c.on} onClick={c.onClick}>
             {c.text} <i>{c.count}</i>
           </button>
         ))}
@@ -686,7 +686,7 @@ export default function App() {
 
   const subPage = (el: ReactNode) => (
     <ErrorBoundary key={page} onBack={() => gotoPage('timetable')}>
-      <Suspense fallback={<div className="loading">{t('正在加载…')}</div>}>{el}</Suspense>
+      <Suspense fallback={<div className="loading" role="status">{t('正在加载…')}</div>}>{el}</Suspense>
     </ErrorBoundary>
   )
 
@@ -711,11 +711,11 @@ export default function App() {
   }
 
   const tzSeg = (
-    <span className="seg small" title={t('时区')}>
-      <button className={settings.tzMode === 'local' ? 'on' : ''} onClick={() => patchSettings({ tzMode: 'local' })}>
+    <span className="seg small" role="group" aria-label={t('时区')} title={t('时区')}>
+      <button className={settings.tzMode === 'local' ? 'on' : ''} aria-pressed={settings.tzMode === 'local'} onClick={() => patchSettings({ tzMode: 'local' })}>
         {t('本地时间')}
       </button>
-      <button className={settings.tzMode === 'jst' ? 'on' : ''} onClick={() => patchSettings({ tzMode: 'jst' })}>
+      <button className={settings.tzMode === 'jst' ? 'on' : ''} aria-pressed={settings.tzMode === 'jst'} onClick={() => patchSettings({ tzMode: 'jst' })}>
         {t('日本时间')}
       </button>
     </span>
@@ -777,7 +777,14 @@ export default function App() {
         {!phone && page === 'timetable' && (
           <label className="searchbox">
             <Icon name="search" />
-            <input type="search" className="search" placeholder={t('搜索标题或标签')} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input
+              type="search"
+              className="search"
+              aria-label={t('搜索标题或标签')}
+              placeholder={t('搜索标题或标签')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </label>
         )}
         <button className="iconbtn" onClick={() => setShowSettings(true)}>
@@ -788,7 +795,7 @@ export default function App() {
 
       {page === 'timetable' && (
       <div className="toolbar">
-        <span className="seg">
+        <span className="seg" role="group" aria-label={t('课表')}>
           {(
             [
               ['day', '日'],
@@ -799,6 +806,7 @@ export default function App() {
             <button
               key={k}
               className={effView === k ? 'on' : ''}
+              aria-pressed={effView === k}
               disabled={(archive || upcomingSel) && k === 'day'}
               title={(archive || upcomingSel) && k === 'day' ? t('日视图仅支持当季') : undefined}
               onClick={() => changeView(k)}
@@ -844,9 +852,9 @@ export default function App() {
             groups={[{ options: FILTERS.map((f) => ({ value: f.k, label: t(f.label) })) }]}
           />
         ) : (
-          <span className="seg who">
+          <span className="seg who" role="group" aria-label={t('显示范围')}>
             {FILTERS.map((f) => (
-              <button key={f.k} className={filter === f.k ? (f.k === 'all' ? 'on' : 'on sel') : ''} onClick={() => changeFilter(f.k)}>
+              <button key={f.k} className={filter === f.k ? (f.k === 'all' ? 'on' : 'on sel') : ''} aria-pressed={filter === f.k} onClick={() => changeFilter(f.k)}>
                 {f.k === 'watching' || f.k === 'wish' ? <b className={`sw ${f.k}`} /> : null}
                 {t(f.label)}
                 {stats ? <i>{{ all: stats.total, mine: stats.mine, watching: stats.watching, wish: stats.wish }[f.k]}</i> : null}
@@ -896,9 +904,9 @@ export default function App() {
               )}
               <div className="fp-row">
                 <span className="fp-t">{t('评分')}</span>
-                <span className="seg small">
+                <span className="seg small" role="group" aria-label={t('评分')}>
                   {REP_OPTS.map((o) => (
-                    <button key={o.v} className={repMin === o.v ? 'on' : ''} onClick={() => patchFilters({ repMin: o.v })}>
+                    <button key={o.v} className={repMin === o.v ? 'on' : ''} aria-pressed={repMin === o.v} onClick={() => patchFilters({ repMin: o.v })}>
                       {o.v === 0 ? t('不限') : o.label}
                     </button>
                   ))}
@@ -939,6 +947,7 @@ export default function App() {
           <input
             type="search"
             className="search"
+            aria-label={t('搜索标题或标签')}
             placeholder={t('搜索标题或标签')}
             value={query}
             autoFocus={phone}
@@ -950,6 +959,7 @@ export default function App() {
           <button
             className="iconbtn"
             title={panelOn ? t('收起侧栏') : t('展开侧栏')}
+            aria-label={panelOn ? t('收起侧栏') : t('展开侧栏')}
             aria-expanded={panelOn}
             onClick={() => {
               setOpenId(null)
@@ -1047,7 +1057,7 @@ export default function App() {
           </div>
         </div>
       ) : loadError && !effShows ? (
-        <div className="error-box">
+        <div className="error-box" role="alert">
           {t('无法加载课表数据。请检查网络连接后重试。')}
           <div className="error-actions">
             <button className="iconbtn accent" onClick={() => (seasonSel === 'live' ? location.reload() : loadPack(seasonSel))}>
@@ -1057,7 +1067,7 @@ export default function App() {
           <p className="error-detail">{t('详细信息：{e}', { e: /HTTP \d+/.exec(String(loadError))?.[0] ?? t('网络连接失败') })}</p>
         </div>
       ) : effShows === null ? (
-        <div className="loading">
+        <div className="loading" role="status">
           {archive ? t('正在加载 {s}课表…', { s: fmtSeason(seasonSel) }) : t('正在加载本季课表…')}
         </div>
       ) : (

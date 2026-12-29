@@ -164,11 +164,12 @@ export function DetailBody(props: Props) {
 
         <div className="dm-sec">
           <div className="sec-t">{t('追番状态')}</div>
-          <div className="status-row">
+          <div className="status-row" role="group" aria-label={t('追番状态')}>
             {STATUS_BTNS.map((b) => (
               <button
                 key={b.k}
                 className={status === b.k ? `on-${b.k}` : ''}
+                aria-pressed={status === b.k}
                 onClick={() => onSetStatus(show.id, status === b.k ? null : b.k)}
               >
                 {t(b.label)}
@@ -180,8 +181,12 @@ export function DetailBody(props: Props) {
         {(status === 'watching' || watched > 0) && (
           <div className="dm-sec">
             <div className="sec-t">{t('观看进度')}</div>
-            <div className="ep-stepper">
-              <button className="step" onClick={() => onSetWatched(show.id, Math.max(0, watched - 1))}>
+            <div className="ep-stepper" role="group" aria-label={t('观看进度')}>
+              <button
+                className="step"
+                aria-label={t('将已看话数减至 {n} 话', { n: Math.max(0, watched - 1) })}
+                onClick={() => onSetWatched(show.id, Math.max(0, watched - 1))}
+              >
                 <Icon name="minus" />
               </button>
               <span className="val">
@@ -192,6 +197,7 @@ export function DetailBody(props: Props) {
               </span>
               <button
                 className="step"
+                aria-label={t('将已看话数增至 {n} 话', { n: watched + 1 })}
                 disabled={!!epsTotal && watched >= epsTotal}
                 onClick={() => onSetWatched(show.id, watched + 1)}
               >
@@ -213,12 +219,14 @@ export function DetailBody(props: Props) {
           <div className="dm-sec">
             <div className="sec-t">{t('评价')}</div>
             <div className="rate-row" onMouseLeave={() => setHoverRate(0)}>
-              <span className="stars">
+              <span className="stars" role="group" aria-label={t('我的评价')}>
                 {Array.from({ length: 10 }, (_, i) => i + 1).map((v) => (
                   <button
                     key={v}
                     className={`star${(hoverRate || myRate) >= v ? ' lit' : ''}`}
                     title={rateTitle(v)}
+                    aria-label={rateTitle(v)}
+                    aria-pressed={myRate === v}
                     onMouseEnter={() => setHoverRate(v)}
                     onClick={() => onSetRate(show.id, myRate === v ? 0 : v)}
                   >
@@ -324,7 +332,7 @@ export function DetailBody(props: Props) {
                 </a>
               )}
               {pvBv && (
-                <button className="iconbtn pv-toggle" onClick={() => setPvOpen((v) => !v)}>
+                <button className="iconbtn pv-toggle" aria-expanded={pvOpen} onClick={() => setPvOpen((v) => !v)}>
                   {t(pvOpen ? '收起播放器' : '页内播放')}
                 </button>
               )}
@@ -455,12 +463,13 @@ function MemoForm({
 
   const sugg = (label: string, tags: string[]) =>
     tags.length > 0 && (
-      <div className="memo-sugg">
+      <div className="memo-sugg" role="group" aria-label={label}>
         <span className="lbl">{label}</span>
         {tags.map((tag) => (
           <button
             key={tag}
             className={`tag clickable${parsedTags.includes(tag) ? ' on' : ''}`}
+            aria-pressed={parsedTags.includes(tag)}
             onClick={() => toggleTag(tag)}
           >
             {tag}
@@ -473,6 +482,7 @@ function MemoForm({
     <div className="memo-form">
       <input
         value={tagsText}
+        aria-label={t('标签，用空格或逗号分隔，最多 10 个')}
         placeholder={t('标签，用空格或逗号分隔，最多 10 个')}
         onChange={(e) => setTagsText(e.target.value)}
       />
@@ -481,6 +491,7 @@ function MemoForm({
       <textarea
         value={comment}
         rows={2}
+        aria-label={t('吐槽，保存后同步至 Bangumi')}
         placeholder={t('吐槽，保存后同步至 Bangumi')}
         onChange={(e) => setComment(e.target.value)}
       />
@@ -491,8 +502,16 @@ function MemoForm({
         <label className="priv">
           <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> {t('仅自己可见')}
         </label>
-        {overTags && <span style={{ color: 'var(--red)', fontSize: 11 }}>{t('标签不超过 {n} 个', { n: MAX_TAGS })}</span>}
-        {savedAt > 0 && !dirty && stored && <span className="saved">{t('已保存')}</span>}
+        {overTags && (
+          <span role="alert" style={{ color: 'var(--red)', fontSize: 11 }}>
+            {t('标签不超过 {n} 个', { n: MAX_TAGS })}
+          </span>
+        )}
+        {savedAt > 0 && !dirty && stored && (
+          <span className="saved" role="status">
+            {t('已保存')}
+          </span>
+        )}
       </div>
     </div>
   )
@@ -575,22 +594,47 @@ function FixEditor({
     <div className="fix-form">
       <div className="fix-row">
         <span>{t('先行放出的话数')}</span>
-        <input className="num" type="number" min="1" value={advanceEps} onChange={(e) => setAdvanceEps(e.target.value)} />
+        <input
+          className="num"
+          type="number"
+          min="1"
+          aria-label={t('先行放出的话数')}
+          value={advanceEps}
+          onChange={(e) => setAdvanceEps(e.target.value)}
+        />
         <span>{t('放出时间（本地时间，默认为开播时间）')}</span>
-        <input type="datetime-local" value={advanceAt} onChange={(e) => setAdvanceAt(e.target.value)} />
+        <input
+          type="datetime-local"
+          aria-label={t('放出时间（本地时间，默认为开播时间）')}
+          value={advanceAt}
+          onChange={(e) => setAdvanceAt(e.target.value)}
+        />
       </div>
       <div className="fix-row">
         <span>{t('每周更新的起始话数')}</span>
-        <input className="num" type="number" min="1" value={anchorEp} onChange={(e) => setAnchorEp(e.target.value)} />
+        <input
+          className="num"
+          type="number"
+          min="1"
+          aria-label={t('每周更新的起始话数')}
+          value={anchorEp}
+          onChange={(e) => setAnchorEp(e.target.value)}
+        />
         <span>{t('该话播出时间（本地时间）')}</span>
-        <input type="datetime-local" value={anchorAt} onChange={(e) => setAnchorAt(e.target.value)} />
+        <input
+          type="datetime-local"
+          aria-label={t('该话播出时间（本地时间）')}
+          value={anchorAt}
+          onChange={(e) => setAnchorAt(e.target.value)}
+        />
       </div>
       <div className="fix-row">
         <span>{t('总话数')}</span>
-        <input className="num" type="number" min="1" value={eps} onChange={(e) => setEps(e.target.value)} />
+        <input className="num" type="number" min="1" aria-label={t('总话数')} value={eps} onChange={(e) => setEps(e.target.value)} />
         <span>{t('备注')}</span>
         <input
           className="wide"
+          aria-label={t('备注')}
           value={note}
           placeholder={t('第 1～6 话于 7月4日先行放出')}
           onChange={(e) => setNote(e.target.value)}
@@ -600,6 +644,7 @@ function FixEditor({
         <span>{t('来源链接')}</span>
         <input
           className="wide"
+          aria-label={t('来源链接')}
           value={source}
           placeholder={t('官网公告或 yuc.wiki 页面的链接')}
           onChange={(e) => setSource(e.target.value)}

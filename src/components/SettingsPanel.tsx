@@ -166,6 +166,7 @@ export default function SettingsPanel({
               <input
                 type="password"
                 value={token}
+                aria-label={t('访问令牌')}
                 placeholder={t('访问令牌')}
                 onChange={(e) => setToken(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && doLogin()}
@@ -177,14 +178,18 @@ export default function SettingsPanel({
           )}
         </div>
         {account?.invalid && sync.error?.kind !== 'login' && (
-          <div className="set-sub err">
+          <div className="set-sub err" role="alert">
             {t(account.kind === 'oauth' ? '登录已过期，请重新登录' : '令牌已失效，请重新生成令牌后登录')}
           </div>
         )}
-        {loginErr && <div className="set-sub err">{loginErr}</div>}
+        {loginErr && (
+          <div className="set-sub err" role="alert">
+            {loginErr}
+          </div>
+        )}
         {((account && !account.invalid) || sync.error?.kind === 'login' || sync.error?.kind === 'room') &&
           syncLines(sync, nameOf).map((l) => (
-            <div key={l.text} className={`set-sub${l.err ? ' err' : ''}`}>
+            <div key={l.text} className={`set-sub${l.err ? ' err' : ''}`} role={l.err ? 'alert' : 'status'}>
               {l.text}
               {l.detail && (
                 <details>
@@ -240,9 +245,9 @@ export default function SettingsPanel({
         <h3 className="set-h">{t('显示')}</h3>
         <div className="set-row">
           <span className="lbl">{t('主题')}</span>
-          <span className="seg small">
+          <span className="seg small" role="group" aria-label={t('主题')}>
             {THEMES.map(([k, label]) => (
-              <button key={k} className={settings.theme === k ? 'on' : ''} onClick={() => onChange({ theme: k })}>
+              <button key={k} className={settings.theme === k ? 'on' : ''} aria-pressed={settings.theme === k} onClick={() => onChange({ theme: k })}>
                 {t(label)}
               </button>
             ))}
@@ -251,9 +256,9 @@ export default function SettingsPanel({
 
         <div className="set-row">
           <span className="lbl">{t('语言')}</span>
-          <span className="seg small">
+          <span className="seg small" role="group" aria-label={t('语言')}>
             {LANGS.map(([k, label]) => (
-              <button key={k} className={settings.lang === k ? 'on' : ''} onClick={() => onChange({ lang: k })}>
+              <button key={k} className={settings.lang === k ? 'on' : ''} aria-pressed={settings.lang === k} onClick={() => onChange({ lang: k })}>
                 {label}
               </button>
             ))}
@@ -262,11 +267,11 @@ export default function SettingsPanel({
 
         <div className="set-row">
           <span className="lbl">{t('每周起始日')}</span>
-          <span className="seg small">
-            <button className={settings.weekStart === 1 ? 'on' : ''} onClick={() => onChange({ weekStart: 1 })}>
+          <span className="seg small" role="group" aria-label={t('每周起始日')}>
+            <button className={settings.weekStart === 1 ? 'on' : ''} aria-pressed={settings.weekStart === 1} onClick={() => onChange({ weekStart: 1 })}>
               {wdFull(1)}
             </button>
-            <button className={settings.weekStart === 7 ? 'on' : ''} onClick={() => onChange({ weekStart: 7 })}>
+            <button className={settings.weekStart === 7 ? 'on' : ''} aria-pressed={settings.weekStart === 7} onClick={() => onChange({ weekStart: 7 })}>
               {wdFull(7)}
             </button>
           </span>
@@ -274,15 +279,17 @@ export default function SettingsPanel({
 
         <div className="set-row">
           <span className="lbl">{t('凌晨时段')}</span>
-          <span className="seg small">
+          <span className="seg small" role="group" aria-label={t('凌晨时段')}>
             <button
               className={settings.lateNightCutoff > 0 ? 'on' : ''}
+              aria-pressed={settings.lateNightCutoff > 0}
               onClick={() => settings.lateNightCutoff === 0 && onChange({ lateNightCutoff: 2 })}
             >
               {t('计入前一天')}
             </button>
             <button
               className={settings.lateNightCutoff === 0 ? 'on' : ''}
+              aria-pressed={settings.lateNightCutoff === 0}
               onClick={() => onChange({ lateNightCutoff: 0 })}
             >
               {t('按实际日期')}
@@ -305,6 +312,7 @@ export default function SettingsPanel({
           <span className="friend-add">
             <input
               value={name}
+              aria-label={t('Bangumi 用户名')}
               placeholder={t('Bangumi 用户名')}
               title={t('用户名为个人主页链接的末段')}
               onChange={(e) => setName(e.target.value)}
@@ -317,11 +325,15 @@ export default function SettingsPanel({
         </div>
         {settings.friends.map((f) => (
           <div key={f} className="friend-item">
-            <button className="rm" onClick={() => onChange({ friends: settings.friends.filter((x) => x !== f) })}>
+            <button className="rm" aria-label={t('移除好友 {name}', { name: f })} onClick={() => onChange({ friends: settings.friends.filter((x) => x !== f) })}>
               ✕
             </button>
             <span>{f}</span>
-            {friendErrors[f] && <span className="err">{t(friendErrorText(friendErrors[f]))}</span>}
+            {friendErrors[f] && (
+              <span className="err" role="alert">
+                {t(friendErrorText(friendErrors[f]))}
+              </span>
+            )}
           </div>
         ))}
 
@@ -346,6 +358,7 @@ export default function SettingsPanel({
             ref={fileRef}
             type="file"
             accept=".json,application/json"
+            aria-label={t('导入追番数据…')}
             style={{ display: 'none' }}
             onChange={(e) => {
               const f = e.target.files?.[0]
